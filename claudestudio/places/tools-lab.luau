@@ -22,3 +22,12 @@ local spell = tool("Spell", game.StarterPack, false); spell.RequiresHandle = fal
 local lantern = tool("Lantern", workspace, true, Vector3.new(1, 1.5, 1), Color3.fromRGB(240, 200, 60))
 lantern.Handle.CanCollide = true; lantern.Handle.CFrame = CFrame.new(0, 0.75, -6)
 lantern.Grip = CFrame.new(0, -1.5, 0) * CFrame.Angles(math.rad(25), 0, 0)
+-- An R15 NPC (a character, unanchored) to hold a tool: the scenario gives it a Sword.
+local d = Instance.new("HumanoidDescription")
+d.HeadColor = Color3.fromRGB(240, 200, 170); d.LeftArmColor = d.HeadColor; d.RightArmColor = d.HeadColor
+d.TorsoColor = Color3.fromRGB(60, 90, 160); d.LeftLegColor = Color3.fromRGB(50, 50, 60); d.RightLegColor = d.LeftLegColor
+Instance.new("BodyShape").Parent = d
+local guard = game:GetService("Players"):CreateHumanoidModelFromDescriptionAsync(d, Enum.HumanoidRigType.R15)
+guard.Name = "Guard"
+guard:PivotTo(CFrame.new(-14, guard.HumanoidRootPart.Position.Y, 4))
+guard.Parent = workspace

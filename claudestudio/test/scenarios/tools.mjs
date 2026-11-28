@@ -108,5 +108,45 @@ export default async function (t) {
   await click(true); await t.sim(1); await click(false); await t.sim(1);
   const spell = await ev();
   check(wand === '' && /Spell\.Equipped/.test(spell) && /Spell\.Activated/.test(spell), `RequiresHandle without a Handle: no Equipped (${wand || 'none'}); RequiresHandle false: Equipped and Activated (${spell})`);
+  // The Mouse: Equipped passes the player's (GetMouse's); from a camera looking straight down at the floor, under the
+  // pointer in the middle: Target the Baseplate, Hit on its top, TargetSurface Top; with the Baseplate as TargetFilter,
+  // nothing: Hit 1000 studs out, Target nil, TargetSurface Right; Move and Button1Down fire.
+  await run(`_G.mev = {}; local lp = game.Players.LocalPlayer; lp.Character.Humanoid:UnequipTools()
+    local s = lp.Backpack.Sword; s.Equipped:Connect(function(m) _G.eqm = m end)
+    lp.Character.Humanoid:EquipTool(s)`); await t.sim(2);
+  await run(`local m = game.Players.LocalPlayer:GetMouse(); print("mouse", typeof(_G.eqm), _G.eqm and _G.eqm.ClassName, _G.eqm == m)
+    m.Move:Connect(function() _G.mev.move = true end); m.Button1Down:Connect(function() _G.mev.down = true end)
+    local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; c.CFrame = CFrame.new(20, 50, 20) * CFrame.Angles(-math.pi / 2, 0, 0)`);
+  await t.sim(2); await t.frames(1);
+  await t.eval(() => { const cv = document.querySelector('canvas'); cv.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: innerWidth / 2, clientY: innerHeight / 2, bubbles: true })); });
+  await run(`local m = game.Players.LocalPlayer:GetMouse(); local f = function(v) return string.format("%.2f %.2f %.2f", v.X, v.Y, v.Z) end
+    print("mhit", m.Target and m.Target.Name, f(m.Hit.Position), m.TargetSurface.Name, f(m.Hit.LookVector), f(m.Origin.Position))
+    m.TargetFilter = workspace.Baseplate
+    print("mfilt", m.Target, string.format("%.1f", (m.Hit.Position - workspace.CurrentCamera.CFrame.Position).Magnitude), m.TargetSurface.Name); m.TargetFilter = nil`);
+  await t.sim(1);
+  await click(true); await t.sim(1); await click(false); await t.sim(1);
+  await run(`print("mev", _G.mev.move, _G.mev.down)`); await t.sim(1);
+  check(logs('mouse').endsWith('Instance PlayerMouse true'), `Equipped passes the player's Mouse (${logs('mouse').replace(/^.*mouse /, '')})`);
+  const mh = logs('mhit').replace(/^.*mhit /, '');
+  check(/^Baseplate 20\.00 -?0\.00 20\.00 Top -?0\.00 -1\.00 -?0\.00 20\.00 50\.00 20\.00$/.test(mh), `under the pointer: Target, Hit, TargetSurface, Hit's look, Origin (${mh})`);
+  check(logs('mfilt').endsWith('nil 1000.0 Right'), `TargetFilter the Baseplate: nothing hit, Hit 1000 studs out, Right (${logs('mfilt').replace(/^.*mfilt /, '')})`);
+  check(logs('mev').endsWith('true true'), 'Mouse.Move and Button1Down fire');
+  await run(`workspace.CurrentCamera.CameraType = Enum.CameraType.Custom`);
+  // The hold pose: the right arm points forward (its UpVector the character's back); a toolanim Slash is read and
+  // removed, the arm swings down, then back up after 0.3 s.
+  const arm = async () => { await run(`local ch = game.Players.LocalPlayer.Character; local a = (ch:FindFirstChild("RightUpperArm") or ch["Right Arm"]).CFrame.UpVector; print("arm", string.format("%.2f %.2f", a:Dot(ch.HumanoidRootPart.CFrame.LookVector), a.Y), ch.Sword:FindFirstChild("toolanim") ~= nil)`); await t.sim(1); return logs('arm').replace(/^.*arm /, '').split(' '); };
+  await t.sim(30); const ah = await arm();
+  await run(`local v = Instance.new("StringValue"); v.Name = "toolanim"; v.Value = "Slash"; v.Parent = game.Players.LocalPlayer.Character.Sword`); await t.sim(8);
+  const as = await arm(); await t.sim(40); const ab = await arm();
+  check(+ah[0] < -0.95 && +as[1] > 0.95 && as[2] === 'false' && +ab[0] < -0.95, `holding: the arm forward (${ah[0]}); a toolanim Slash swings it down (up ${as[1]}, the value taken: ${as[2] === 'false'}), then back (${ab[0]})`);
+  // An R15 NPC given a Sword holds it the same way: a RightGrip in its RightHand, the Handle placed by it, its arm
+  // forward; Equipped passes nil (no player's Mouse).
+  await run(`local s = game.StarterPack.Sword:Clone(); s.Equipped:Connect(function(m) _G.npcMouse = tostring(m) end); s.Parent = workspace.Guard`); await t.sim(40);
+  await run(`local g = workspace.Guard; local h = g.RightHand; local w = h:FindFirstChild("RightGrip"); local want = w and (h.CFrame * w.C0 * w.C1:Inverse())
+    local a = g.RightUpperArm.CFrame.UpVector
+    print("npc", w ~= nil, w and string.format("%.4f", (g.Sword.Handle.Position - want.Position).Magnitude), string.format("%.2f", a:Dot(g.HumanoidRootPart.CFrame.LookVector)), _G.npcMouse)`); await t.sim(1);
+  const np = logs('npc').replace(/^.*npc /, '').split(' ');
+  check(np[0] === 'true' && +np[1] < 1e-3 && +np[2] < -0.95 && np[3] === 'nil', `an R15 NPC holds a Sword: a RightGrip in its RightHand, the Handle where it puts it (${np[1]}), its arm forward (${np[2]}), Equipped's mouse ${np[3]}`);
+  if (t.golden) { await run(`local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; local r = game.Players.LocalPlayer.Character.HumanoidRootPart.Position; c.CFrame = CFrame.lookAt(r + Vector3.new(7, 2, -5), r + Vector3.new(0, 1, 0))`); await t.sim(1); await t.frames(3); await t.golden('tools-held', { text: true }); }
   if (fail.length) throw new Error(fail.length + ' failed');
 }

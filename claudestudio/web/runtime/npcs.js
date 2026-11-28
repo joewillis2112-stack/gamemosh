@@ -57,7 +57,7 @@ export class Npcs {
       char.teleport(new Vector3(cf.x, cf.y - char.rootHeight, cf.z), Math.atan2(look[0], look[1]));
       e.body = new CharacterBody(this.dm, char, model, root);
       hum.props.RigType = char.rig ? 'R15' : 'R6';
-      char.joints = () => { const a = hum.children.find(c => c.ClassName === 'Animator'); return a ? animatedJoints(a) : new Map(); };
+      char.joints = () => { const a = hum.children.find(c => c.ClassName === 'Animator'), j = a ? animatedJoints(a) : new Map(); return this.dm.hooks.toolPose ? this.dm.hooks.toolPose(model, j) : j; }; // (a held tool's pose under its tracks)
       this.sync(e);
       e.body.update(0);
     });

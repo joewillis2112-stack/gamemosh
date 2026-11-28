@@ -29,6 +29,7 @@ import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Tools } from './runtime/tools.js';
+import { PlayerMouse } from './runtime/mouse.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -139,7 +140,7 @@ async function main() {
   // The camera's look vector (the player swims where it looks).
   player.look = () => { const c = dm.workspace.props.CurrentCamera, f = c && c.props.CFrame; return f ? [-f.m[5], -f.m[8], -f.m[11]] : null; };
   // The character's AnimationTracks (its Humanoid's Animator) pose it over its own clips.
-  player.joints = () => { const h = players.humanoid, a = h && !h.destroyed && h.children.find(c => c.ClassName === 'Animator'); return a ? animatedJoints(a) : new Map(); };
+  player.joints = () => { const h = players.humanoid, a = h && !h.destroyed && h.children.find(c => c.ClassName === 'Animator'), j = a ? animatedJoints(a) : new Map(); return dm.hooks.toolPose && players.hasCharacter ? dm.hooks.toolPose(players.model, j) : j; };
   const rigs = new Rigs(scene, dm, R.shadows, { quality });
   graphics.add(rigs);
   const npcs = new Npcs({ scene, dm, world, shadows: R.shadows, gravity: GRAVITY, quality }); // rigs with unanchored roots walk
@@ -194,7 +195,10 @@ async function main() {
   await lighting.settled(); // the sky drawn into the environment for the starting time
   const controls = new Controls(canvas, camera);
   const tools = new Tools(dm, world, players); // Tools held, picked up, dropped and used (runtime/tools.js)
-  controls.onActivate = down => tools.activate(null, down); controls.onDrop = () => tools.drop();
+  const mouse = new PlayerMouse(dm, canvas, players); // Player:GetMouse()
+  tools.mouseFor = model => (players.hasCharacter && model === players.model && players.player ? dm.mouseOf(players.player) : null); // (Tool.Equipped's argument: the player's Mouse; an NPC's tool gets nil)
+  controls.onActivate = (down, x, y, touch) => { if (touch) mouse.touch(down, x, y); tools.activate(null, down); }; controls.onDrop = () => tools.drop();
+  dm.hooks.toolPose = (model, joints) => tools.withPose(model, joints); // the hold pose and toolanim under scripts' tracks
   const menu = new Menu(gui.root, graphics); // Esc or the top-left button: Graphics Mode and Quality
   menu.onOpen = () => controls.keys.clear();
   gui.onFocus = () => controls.keys.clear(); // a TextBox took the keyboard: held movement keys let go
@@ -245,6 +249,7 @@ async function main() {
     checkPaths(dm, t); // Path.Blocked / Unblocked for paths scripts listen to
     players.postStep(t);
     tools.update(dt); // held tools in their hands, pickups
+    mouse.update();
     world.syncFromPhysics();
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now

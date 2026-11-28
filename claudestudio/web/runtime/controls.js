@@ -99,7 +99,7 @@ export class Controls {
         if (inStickZone(t.clientX, t.clientY) && !stickTaken) {
           this.touches.set(t.identifier, { kind: 'stick', ox: t.clientX, oy: t.clientY });
           this.placeStick(t.clientX, t.clientY, t.clientX, t.clientY);
-        } else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true); }
+        } else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true, t.clientX, t.clientY, true); }
       }
       this.pinch = this.lookTouches().length === 2 ? this.pinchDist() : 0;
       e.preventDefault();
@@ -138,7 +138,7 @@ export class Controls {
         if (!s) continue;
         if (s.kind === 'stick') { this.hideStick(); this.move = { x: 0, y: 0 }; }
         if (s.kind === 'jump') this.jumpBtn.classList.remove('down');
-        if (s.kind === 'look' && this.onActivate) this.onActivate(false);
+        if (s.kind === 'look' && this.onActivate) this.onActivate(false, t.clientX, t.clientY, true);
         this.touches.delete(t.identifier);
       }
       this.pinch = 0;

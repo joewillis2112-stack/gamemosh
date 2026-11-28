@@ -15,6 +15,12 @@
 // - Activation: a left click on the view (not with Ctrl) or a touch on it (not the stick or the jump button) while a
 //   tool is held fires Activated, its release Deactivated; not when ManualActivationOnly, nor when Enabled is false.
 //   Tool:Activate()/Deactivate() fire them when the tool is held and Enabled.
+// - The hold and the swings (Roblox's Animate script, from memory, UNSURE; mashup-research/ROBLOX_TOOLS_2026-11-28.md):
+//   holding a tool with a Handle, the right arm is raised forward (R6's RightShoulder.DesiredAngle 1.57, "toolnone");
+//   a StringValue named "toolanim" in the tool is read and removed: "Slash" swings the arm down to 0 and "Lunge" lunges
+//   (right shoulder and hip 1.57, left ones 1.0), for 0.3 s, then the hold again. The joints move at Animate's Motor
+//   MaxVelocity, 0.5 rad a 60 Hz step for a swing and 0.15 back; R15 turns its upper arms and legs the same ways.
+//   Given as joint Transforms under scripts' AnimationTracks (which win where they move the same joint).
 import { isA, CF, V3 } from '../datamodel.js';
 
 const TURN = new CF([0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0]); // (-90 degrees about X)
@@ -24,6 +30,7 @@ export class Tools {
     Object.assign(this, { dm, world, players });
     this.held = new Map(); // tool -> { model, hand, handle, weld, offsets: Map(part -> CF from the Handle), live }
     this.touching = new Set(); // lying tools the character touched last frame
+    this.poses = new Map(); // character model -> { anim, until, a: { RS, LS, RH, LH } (current angles) }
     this.t = 0;
     dm.watch((inst, key) => { if (key === 'Parent' || key === 'Name') this.dirty = true; });
     dm.hooks.toolActivate = (tool, down, manual) => this.activate(tool, down, manual);
@@ -96,7 +103,42 @@ export class Tools {
     this.t += dt;
     if (this.dirty) this.scan();
     for (const [, h] of this.held) this.place(h);
+    this.animate(dt);
     this.pickups();
+  }
+  // The hold pose and toolanim's swings, per character holding a tool with a Handle.
+  animate(dt) {
+    const holding = new Map();
+    for (const [tool, h] of this.held) if (h.handle && h.live) holding.set(h.model, tool);
+    for (const m of [...this.poses.keys()]) if (!holding.has(m)) this.poses.delete(m);
+    for (const [m, tool] of holding) {
+      let st = this.poses.get(m);
+      if (!st) this.poses.set(m, st = { anim: 'None', until: 0, a: { RS: 0, LS: 0, RH: 0, LH: 0 } });
+      const sv = tool.children.find(c => c.ClassName === 'StringValue' && c.props.Name === 'toolanim');
+      if (sv) { st.anim = sv.props.Value; this.dm.setParent(sv, null); st.until = this.t + 0.3; }
+      if (this.t > st.until) st.anim = 'None';
+      const want = st.anim === 'Slash' ? { RS: 0, LS: 0, RH: 0, LH: 0 } : st.anim === 'Lunge' ? { RS: 1.57, LS: 1.0, RH: 1.57, LH: 1.0 } : { RS: 1.57, LS: 0, RH: 0, LH: 0 };
+      const speed = (st.anim === 'None' ? 0.15 : 0.5) * 60 * dt;
+      for (const k of Object.keys(want)) { const d = want[k] - st.a[k]; st.a[k] += Math.max(-speed, Math.min(speed, d)); }
+    }
+  }
+  /** The joint Transforms the tool pose gives a character (by part name, as AnimationTracks give them), or none. */
+  pose(model) {
+    const st = this.poses.get(model), out = new Map();
+    if (!st) return out;
+    const r15 = model.children.some(c => c.props.Name === 'RightUpperArm'), a = st.a;
+    // (Pose offsets here are in the character's frame, animation.js: a turn about its X swings a limb forward. R6's
+    // left Motors turn the other way to their right ones, so Animate's angles there are negated.)
+    const x = t => ({ cf: CF.fromOrientation(0, 0, 0, t * 180 / Math.PI, 0, 0), w: 1 });
+    const N = r15 ? ['RightUpperArm', 'LeftUpperArm', 'RightUpperLeg', 'LeftUpperLeg'] : ['Right Arm', 'Left Arm', 'Right Leg', 'Left Leg'];
+    out.set(N[0], x(a.RS)); if (a.LS) out.set(N[1], x(-a.LS)); if (a.RH) out.set(N[2], x(a.RH)); if (a.LH) out.set(N[3], x(-a.LH));
+    return out;
+  }
+  /** Scripts' AnimationTracks' joints with the tool pose under them. */
+  withPose(model, joints) {
+    const p = this.pose(model);
+    for (const [k, v] of p) if (!joints.has(k)) joints.set(k, v);
+    return joints;
   }
   // The player's character touching a lying tool's Handle picks it up.
   pickups() {

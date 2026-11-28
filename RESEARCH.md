@@ -580,6 +580,8 @@ A working log for this repo. It records common themes, what has been learned, mi
   - A reference's wording can be off by a sign. The docs say GripForward "represents the R02, R12, and R22 values", but the classic sword's remembered grip is a reflection read that way and a rotation read as the negated column. Check a doc's claim against a known-good example: a determinant settled it.
   - A part joined by a weld to a character part joins the character's assembly, and World would have built a dynamic compound for it, writing the HumanoidRootPart from that body. Mark held parts so neither the part's body nor any compound includes them, and never build a compound with no shapes.
   - Pickups must trigger as a touch begins, as Roblox's Touched does. With a plain overlap test a dropped tool was in the hand again the next frame.
+  - This engine's pose offsets (animation.js) are in the character's frame, not the Motor's. I gave R6's shoulder a turn about the Motor's Z axis, as a Roblox Transform would be. The arm went out sideways, and from a side camera, pointing at the lens, it looked forward. Measure a pose by its parts' vectors, not by a screenshot from one angle.
+  - Roblox's own CoreScripts are in Roblox-Client-Tracker (`scripts/CoreScripts/Modules/BackpackScript.lua` gave every hotbar size and colour), but the Animate script isn't at the path guessed. When a source is missing, say the values are remembered and mark them UNSURE.
 - [Studio] **Drawn constraints lessons (2026-11-28):**
   - A golden in a scenario the suite runs with `--noshots` is never compared: `t.golden` returns early. Check the suite's flags for that scenario when adding one.
   - Frame a golden away from anything physics moves. The first frame of the drawn constraints caught the lab's swinging parts; moved to x 200 it reads 0.000% run to run.
@@ -801,3 +803,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] 2026-11-28: suite 28 green, main at 0cd8a5a. PathfindingModifier and PathfindingLink. Suite 29 running on the rest (shorelines, truss climbing paths, modifiers and links).
   - Ropes, rods and springs drawn when Visible (Constraint.Color as a BrickColor). ClosestNoPath and ClosestOutOfRange left out: Roblox's reference tags both Deprecated.
   - PlaneConstraint. Tools, part 1: Tool and Humanoid:EquipTool, held in the hand by a RightGrip weld, picked up, dropped, activated.
+  - Tools, parts 2 and 3: the Backpack hotbar from Roblox's BackpackScript.lua; the hold pose and toolanim; Player:GetMouse.

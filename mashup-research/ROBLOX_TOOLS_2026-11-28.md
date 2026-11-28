@@ -51,7 +51,17 @@ https://create.roblox.com/docs/players/tools (read 2026-11-28). Quotes are exact
   the Backpack when another is picked up (here: yes, the new one is equipped), whether NPCs pick tools up (here: no).
 - Touch activation: here a touch on the view (not the stick, the jump button or a GUI) activates at its start and
   deactivates at its end.
-- The hold and slash animations (Tools 3).
+- The hold and the swings, from memory of Roblox's classic Animate script (not found in Roblox-Client-Tracker at the
+  guessed path): when the character holds a Tool with a Handle, "toolnone" (R6: RightShoulder.DesiredAngle = 1.57);
+  a StringValue named "toolanim" in the tool is read, removed (Parent = nil), and its Value plays: "Slash"
+  (RightShoulder.MaxVelocity 0.5, DesiredAngle 0) or "Lunge" (RightShoulder and RightHip 1.57, LeftShoulder and
+  LeftHip 1.0, MaxVelocity 0.5), for toolAnimTime 0.3 s, then "None" again; the shoulders' usual MaxVelocity 0.15.
+  UNSURE throughout.
+- Mouse (classes/Mouse.yaml): X and Y "in pixels relative to the top left corner, under the topbar"; Hit "the point of
+  intersection between the mouse's internal Ray ... and an object"; "The mouse's internal ray extends for 1,000 studs.
+  If the mouse is not pointing at an object ... this property will be 1,000 studs away from the CurrentCamera"; its
+  orientation the ray's, without the camera's roll; Target nil over the sky; TargetFilter and its descendants ignored;
+  TargetSurface "set to 'Right'" when nothing is hit.
 
 ## The hotbar: Roblox's own CoreScript
 Roblox-Client-Tracker `scripts/CoreScripts/Modules/BackpackScript.lua` (branch roblox, fetched 2026-11-28; a copy in

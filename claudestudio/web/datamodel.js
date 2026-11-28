@@ -836,9 +836,21 @@ defineClass('Players', 'Instance', {
 defineClass('Player', 'Instance', {
   creatable: false,
   props: { UserId: ['number', 1], DisplayName: ['string', ''], Character: ['Instance', null], RespawnLocation: ['Instance', null], AutoJumpEnabled: ['bool', true] },
-  methods: { LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; } },
+  methods: {
+    LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; },
+    GetMouse(self) { return [self.dm.mouseOf(self)]; },
+  },
   events: ['CharacterAdded', 'CharacterRemoving'],
 });
+// The player's Mouse (runtime/mouse.js moves it and fires its events): X, Y in pixels under the top bar; Hit, Target,
+// TargetSurface and Origin worked out when read (DataModel.readout): the ray through X, Y from the camera, 1000 studs,
+// TargetFilter and its descendants skipped; nothing hit, Hit is 1000 studs out, Target nil, TargetSurface Right.
+defineClass('Mouse', 'Instance', {
+  creatable: false,
+  props: { Hit: ['CFrame'], Icon: ['string', ''], Origin: ['CFrame'], Target: ['Instance', null], TargetFilter: ['Instance', null], TargetSurface: ['Enum.NormalId', 'Right'], ViewSizeX: ['number', 0], ViewSizeY: ['number', 0], X: ['number', 0], Y: ['number', 0] },
+  events: ['Button1Down', 'Button1Up', 'Button2Down', 'Button2Up', 'Idle', 'Move', 'WheelBackward', 'WheelForward'],
+});
+defineClass('PlayerMouse', 'Mouse', { creatable: false });
 defineClass('Humanoid', 'Instance', {
   props: {
     RigType: ['Enum.HumanoidRigType', 'R6'], // the character's rig (runtime/charbody.js): R6 or R15
@@ -1350,10 +1362,13 @@ export class DataModel {
     if (part && key !== 'CFrame') this.assemblies.reweld(inst); // Position, Orientation: it moves alone; its WeldConstraints re-take their offsets
     for (const k of changed) this.fire(inst, 'Changed', [k]);
   }
+  /** A player's Mouse (Player:GetMouse, and what Tool.Equipped passes): one per player, outside the tree. */
+  mouseOf(player) { if (!player.mouse) player.mouse = new Instance(this, 'PlayerMouse'); return player.mouse; }
   /** Brings a property the engine works out when it's read up to date in inst.props: an assembly's (joints placed
    *  first), AssemblyMass, an attachment's World ones (its part may have moved). Scripts' reads and the Properties
    *  panel both go through it. */
   readout(inst, key) {
+    if (inst.ClassName === 'PlayerMouse' && (key === 'Hit' || key === 'Target' || key === 'TargetSurface' || key === 'Origin')) { if (this.hooks.mouseRead) this.hooks.mouseRead(inst); return; }
     if (ASSEMBLY_READS.has(key)) this.assemblies.flush();
     if (inst.ClassName === 'Attachment' && key.startsWith('World')) this.attachmentWorld(inst);
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (q.props.Massless && q !== a.root ? 0 : partMass(q)), 0) : partMass(inst); }
@@ -1600,7 +1615,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -1638,7 +1653,7 @@ function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base])
 // ------------------------------------------------------------------ the Luau-facing host
 // Converts between JS values and the {t, n, s, v} channel.
 // Deprecated names Roblox still accepts.
-const ALIASES = { Velocity: 'AssemblyLinearVelocity', RotVelocity: 'AssemblyAngularVelocity' };
+const ALIASES = { Velocity: 'AssemblyLinearVelocity', RotVelocity: 'AssemblyAngularVelocity', hit: 'Hit', target: 'Target' }; // (Mouse.hit and .target: deprecated lower-case names)
 function typeOf(cls, key) {
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c.props) return c.props[key][0];
   return undefined;
