@@ -28,6 +28,30 @@ export default async function (t) {
   check(logs('pack').endsWith('pack Sword Wand Spell'), `StarterPack's tools in the Backpack, in order: ${logs('pack').replace(/^.*pack /, '')}`);
   const ev = async () => { await run(`print("ev", table.concat(_G.ev, ",")); _G.ev = {}`); await t.sim(1); return logs('ev').replace(/^.*\] ev ?/, ''); };
 
+  // The hotbar (runtime/backpackgui.js): a slot per tool in order, numbered on a keyboard; a number key or a click
+  // equips, again puts away; its ToolTip on hover; three slots at most on a phone.
+  const bar = () => t.eval(() => { const el = document.querySelector('.cs-hotbar'); if (!el || el.style.display === 'none') return null;
+    return [...el.querySelectorAll('[data-slot]')].map(s => ({ i: +s.dataset.slot, text: s.innerText.trim().replace(/\s+/g, ' '), name: s.querySelector('[data-name]')?.innerText, num: s.querySelector('[data-num]')?.innerText || '', x: s.getBoundingClientRect().x, eq: [...s.querySelectorAll('div')].some(d => d.style.background === 'rgb(90, 142, 233)') })); });
+  const phone = await t.eval(() => window.studio.controls.isTouch);
+  const hb = await bar();
+  check(hb && hb.length === 3 && hb.map(x => x.name).join(',') === 'Sword,Wand,Spell' && hb.map(x => x.num).join('') === (phone ? '' : '123') && hb[1].x - hb[0].x === 65, `hotbar: ${hb && hb.map(x => (x.num ? x.num + ' ' : '') + x.name).join(' | ')}, 65 px apart, ${phone ? 'no numbers on a phone' : 'numbered'}`);
+  await key('Digit1'); await t.sim(2);
+  const b1 = await bar(), in1 = await t.eval(() => window.studio.players.model.children.some(c => c.props.Name === 'Sword'));
+  await key('Digit1'); await t.sim(2);
+  const in2 = await t.eval(() => window.studio.players.model.children.some(c => c.props.Name === 'Sword'));
+  check(in1 && b1[0].eq && !b1[1].eq && !in2, `key 1 equips the Sword (its slot edged blue), 1 again puts it away`);
+  await t.eval(() => document.querySelector('.cs-hotbar [data-slot="2"]').click()); await t.sim(2);
+  const in3 = await t.eval(() => window.studio.players.model.children.find(c => c.ClassName === 'Tool')?.props.Name);
+  await t.eval(() => document.querySelector('.cs-hotbar [data-slot="2"]').click()); await t.sim(2);
+  check(in3 === 'Spell', `clicking slot 3 equips the Spell (${in3}), clicking again puts it away`);
+  const tip = await t.eval(() => { const s = document.querySelector('.cs-hotbar [data-slot="0"]'); s.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); const tp = s.querySelector('[data-tip]'); return tp && getComputedStyle(tp).display !== 'none' ? tp.innerText : null; });
+  check(tip === 'A sword', `hovering the Sword's slot shows its ToolTip (${tip})`);
+  await run(`game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)`); await t.sim(2);
+  const off = await bar(); await key('Digit1'); await t.sim(2);
+  const in4 = await t.eval(() => window.studio.players.model.children.some(c => c.ClassName === 'Tool'));
+  await run(`game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)`); await t.sim(2);
+  check(off === null && !in4 && (await bar()).length === 3, 'SetCoreGuiEnabled(Backpack, false): no hotbar, its keys do nothing; true: back');
+  await ev();
   // Equip the Sword.
   await run(`local ch = game.Players.LocalPlayer.Character; ch.Humanoid:EquipTool(game.Players.LocalPlayer.Backpack.Sword)`);
   await t.sim(2);
@@ -63,6 +87,8 @@ export default async function (t) {
   check(pk === 'true true', `walking into the lying Lantern picks it up, held; the Sword back in the Backpack (${pk})`);
   const e1 = await ev();
   check(e1 === 'Sword.Unequipped,Lantern.Equipped', `Sword.Unequipped, then Lantern.Equipped (${e1})`);
+  const b5 = await bar();
+  check(phone ? b5.length === 3 && !b5.some(x => /Lantern/.test(x.text)) : b5.length === 4 && b5[3].name === 'Lantern' && b5[3].eq, `the Lantern ${phone ? 'gets no slot on a phone (three, all taken)' : 'takes the fourth slot, equipped'} (${b5.map(x => x.text).join(' | ')})`);
 
   // Drop it.
   const y0 = await t.eval(() => window.studio.players.model.children.find(c => c.props.Name === 'Lantern').children.find(c => c.props.Name === 'Handle').props.CFrame.y);

@@ -51,4 +51,15 @@ https://create.roblox.com/docs/players/tools (read 2026-11-28). Quotes are exact
   the Backpack when another is picked up (here: yes, the new one is equipped), whether NPCs pick tools up (here: no).
 - Touch activation: here a touch on the view (not the stick, the jump button or a GUI) activates at its start and
   deactivates at its end.
-- The hotbar's slot counts and the hold and slash animations (Tools 2 and 3).
+- The hold and slash animations (Tools 3).
+
+## The hotbar: Roblox's own CoreScript
+Roblox-Client-Tracker `scripts/CoreScripts/Modules/BackpackScript.lua` (branch roblox, fetched 2026-11-28; a copy in
+/tmp/claude-0/rct): ICON_SIZE 60, ICON_BUFFER 5, BACKGROUND_COLOR (31, 31, 31), slotFadeLocked 0.5, SLOT_EQUIP_COLOR
+(90, 142, 233), SLOT_EQUIP_THICKNESS 0.1, TOOLTIP_HEIGHT 16, TOOLTIP_BUFFER 6, TOOLTIP_OFFSET -25, tooltip background
+(0.4, 0.4, 0.4); HOTBAR_SLOTS_FULL 10, HOTBAR_SLOTS_MINI 3 when "UserInputService.TouchEnabled and
+GuiService:GetScreenResolution().X < HOTBAR_SLOTS_WIDTH_CUTOFF" (1024); HotbarFrame.Position (0.5, -w/2, 1, -h);
+slot:Readjust centres the filled slots; numbers "1-9 and 0 (zero is always last slot when > 10 total)", shown when
+KeyboardEnabled; ToolName in SourceSans Size14, white, wrapped; slot:Select equips (tool.Parent = Character after
+UnequipAllTools) or, if equipped, Humanoid:UnequipTools(); hotkeys pass through "when not typing into a TextBox and not
+disabled (except for the Drop key)"; ` (Backquote) opens the inventory.

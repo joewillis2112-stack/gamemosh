@@ -21,6 +21,7 @@
 import { V2, EnumItem, isA } from '../datamodel.js';
 
 import { PlayerList } from './playerlist.js';
+import { BackpackHotbar } from './backpackgui.js';
 import { faceFrame, toWorld, canvasPoint, surfaceMatrix, measure, raster } from './surfacegui.js';
 import { ENUM_FONTS, fontFromEnum, cssFont } from '../fonts.js';
 
@@ -94,6 +95,7 @@ export class Gui {
     dm.hooks.layoutNow = () => this.update(); // a script reading AbsoluteContentSize gets this frame's layout
     this.small = false; // a touch device: the player list shows one stat column
     this.playerList = new PlayerList(dm, players, this.root, () => { this.dirty = true; });
+    this.hotbar = new BackpackHotbar(dm, players, this.root, FONT_MAP.SourceSans[0]); // the CoreGui Backpack (runtime/backpackgui.js)
     // TextScaled measures in a box built like the ones drawn (flex, a span inside).
     this.measure = document.createElement('div');
     this.measure.className = 'cs-gui';
@@ -153,6 +155,7 @@ export class Gui {
     for (const [inst, e] of this.els) if (!seen.has(inst)) { e.el.remove(); this.els.delete(inst); }
     if (this.dm.focusedTextBox) this.syncFocus(); // focused before it was first drawn (CaptureFocus on a new box)
     this.playerList.update(W, H, this.small, this.dm.coreGui.PlayerList);
+    this.hotbar.update(W, H, this.small, this.dm.coreGui.Backpack !== false);
   }
 
   // ---- BillboardGuis
