@@ -28,6 +28,7 @@ import { animatedJoints } from './animation.js';
 import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
+import { Tools } from './runtime/tools.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -192,6 +193,8 @@ async function main() {
   const highlights = new Highlights(scene, dm, world, { rigs, localCharacter: () => { const h = players.humanoid; return h && !h.destroyed && h.parent ? { model: h.parent, meshes: player.meshes } : null; } });
   await lighting.settled(); // the sky drawn into the environment for the starting time
   const controls = new Controls(canvas, camera);
+  const tools = new Tools(dm, world, players); // Tools held, picked up, dropped and used (runtime/tools.js)
+  controls.onActivate = down => tools.activate(null, down); controls.onDrop = () => tools.drop();
   const menu = new Menu(gui.root, graphics); // Esc or the top-left button: Graphics Mode and Quality
   menu.onOpen = () => controls.keys.clear();
   gui.onFocus = () => controls.keys.clear(); // a TextBox took the keyboard: held movement keys let go
@@ -241,6 +244,7 @@ async function main() {
     npcs.update(t, dt);
     checkPaths(dm, t); // Path.Blocked / Unblocked for paths scripts listen to
     players.postStep(t);
+    tools.update(dt); // held tools in their hands, pickups
     world.syncFromPhysics();
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now
@@ -286,7 +290,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.

@@ -872,6 +872,16 @@ defineClass('Humanoid', 'Instance', {
       self.walk = { kind: 'dir', dir: d, rel: !!relativeToCamera };
       return [];
     },
+    // Tools: EquipTool unequips what it holds first, then parents the tool to its character; UnequipTools puts what
+    // it holds in its Player's Backpack (only with a Player, as Roblox's).
+    EquipTool(self, tool) {
+      if (!(tool instanceof Instance) || tool.ClassName !== 'Tool') throw new Error('Unable to cast value to Object');
+      const ch = self.parent; if (!ch) return [];
+      unequipTools(self, tool);
+      if (tool.parent !== ch) self.dm.setParent(tool, ch);
+      return [];
+    },
+    UnequipTools(self) { unequipTools(self); return []; },
     ApplyDescriptionAsync(self, desc) { return applyDescription(self, desc); },
     ApplyDescription(self, desc) { return applyDescription(self, desc); }, // (deprecated in Roblox for ApplyDescriptionAsync)
     GetAppliedDescription(self) { const d = self.children.find(c => c.ClassName === 'HumanoidDescription'); return [(d && self.dm.clone(d)) || new Instance(self.dm, 'HumanoidDescription')]; },
@@ -956,6 +966,13 @@ function agentFrom(params) {
   }
   return a;
 }
+// The tools a Humanoid's character holds go to its Player's Backpack (none without a Player); `keep` stays.
+function unequipTools(hum, keep = null) {
+  const dm = hum.dm, ch = hum.parent; if (!ch) return;
+  const pl = dm.service('Players').children.find(p => p.ClassName === 'Player' && p.props.Character === ch), pack = pl && pl.children.find(c => c.ClassName === 'Backpack');
+  if (!pack) return;
+  for (const t of ch.children.slice()) if (t.ClassName === 'Tool' && t !== keep) dm.setParent(t, pack);
+}
 function newPath(dm, agent) { const p = new Instance(dm, 'Path'); p.agent = agent; p.waypoints = []; (dm.paths || (dm.paths = new Set())).add(p); return p; }
 function computeInto(path, start, finish) {
   if (!(start instanceof V3)) throw new Error('Unable to cast ' + typeName(start) + ' to Vector3');
@@ -964,6 +981,7 @@ function computeInto(path, start, finish) {
   path.waypoints = r.waypoints; path.blocked = false;
   dm.set(path, 'Status', r.status);
 }
+const GRIP_VIEWS = new Set(['Grip', 'GripPos', 'GripRight', 'GripUp', 'GripForward']);
 const typeName = v => v === null || v === undefined ? 'nil' : v instanceof V3 ? 'Vector3' : typeof v;
 defineClass('PathfindingService', 'Instance', {
   creatable: false, service: true,
@@ -971,6 +989,20 @@ defineClass('PathfindingService', 'Instance', {
     CreatePath(self, params) { return [newPath(self.dm, agentFrom(params))]; },
     FindPathAsync(self, start, finish) { const p = newPath(self.dm, { ...AGENT }); computeInto(p, start, finish); return self.dm.defer(self, [p]); },
   },
+});
+// Tools (mashup-research/ROBLOX_TOOLS_2026-11-28.md; runtime/tools.js equips, holds, picks up, drops and activates
+// them). Grip's views: GripPos its position, GripRight and GripUp its matrix's first two columns, GripForward its
+// LookVector, the third column negated (UNSURE: the reference says "the R02, R12, and R22 values", but the classic
+// sword's GripForward (-1, 0, 0) with GripRight (0, 1, 0) and GripUp (0, 0, 1) is a rotation only so, and a new Tool
+// shows GripForward (0, 0, -1): both remembered); setting one sets Grip. Activate / Deactivate: dm.hooks.toolActivate.
+defineClass('BackpackItem', 'Model', { creatable: false, props: { TextureId: ['string', ''] } });
+defineClass('Tool', 'BackpackItem', {
+  props: { CanBeDropped: ['bool', true], Enabled: ['bool', true], Grip: ['CFrame'], GripForward: ['Vector3', [0, 0, -1]], GripPos: ['Vector3', [0, 0, 0]], GripRight: ['Vector3', [1, 0, 0]], GripUp: ['Vector3', [0, 1, 0]], ManualActivationOnly: ['bool', false], RequiresHandle: ['bool', true], ToolTip: ['string', ''] },
+  methods: {
+    Activate(self) { if (self.dm.hooks.toolActivate) self.dm.hooks.toolActivate(self, true, true); return []; },
+    Deactivate(self) { if (self.dm.hooks.toolActivate) self.dm.hooks.toolActivate(self, false, true); return []; },
+  },
+  events: ['Activated', 'Deactivated', 'Equipped', 'Unequipped'],
 });
 // PathfindingModifier (a part's child: its volume a region with Label, priced by the path's Costs; PassThrough: the
 // part no obstacle) and PathfindingLink (a way between two attachments for a path, Label priced by Costs). The
@@ -1227,6 +1259,20 @@ export class DataModel {
     this.connsOf.delete(inst);
     if (gone.length) this.onRelease && this.onRelease(gone);
   }
+  // A Tool's Grip and its views (GripPos, GripRight, GripUp, GripForward): one CFrame, each view a part of it.
+  setGrip(inst, key, value) {
+    const g = inst.props.Grip, m = g.m.slice();
+    if (key === 'Grip') { if (!(value instanceof CF)) return; m.splice(0, 12, ...value.m); }
+    else if (!(value instanceof V3)) return;
+    else if (key === 'GripPos') { m[0] = value.x; m[1] = value.y; m[2] = value.z; }
+    else { const c = { GripRight: 0, GripUp: 1, GripForward: 2 }[key], k = key === 'GripForward' ? -1 : 1; m[3 + c] = k * value.x; m[6 + c] = k * value.y; m[9 + c] = k * value.z; }
+    const n = new CF(m), next = { Grip: n, GripPos: new V3(m[0], m[1], m[2]), GripRight: new V3(m[3], m[6], m[9]), GripUp: new V3(m[4], m[7], m[10]), GripForward: new V3(-m[5], -m[8], -m[11]) };
+    const changed = Object.keys(next).filter(k => !sameValue(inst.props[k], next[k]));
+    if (!changed.length) return;
+    Object.assign(inst.props, next);
+    this.notify(inst, 'Grip');
+    for (const k of changed) this.fire(inst, 'Changed', [k]);
+  }
   set(inst, key, value) {
     if (key === 'Parent') return this.setParent(inst, value);
     // A part's BrickColor sets its Color; naming the BrickColor its Color is already nearest changes
@@ -1239,6 +1285,7 @@ export class DataModel {
       return this.place(inst, 'CFrame', this.attachmentParentCF(inst).inverse().mul(world));
     }
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation') && inst.props.CFrame) return this.place(inst, key, value);
+    if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
     if (inst.ClassName === 'Humanoid' && key === 'Health') value = Math.min(Math.max(value, 0), inst.props.MaxHealth); // as Roblox clamps it
     if (inst.ClassName === 'TrussPart' && key === 'Size' && value instanceof V3) value = trussSize(value); // 2 x 2 x n
     if (inst.ClassName === 'Lighting' && (key === 'ClockTime' || key === 'TimeOfDay')) {

@@ -42,7 +42,13 @@ export class Controls {
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
     // Keyboard.
-    addEventListener('keydown', e => { this.keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
+    addEventListener('keydown', e => { this.keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'Backspace' && this.onDrop) this.onDrop(); });
+    // Tools (runtime/tools.js): a left click on the view activates the held tool (not with Ctrl), its release
+    // deactivates; a touch on the view does the same (OURS for touch: at its start and end).
+    this.onActivate = null; this.onDrop = null;
+    let clicking = false;
+    canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0 && !e.ctrlKey && this.onActivate) { clicking = true; this.onActivate(true); } });
+    addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0 && clicking) { clicking = false; if (this.onActivate) this.onActivate(false); } });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
 
@@ -93,7 +99,7 @@ export class Controls {
         if (inStickZone(t.clientX, t.clientY) && !stickTaken) {
           this.touches.set(t.identifier, { kind: 'stick', ox: t.clientX, oy: t.clientY });
           this.placeStick(t.clientX, t.clientY, t.clientX, t.clientY);
-        } else this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY });
+        } else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true); }
       }
       this.pinch = this.lookTouches().length === 2 ? this.pinchDist() : 0;
       e.preventDefault();
@@ -132,6 +138,7 @@ export class Controls {
         if (!s) continue;
         if (s.kind === 'stick') { this.hideStick(); this.move = { x: 0, y: 0 }; }
         if (s.kind === 'jump') this.jumpBtn.classList.remove('down');
+        if (s.kind === 'look' && this.onActivate) this.onActivate(false);
         this.touches.delete(t.identifier);
       }
       this.pinch = 0;

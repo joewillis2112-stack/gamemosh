@@ -580,6 +580,7 @@ export class World {
     if (e.agg) { e.agg.dispose(); e.agg = null; }
     const P = inst.props;
     if (!this.inWorkspace(inst) || !this.scene.getPhysicsEngine()) return;
+    if (inst.held) return; // a held tool's part (runtime/tools.js): drawn, placed from the hand, no body
     // Joined to other parts: an assembly with an anchored part doesn't move (all its parts are fixed);
     // an unanchored one is one body, built on its root (compound()).
     // (Read without flushing: a flush rebuilds bodies, this one included. A stale graph is put right
@@ -635,7 +636,7 @@ export class World {
       case 'Transparency': return this.visibility(inst, e);
       case 'CFrame':
         this.transform(inst, e);
-        if (this.syncing) return; // physics (or an assembly following it) moved it: the mesh only
+        if (this.syncing || inst.held) return; // physics (or an assembly following it), or the hand holding it, moved it: the mesh only
         if (e.asm && !e.fixed) { this.pendingCompounds.add(e.asm.root); return; } // a script moved a loose assembly: rebuilt where it is now (keeping its velocity)
         if (e.agg && e.fixed) {
           // A script moving an anchored part: its body follows the mesh (kinematic), no rebuild.
@@ -734,12 +735,13 @@ export class World {
     const shape = new PhysicsShapeContainer(this.scene), children = [];
     for (const p of a.parts) {
       const pe = this.parts.get(p);
-      if (!pe) continue;
+      if (!pe || p.held) continue; // (a character's parts, and a tool in its hand: not simulated)
       if (pe.agg) { pe.agg.dispose(); pe.agg = null; }
       const s = this.shapeOf(p, pe), r = inv.mul(p.props.CFrame), [x, y, z, w] = r.toQuat();
       shape.addChild(s, new Vector3(r.x, r.y, r.z), new Quaternion(x, y, z, w));
       children.push(s);
     }
+    if (!children.length) { shape.dispose(); node.dispose(); return; } // (nothing of it simulated)
     const body = new PhysicsBody(node, PhysicsMotionType.DYNAMIC, false, this.scene);
     body.shape = shape;
     undamped(body);
