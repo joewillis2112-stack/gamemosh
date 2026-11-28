@@ -7,7 +7,8 @@
 //   RopeConstraint (no farther than Length; the winch moves it to WinchTarget at WinchSpeed), RodConstraint (at
 //   Length), PrismaticConstraint (slides along X; Motor holds Velocity, Servo moves to TargetPosition at up to
 //   Speed; limits LowerLimit..UpperLimit), CylindricalConstraint (a prismatic that also turns about X, with its own
-//   angular actuator and limits), and SpringConstraint's MinLength..MaxLength limits.
+//   angular actuator and limits), PlaneConstraint (Attachment1 on the plane through Attachment0 whose normal is its
+//   primary axis; free to slide on it and to turn), and SpringConstraint's MinLength..MaxLength limits.
 // - Forces are impulses we apply each substep: SpringConstraint (Stiffness x stretch from FreeLength, plus Damping x
 //   the rate it stretches, at most MaxForce, on both attachments), VectorForce, Torque, LinearVelocity,
 //   AngularVelocity, AlignPosition, AlignOrientation.
@@ -39,7 +40,7 @@ const partMassVolume = p => partMass(p) / ((PHYSICAL[p.props.Material] || PHYSIC
 
 const DEG = Math.PI / 180;
 const en = v => v && v.name || v;
-const MECHANICAL = new Set(['HingeConstraint', 'BallSocketConstraint', 'RopeConstraint', 'RodConstraint', 'PrismaticConstraint', 'CylindricalConstraint', 'SpringConstraint', 'UniversalConstraint']);
+const MECHANICAL = new Set(['HingeConstraint', 'BallSocketConstraint', 'RopeConstraint', 'RodConstraint', 'PrismaticConstraint', 'CylindricalConstraint', 'SpringConstraint', 'UniversalConstraint', 'PlaneConstraint']);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k], len = a => Math.hypot(a[0], a[1], a[2]);
@@ -321,6 +322,8 @@ export class Constraints {
       // axis's limit), no twist between them (UNSURE: the docs say only that "two axes remain perpendicular").
       out.push(...lin.map(lock), lock(AX.ANGULAR_X));
       if (P.LimitsEnabled) { const u = Math.max(0, P.MaxAngle) * DEG; out.push({ axis: AX.ANGULAR_Y, minLimit: -u, maxLimit: u }, { axis: AX.ANGULAR_Z, minLimit: -u, maxLimit: u }); }
+    } else if (cls === 'PlaneConstraint') {
+      out.push(lock(AX.LINEAR_X)); // (on the plane through Attachment0 whose normal is its primary axis; all else free)
     } else if (cls === 'RopeConstraint') {
       out.push({ axis: AX.LINEAR_DISTANCE, minLimit: 0, maxLimit: Math.max(0, P.Length) }); // (the winch moves it without a rebuild)
     } else if (cls === 'RodConstraint') {

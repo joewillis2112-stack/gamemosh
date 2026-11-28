@@ -102,6 +102,21 @@ export default async function (t) {
   await run(`workspace.Post.Hinge.Attachment1 = workspace.Door.H1`); await t.sim(2);
   check(off === false && none === false && (await q()).active === true, `Active: false when disabled (${off}), and without Attachment1 (${none}); true again`);
   if (t.shot) { await run(`local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; c.CFrame = CFrame.lookAt(Vector3.new(20, 25, 60), Vector3.new(20, 8, 0))`); await t.frames(3); await t.shot('constraints'); }
+  const logs = tag => t.logs.filter(l => l.includes(`[luau] ${tag}`)).pop() || '', logs0 = logs;
+  // PlaneConstraint: a block held to the plane z = 200 (an anchored post's attachment, its primary axis turned to +Z;
+  // behind the drawn constraints' camera),
+  // thrown along +X and +Z and falling: it keeps to the plane, sliding along X and falling freely; spun, it turns.
+  await run(`local post = Instance.new("Part"); post.Anchored = true; post.CanCollide = false; post.Size = Vector3.new(1, 1, 1); post.CFrame = CFrame.new(300, 60, 200); post.Parent = workspace
+    local a0 = Instance.new("Attachment"); a0.CFrame = CFrame.Angles(0, -math.pi / 2, 0); a0.Parent = post
+    local b = Instance.new("Part"); b.Name = "OnPlane"; b.CanCollide = false; b.Size = Vector3.new(2, 2, 2); b.CFrame = CFrame.new(300, 60, 200); b.Parent = workspace
+    local a1 = Instance.new("Attachment"); a1.Parent = b
+    local pc = Instance.new("PlaneConstraint"); pc.Attachment0 = a0; pc.Attachment1 = a1; pc.Parent = workspace
+    print("planeaxis", string.format("%.2f %.2f %.2f", a0.WorldAxis.X, a0.WorldAxis.Y, a0.WorldAxis.Z))`);
+  await t.sim(2);
+  await run(`workspace.OnPlane.AssemblyLinearVelocity = Vector3.new(5, 0, 5); workspace.OnPlane.AssemblyAngularVelocity = Vector3.new(0, 3, 0)`);
+  await t.sim(30);
+  const pl = await t.eval(() => { const b = window.studio.dm.workspace.children.find(c => c.props.Name === 'OnPlane'), c = b.props.CFrame; return { x: c.x, y: c.y, z: c.z, yaw: Math.atan2(c.m[5], c.m[3]) }; });
+  check(Math.abs(pl.z - 200) < 0.02 && Math.abs(pl.x - 302.5) < 0.2 && pl.y < 60 - 0.5 * 196.2 * 0.25 + 0.5 && Math.abs(pl.yaw) > 0.5, `PlaneConstraint (normal +Z, ${logs0('planeaxis').replace(/^.*planeaxis /, '')}): thrown along +X and +Z, half a second later x ${pl.x.toFixed(2)} (302.5), z ${pl.z.toFixed(3)} (held at 200), fallen to y ${pl.y.toFixed(2)}, turned ${pl.yaw.toFixed(2)} rad`);
   // Drawn when Visible (runtime/constraintdraw.js), on anchored posts 10 apart at x 200 (away from the lab's moving parts, for the golden): a slack rope (Length 14) hangs
   // as a catenary, 4.38 below its ends at the middle; a rod straight; a spring of 5 coils of radius 0.6. Color is a
   // BrickColor; Visible false hides one; a destroyed one goes.
@@ -117,7 +132,6 @@ export default async function (t) {
     for (const [c, e] of S.constraintDrawing.items) { const p = e.mesh.getVerticesData('position'), ys = [], zs = []; for (let i = 0; i < p.length; i += 3) { ys.push(p[i + 1]); zs.push(p[i + 2]); }
       out[c.props.Name] = { on: e.mesh.isEnabled(), low: Math.min(...ys), zmin: Math.min(...zs), zmax: Math.max(...zs), col: [e.mat.albedoColor.r, e.mat.albedoColor.g, e.mat.albedoColor.b].map(v => +v.toFixed(3)) }; }
     return out; });
-  const logs = tag => t.logs.filter(l => l.includes(`[luau] ${tag}`)).pop() || '';
   const yel = (await t.eval(() => [245, 205, 48].map(v => +(Math.pow(v / 255, 2.2)).toFixed(3))));
   check(dr.DrawRope && dr.DrawRope.on && Math.abs(dr.DrawRope.low - (20 - 4.379 - 0.15)) < 0.05, `a slack rope (Length 14, ends 10 apart) hangs: lowest ${dr.DrawRope && dr.DrawRope.low.toFixed(3)} (catenary ${(20 - 4.379 - 0.15).toFixed(3)} less its radius)`);
   check(dr.DrawRod && dr.DrawRod.on && Math.abs(dr.DrawRod.low - 19.9) < 0.01 && dr.DrawSpring && dr.DrawSpring.on && Math.abs(dr.DrawSpring.zmax - 12.65) < 0.02 && Math.abs(dr.DrawSpring.zmin - 11.35) < 0.02, `a rod straight (lowest ${dr.DrawRod && dr.DrawRod.low.toFixed(3)}), a spring's coils 0.6 out (z ${dr.DrawSpring && dr.DrawSpring.zmin.toFixed(2)}..${dr.DrawSpring && dr.DrawSpring.zmax.toFixed(2)})`);
