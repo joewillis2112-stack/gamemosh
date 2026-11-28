@@ -851,6 +851,8 @@ defineClass('Mouse', 'Instance', {
   events: ['Button1Down', 'Button1Up', 'Button2Down', 'Button2Up', 'Idle', 'Move', 'WheelBackward', 'WheelForward'],
 });
 defineClass('PlayerMouse', 'Mouse', { creatable: false });
+// ClickDetector: clicks and hovers on its parent part, Model or Folder (runtime/mouse.js).
+defineClass('ClickDetector', 'Instance', { props: { CursorIcon: ['string', ''], MaxActivationDistance: ['number', 32] }, events: ['MouseClick', 'MouseHoverEnter', 'MouseHoverLeave', 'RightMouseClick'] });
 defineClass('Humanoid', 'Instance', {
   props: {
     RigType: ['Enum.HumanoidRigType', 'R6'], // the character's rig (runtime/charbody.js): R6 or R15

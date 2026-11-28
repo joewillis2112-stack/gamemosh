@@ -61,6 +61,8 @@ run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
+run --noshots --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
+run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
