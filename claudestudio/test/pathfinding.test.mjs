@@ -4,7 +4,7 @@
 // Terrain as drawn: its ground, a wall of it, a ramp to a plateau, a tunnel, a pool swum (or not, by Costs.Water),
 // start inside rock, a part on it, occlusion when it changes, and a long way over it in time.
 import { DataModel, V3, CF, isA } from '../web/datamodel.js';
-import { NavWorld, collectObstacles, terrainOf, computePath, occlusion } from '../web/pathfinding.js';
+import { NavWorld, collectObstacles, terrainOf, navOf, computePath, occlusion } from '../web/pathfinding.js';
 import { shapes, boxBounds } from '../web/terrain/voxels.js';
 
 const fail = [];
@@ -18,7 +18,7 @@ function part(dm, name, size, pos, props = {}) {
   dm.setParent(p, dm.workspace);
   return p;
 }
-const solve = (dm, a, b, agent = {}) => { const nav = new NavWorld(collectObstacles(dm, isA), agent, terrainOf(dm)); return { nav, ...computePath(nav, { x: a[0], y: a[1], z: a[2] }, { x: b[0], y: b[1], z: b[2] }) }; };
+const solve = (dm, a, b, agent = {}) => { const nav = navOf(dm, isA, agent); return { nav, ...computePath(nav, { x: a[0], y: a[1], z: a[2] }, { x: b[0], y: b[1], z: b[2] }) }; };
 const length = w => w.slice(1).reduce((s, p, i) => s + Math.hypot(p.pos[0] - w[i].pos[0], p.pos[2] - w[i].pos[2]), 0);
 // Does the segment pass through the box (x0..x1, z0..z1) grown by r?
 const crosses = (w, b, r = 0) => w.slice(1).some((p, i) => { const a = w[i].pos; for (let t = 0; t <= 1; t += 0.02) { const x = a[0] + (p.pos[0] - a[0]) * t, z = a[2] + (p.pos[2] - a[2]) * t; if (x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r) return true; } return false; });
@@ -125,6 +125,40 @@ const crosses = (w, b, r = 0) => w.slice(1).some((p, i) => { const a = w[i].pos;
   check(viaRamp.status === 'Success' && !viaRamp.waypoints.some(p => p.label === 'Climb') && viaTruss.waypoints.some(p => p.label === 'Climb'), `with a long way round by a ramp: at Costs.Climb 20 the ramp (${viaRamp.status}, ${length(viaRamp.waypoints).toFixed(0)} studs), at 1 the truss`);
   const tilt = place(); const tt = tilt.create('TrussPart'); tilt.set(tt, 'Size', new V3(2, 20, 2)); tilt.set(tt, 'Anchored', true); const c = Math.cos(0.3), sn = Math.sin(0.3); tilt.set(tt, 'CFrame', new CF([0, 10, -10, 1, 0, 0, 0, c, -sn, 0, sn, c])); tilt.setParent(tt, tilt.workspace); part(tilt, 'Top', [8, 1, 8], [0, 19.5, -15]);
   check(solve(tilt, [0, 3, 0], [0, 23, -16], { AgentCanClimb: true }).status === 'NoPath', 'a tilted truss isn\'t climbed');
+}
+
+// PathfindingModifiers and PathfindingLinks.
+{
+  const mod = (dm, p, label, pass = false) => { const m = dm.create('PathfindingModifier'); dm.set(m, 'Label', label); dm.set(m, 'PassThrough', pass); dm.setParent(m, p); return m; };
+  // A region across the way (a non-colliding part, Label DangerZone): walked through at no cost given; round it at math.huge.
+  const dm = place(); const zone = part(dm, 'Zone', [6, 6, 40], [20, 3, 0], { CanCollide: false }); mod(dm, zone, 'DangerZone');
+  const a = solve(dm, [0, 3, 0], [40, 3, 0]), b = solve(dm, [0, 3, 0], [40, 3, 0], { Costs: { DangerZone: Infinity } });
+  const inZone = a.waypoints.filter(p => p.pos[0] > 17.5 && p.pos[0] < 22.5);
+  check(inZone.length >= 1 && inZone.every(p => p.label === 'DangerZone') && a.waypoints.filter(p => p.pos[0] < 16 || p.pos[0] > 24).every(p => p.label === ''), `waypoints in the region are labelled DangerZone (${inZone.map(p => p.label)}), the others not`);
+  check(a.status === 'Success' && Math.abs(length(a.waypoints) - 40) < 0.5 && b.status === 'Success' && !crosses(b.waypoints, [17.5, 22.5, -19.5, 19.5]) && length(b.waypoints) > 44, `a modifier region: through it by default (${length(a.waypoints).toFixed(1)} studs), round it at Costs.DangerZone = math.huge (${length(b.waypoints).toFixed(1)})`);
+  // Its label ahead of the floor's material: Mud costed 50 is avoided, unless a region over it says Path (cost 1).
+  const m2 = place(); part(m2, 'Mud', [10, 1, 40], [20, 0.5, 0], { Material: 'Mud' });
+  const c = solve(m2, [0, 3, 0], [40, 3, 0], { Costs: { Mud: 50 } });
+  const road = part(m2, 'Road', [10, 4, 40], [20, 3, 0], { CanCollide: false }); mod(m2, road, 'Road');
+  const d = solve(m2, [0, 3, 0], [40, 3, 0], { Costs: { Mud: 50 } });
+  check(c.status === 'Success' && length(c.waypoints) > 44 && d.status === 'Success' && length(d.waypoints) < 41, `a region's label ahead of the material: Mud at 50 is gone round (${length(c.waypoints).toFixed(1)}), a Road region over it walked (${length(d.waypoints).toFixed(1)})`);
+  const m4 = place(); const mud = part(m4, 'Mud', [10, 1, 40], [20, 0.5, 0], { Material: 'Mud' }); mod(m4, mud, 'Road');
+  const h = solve(m4, [0, 3, 0], [40, 3, 0], { Costs: { Mud: 50 } });
+  check(h.status === 'Success' && length(h.waypoints) < 41 && h.waypoints.some(p => p.label === 'Road'), `a modifier on the Mud part itself (on top of it counts): walked across (${length(h.waypoints).toFixed(1)}), labelled Road`);
+  // PassThrough: a wall across the whole place, no way round; with the modifier the path goes through it.
+  const m3 = place(); const wall = part(m3, 'Door', [2, 10, 400], [20, 5, 0]);
+  const e = solve(m3, [0, 3, 0], [40, 3, 0]); mod(m3, wall, '', true); const f = solve(m3, [0, 3, 0], [40, 3, 0]);
+  check(e.status === 'NoPath' && f.status === 'Success' && Math.abs(length(f.waypoints) - 40) < 0.5, `PassThrough: a wall with no way round ${e.status}; with the modifier, straight through it (${f.status})`);
+  // A link across a chasm (two platforms 40 apart, nothing between): its start a Custom waypoint labelled UseBoat, then its
+  // far end.
+  const linked = (bi = true) => { const L = new DataModel(); const A = part(L, 'A', [20, 4, 20], [0, -2, 0]), B = part(L, 'B', [20, 4, 20], [60, -2, 0]);
+    const at = (p, x) => { const t = L.create('Attachment'); L.set(t, 'CFrame', new CF([x, 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])); L.setParent(t, p); return t; };
+    const k = L.create('PathfindingLink'); L.set(k, 'Attachment0', at(A, 9)); L.set(k, 'Attachment1', at(B, -9)); L.set(k, 'Label', 'UseBoat'); L.set(k, 'IsBidirectional', bi); L.setParent(k, L.workspace); return L; };
+  const g = solve(linked(), [0, 3, 0], [60, 3, 0]), wl = g.waypoints, ci = wl.findIndex(p => p.action === 'Custom');
+  check(g.status === 'Success' && ci > 0 && wl[ci].label === 'UseBoat' && Math.abs(wl[ci].pos[0] - 9) < 0.5 && Math.abs(wl[ci + 1].pos[0] - 51) < 1e-6 && Math.abs(wl[ci + 1].pos[1]) < 1e-6 && wl[ci + 1].action === 'Walk' && wl.filter(p => p.action === 'Custom').length === 1, `a link over a chasm: ${g.status}; waypoint ${ci + 1}, at its start (x ${ci > 0 && wl[ci].pos[0].toFixed(2)}), has Action Custom and Label ${ci > 0 && wl[ci].label}; the next is its far end (x ${ci > 0 && wl[ci + 1].pos[0]})`);
+  const back = solve(linked(), [60, 3, 0], [0, 3, 0]), oneWay = solve(linked(false), [60, 3, 0], [0, 3, 0]), huge = solve(linked(), [0, 3, 0], [60, 3, 0], { Costs: { UseBoat: Infinity } });
+  check(back.status === 'Success' && oneWay.status === 'NoPath' && huge.status === 'NoPath', `back the other way: ${back.status}; IsBidirectional false: ${oneWay.status}; Costs.UseBoat math.huge: ${huge.status}`);
+  check(occlusion(navOf(linked(), isA, {}), wl, 1) === -1, 'occlusion: the link isn\'t walked, so it isn\'t blocked');
 }
 
 // The Terrain. A place of terrain ground (Grass, its top at y 0) and what's filled on it.

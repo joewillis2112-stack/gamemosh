@@ -12,7 +12,7 @@ import { BrickColor, defineBrickColor } from './brickcolor.js';
 import { Font, fontFromEnum, enumFromFont, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
 import { Assemblies, isJoint } from './assembly.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
-import { NavWorld, collectObstacles, terrainOf, computePath, occlusion, AGENT } from './pathfinding.js';
+import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22 };
@@ -958,7 +958,7 @@ function newPath(dm, agent) { const p = new Instance(dm, 'Path'); p.agent = agen
 function computeInto(path, start, finish) {
   if (!(start instanceof V3)) throw new Error('Unable to cast ' + typeName(start) + ' to Vector3');
   if (!(finish instanceof V3)) throw new Error('Unable to cast ' + typeName(finish) + ' to Vector3');
-  const dm = path.dm, r = computePath(new NavWorld(collectObstacles(dm, isA), path.agent, terrainOf(dm)), start, finish);
+  const dm = path.dm, r = computePath(navOf(dm, isA, path.agent), start, finish);
   path.waypoints = r.waypoints; path.blocked = false;
   dm.set(path, 'Status', r.status);
 }
@@ -970,6 +970,11 @@ defineClass('PathfindingService', 'Instance', {
     FindPathAsync(self, start, finish) { const p = newPath(self.dm, { ...AGENT }); computeInto(p, start, finish); return self.dm.defer(self, [p]); },
   },
 });
+// PathfindingModifier (a part's child: its volume a region with Label, priced by the path's Costs; PassThrough: the
+// part no obstacle) and PathfindingLink (a way between two attachments for a path, Label priced by Costs). The
+// solver is web/pathfinding.js. UNSURE: the defaults (Roblox's pages list the properties only).
+defineClass('PathfindingModifier', 'Instance', { props: { Label: ['string', ''], PassThrough: ['bool', false] } });
+defineClass('PathfindingLink', 'Instance', { props: { Attachment0: ['Instance', null], Attachment1: ['Instance', null], IsBidirectional: ['bool', true], Label: ['string', ''] } });
 defineClass('Path', 'Instance', {
   creatable: false,
   props: { Status: ['Enum.PathStatus', 'NoPath'] }, // (OURS: before ComputeAsync)
@@ -980,7 +985,7 @@ defineClass('Path', 'Instance', {
     CheckOcclusionAsync(self, start) {
       const n = self.waypoints.length;
       if (typeof start !== 'number' || start < 0 || start > n) throw new Error('Start index out of range');
-      return self.dm.defer(self, [occlusion(new NavWorld(collectObstacles(self.dm, isA), self.agent, terrainOf(self.dm)), self.waypoints, Math.max(1, Math.floor(start)))]);
+      return self.dm.defer(self, [occlusion(navOf(self.dm, isA, self.agent), self.waypoints, Math.max(1, Math.floor(start)))]);
     },
   },
   events: ['Blocked', 'Unblocked'],
@@ -995,7 +1000,7 @@ export function checkPaths(dm, t) {
     if (p.destroyed) { dm.paths.delete(p); continue; }
     const conns = dm.connsOf.get(p), listened = conns && ((conns.get('Blocked') || new Set()).size || (conns.get('Unblocked') || new Set()).size);
     if (!listened || p.props.Status !== 'Success' || p.waypoints.length < 2) continue;
-    const i = occlusion(nav || (nav = new NavWorld(collectObstacles(dm, isA), p.agent, terrainOf(dm))), p.waypoints, 1);
+    const i = occlusion(nav || (nav = navOf(dm, isA, p.agent)), p.waypoints, 1);
     if (i > 0 && p.blocked !== i) { p.blocked = i; dm.fire(p, 'Blocked', [i]); }
     else if (i < 0 && p.blocked) { const was = p.blocked; p.blocked = false; dm.fire(p, 'Unblocked', [was]); }
   }

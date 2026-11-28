@@ -575,6 +575,7 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Roblox's docs state less than they seem to: the Climb label and its default cost, nothing about which waypoints carry it. Their own sample script was the best evidence (it treats a Climb waypoint as reached going up). Read the sample code, not just the property table.
   - A test geometry outside the search box tests nothing. A ramp meant as the long way round lay beyond the 32-stud margin, so the "cost 20 picks the ramp" check failed for the wrong reason. Keep alternatives inside the searched area, or check that each one is reachable on its own first.
   - Adding a scenario step before a golden shot moves the character into the shot. Add new steps after the golden.
+  - The reference YAML in the creator-docs clone (`/tmp/claude-0/apisrc/cdocs`, kept for gen-apidocs) answered what the web pages didn't: IsBidirectional's default, what PathWaypointAction.Custom means, what a waypoint's Label names. Grep the clone before guessing; I had placed the link's Custom waypoint at its far end and had to move it.
 
 ## 5. Ways to work that held up
 
@@ -789,3 +790,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Swimming in Terrain water (along the camera's look, Humanoid.Swimming), parts floating in it (buoyancy, drag, BuoyancySensor), and `workspace:Raycast` hitting the Terrain as drawn (IgnoreWater).
   - Suite 27 (constraints commit) failed on the place-file test (attachment axes, AssemblyMass) and three editor goldens (a new AssemblyMass row that read 0); all fixed. PathfindingService over the Terrain: floors, clearance, water swum, a Jump out; MoveTo swimmers head for their goal.
   - Shorelines: water runs flat into the bank (no V of air). PathfindingService climbs TrussParts (AgentCanClimb, Label Climb). Suite 28 running on 0cd8a5a.
+  - [Studio] 2026-11-28: suite 28 green, main at 0cd8a5a. PathfindingModifier and PathfindingLink. Suite 29 running on the rest (shorelines, truss climbing paths, modifiers and links).

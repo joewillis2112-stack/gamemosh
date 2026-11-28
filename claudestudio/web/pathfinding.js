@@ -13,6 +13,13 @@
 //   jump too (a swimmer gets out with one). With AgentCanClimb, up an upright TrussPart: from a floor beside it to
 //   the top of it, at Costs.Climb a stud climbed (Roblox: Label "Climb", cost 1 by default; per stud, and up only,
 //   are OURS: Roblox's docs don't say), its waypoints on the truss's face, every WaypointSpacing up, labelled Climb.
+// - PathfindingModifiers: a part with one is a region, its Label priced by Costs[Label] (ahead of the floor's material,
+//   as Roblox ranks them; math.huge: kept out); with PassThrough the part isn't an obstacle at all. PathfindingLinks:
+//   a way from Attachment0 to Attachment1 (and back when IsBidirectional, its default), at Costs[Label] a stud (per
+//   stud: OURS). Roblox's reference: a waypoint's Label is "the name of the navigation area that generates" it, so a
+//   waypoint in a region carries the region's Label; Custom means "a developer-defined custom action is needed to
+//   traverse a PathfindingLink to reach the next waypoint", so the link's start has Action Custom and the link's
+//   Label (as a jump's take-off has Jump), and the next waypoint is its far end.
 // - A* (Costs multiply the cost of walking on a floor of that material), then the walking runs straightened by line
 //   of sight over walkable floor (never across a floor costlier than the segment's ends) and spaced by WaypointSpacing. Waypoints stand on the floor; a jump's take-off is
 //   Action Jump, Label "Jump".
@@ -32,7 +39,8 @@ export function collectObstacles(dm, isA) {
     for (const c of inst.children) {
       if (c.isCharacter) continue;
       if (c.ClassName === 'Model' && c.children.some(k => k.ClassName === 'Humanoid')) continue; // characters move: not the map
-      if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanCollide) {
+      const passThrough = c.children.some(k => k.ClassName === 'PathfindingModifier' && k.props.PassThrough);
+      if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanCollide && !passThrough) {
         const shape = c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block'; // (meshes as their boxes)
         out.push({ inst: c, cf: c.props.CFrame, size: c.props.Size, shape, material: c.props.Material || 'Plastic', truss: c.ClassName === 'TrussPart' });
       }
@@ -43,6 +51,31 @@ export function collectObstacles(dm, isA) {
   return out;
 }
 
+/** Everything the solver reads from a DataModel's Workspace: obstacles, the Terrain, modifier regions ({ cf, size,
+ *  shape, label }) and links ({ a, b: [x, y, z], bi, label }). */
+export function collectWorld(dm, isA) {
+  const regions = [], links = [];
+  const walk = inst => {
+    for (const c of inst.children) {
+      if (c.isCharacter) continue;
+      if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame) {
+        const m = c.children.find(k => k.ClassName === 'PathfindingModifier' && k.props.Label);
+        if (m) regions.push({ cf: c.props.CFrame, size: c.props.Size, shape: c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block', label: m.props.Label });
+      }
+      if (c.ClassName === 'PathfindingLink') {
+        const at = a => { if (!a || a.ClassName !== 'Attachment' || !a.parent) return null; const w = dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; };
+        const a = at(c.props.Attachment0), b = at(c.props.Attachment1);
+        if (a && b) links.push({ a, b, bi: c.props.IsBidirectional, label: c.props.Label || '' });
+      }
+      walk(c);
+    }
+  };
+  walk(dm.workspace);
+  return { parts: collectObstacles(dm, isA), terrain: terrainOf(dm), regions, links };
+}
+/** A NavWorld of a DataModel's Workspace for an agent. */
+export const navOf = (dm, isA, agent) => { const W = collectWorld(dm, isA); return new NavWorld(W.parts, agent, W.terrain, W); };
+
 /** The Terrain's voxels in a DataModel's Workspace, if it has any. */
 export function terrainOf(dm) {
   const T = dm.workspace.children.find(c => c.ClassName === 'Terrain');
@@ -52,9 +85,13 @@ export function terrainOf(dm) {
 /** The world as the agent sees it: obstacles with a broad phase, the Terrain (voxels, or null), columns' floors,
  *  clearance. */
 export class NavWorld {
-  constructor(parts, agent = AGENT, terrain = null) {
+  constructor(parts, agent = AGENT, terrain = null, extra = {}) {
     this.agent = { ...AGENT, ...agent };
     this.terrain = terrain;
+    this.links = extra.links || [];
+    this.regions = (extra.regions || []).map(r => { const m = r.cf.m, h = [r.size.x / 2, r.size.y / 2, r.size.z / 2], [x, y, z, w] = r.cf.toQuat();
+      const ext = [0, 1, 2].map(a => Math.abs(m[3 + a * 3]) * h[0] + Math.abs(m[4 + a * 3]) * h[1] + Math.abs(m[5 + a * 3]) * h[2]);
+      return { label: r.label, lo: [m[0] - ext[0], m[1] - ext[1], m[2] - ext[2]], hi: [m[0] + ext[0], m[1] + ext[1], m[2] + ext[2]], S: partShape({ ClassName: r.shape === 'Wedge' ? 'WedgePart' : 'Part', props: { Size: r.size, Position: { x: m[0], y: m[1], z: m[2] }, Shape: r.shape === 'Block' || r.shape === 'Wedge' ? 'Block' : r.shape } }, { x, y, z, w }) }; });
     this.buckets = new Map();
     this.parts = parts.map(p => {
       const m = p.cf.m, h = [p.size.x / 2, p.size.y / 2, p.size.z / 2];
@@ -103,7 +140,13 @@ export class NavWorld {
     out.sort((a, b) => b.h - a.h);
     const kept = [];
     for (const f of out) if ((!kept.length || kept[kept.length - 1].h - f.h > 0.05) && !this.solid(x, f.h + 0.05, z)) kept.push(f); // (a top inside another part, or under the Terrain, is covered: no floor)
+    if (this.regions.length) for (const f of kept) { const a = this.area(x, f.h + 0.25, z) ?? this.area(x, f.h - 0.05, z); if (a !== undefined) f.area = a; } // (standing in a region, or on its part)
     return kept.slice(0, LEVELS);
+  }
+  /** The Label of the modifier region a point is in, if any. */
+  area(x, y, z) {
+    for (const r of this.regions) if (x >= r.lo[0] && x <= r.hi[0] && y >= r.lo[1] && y <= r.hi[1] && z >= r.lo[2] && z <= r.hi[2] && sphereHits(x, y, z, 0.01, r.S)) return r.label;
+    return undefined;
   }
   // Room for the agent standing on a floor at height h (sloping: the capsule starts higher, so the slope itself
   // doesn't count).
@@ -180,6 +223,7 @@ export function computePath(nav, start, finish) {
   const goalKey = key(g, f.i, f.k, f.l), fx = g.cx(f.i), fz = g.cz(f.k), fh = hOf(f);
   const heur = n => Math.hypot(g.cx(n.i) - fx, g.cz(n.k) - fz, (hOf(n) - fh) * 0.5);
   const costOf = material => { const c = A.Costs && A.Costs[material]; return typeof c === 'number' ? Math.max(0, c) : 1; };
+  const floorCost = f => costOf(f.area !== undefined ? f.area : f.material); // (a region's label ahead of the material)
   // A binary heap of [f, node].
   const heap = [], push = (fv, n) => { heap.push([fv, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
@@ -200,6 +244,14 @@ export function computePath(nav, start, finish) {
       climbs.get(k0).push({ to: { i: ti, k: tk, l: tl }, face: [cx + dx * half, cz + dz * half] });
     }
   }
+  // Links: from the floor at one end to the floor at the other (both ways when bidirectional).
+  for (const L of nav.links) for (const [p, q] of L.bi ? [[L.a, L.b], [L.b, L.a]] : [[L.a, L.b]]) {
+    const na = anchor({ x: p[0], y: p[1], z: p[2] }), nb = anchor({ x: q[0], y: q[1], z: q[2] });
+    if (!na || !nb) continue;
+    const k0 = key(g, na.i, na.k, na.l);
+    if (!climbs.has(k0)) climbs.set(k0, []);
+    climbs.get(k0).push({ to: nb, link: L, end: q, cost: Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) * costOf(L.label) });
+  }
   const gScore = new Map(), from = new Map(), sk = key(g, s.i, s.k, s.l);
   gScore.set(sk, 0); push(heur(s), s);
   let found = false, expanded = 0;
@@ -208,9 +260,9 @@ export function computePath(nav, start, finish) {
     if (nk === goalKey) { found = true; break; }
     expanded++;
     const h = hOf(n), gn = gScore.get(nk);
-    for (const L of climbs.get(nk) || []) {
-      const m = L.to, mk = key(g, m.i, m.k, m.l), t = gn + (hOf(m) - h) * costOf('Climb') + A.AgentRadius + 1;
-      if (t < (gScore.get(mk) ?? Infinity)) { gScore.set(mk, t); from.set(mk, { prev: nk, node: n, kind: 'climb', face: L.face }); push(t + heur(m), m); }
+    for (const L of climbs.get(nk) || []) { // climbs and links
+      const m = L.to, mk = key(g, m.i, m.k, m.l), t = gn + (L.link ? L.cost : (hOf(m) - h) * costOf('Climb') + A.AgentRadius + 1);
+      if (t < (gScore.get(mk) ?? Infinity)) { gScore.set(mk, t); from.set(mk, L.link ? { prev: nk, node: n, kind: 'link', link: L.link, end: L.end } : { prev: nk, node: n, kind: 'climb', face: L.face }); push(t + heur(m), m); }
     }
     for (const [di, dk] of DIRS) {
       const diag = di && dk;
@@ -218,7 +270,7 @@ export function computePath(nav, start, finish) {
       const l = g.level(n.i + di, n.k + dk, h);
       if (l >= 0 && (!diag || (g.level(n.i + di, n.k, h) >= 0 && g.level(n.i, n.k + dk, h) >= 0))) {
         const m = { i: n.i + di, k: n.k + dk, l }, mk = key(g, m.i, m.k, l), c = g.col(m.i, m.k)[l];
-        const t = gn + (diag ? Math.SQRT2 : 1) * CELL * costOf(c.material) + Math.abs(c.h - h) * 0.5;
+        const t = gn + (diag ? Math.SQRT2 : 1) * CELL * floorCost(c) + Math.abs(c.h - h) * 0.5;
         const out = c.material !== 'Water' && g.col(n.i, n.k)[n.l].material === 'Water'; // (out of water onto land: a swimmer climbs out with a jump, OURS)
         if (t < (gScore.get(mk) ?? Infinity)) { gScore.set(mk, t); from.set(mk, { prev: nk, node: n, kind: out ? 'jump' : 'walk' }); push(t + heur(m), m); }
         continue;
@@ -241,7 +293,7 @@ export function computePath(nav, start, finish) {
         if (pick === -2) break;
         if (pick >= 0) {
           const m = { i: ci, k: ck, l: pick }, mk = key(g, ci, ck, pick), cf = c[pick];
-          const t = gn + d * CELL * costOf(cf.material) + (kind === 'jump' ? JUMP_COST : 1);
+          const t = gn + d * CELL * floorCost(cf) + (kind === 'jump' ? JUMP_COST : 1);
           if (t < (gScore.get(mk) ?? Infinity)) { gScore.set(mk, t); from.set(mk, { prev: nk, node: n, kind }); push(t + heur(m), m); }
           break;
         }
@@ -251,19 +303,19 @@ export function computePath(nav, start, finish) {
   if (!found) return { status: 'NoPath', waypoints: [] };
   // The nodes from start to goal, each with how it was reached.
   const chain = [{ node: f, kind: 'walk' }];
-  for (let k = goalKey; from.has(k); ) { const e = from.get(k); chain[0].kind = e.kind; chain[0].face = e.face; chain.unshift({ node: e.node, kind: 'walk' }); k = e.prev; }
+  for (let k = goalKey; from.has(k); ) { const e = from.get(k); chain[0].kind = e.kind; chain[0].face = e.face; chain[0].link = e.link; chain[0].end = e.end; chain.unshift({ node: e.node, kind: 'walk' }); k = e.prev; }
   const P = n => [g.cx(n.i), hOf(n), g.cz(n.k)];
   // Straight walking between a and b (line of sight over walkable floor, each sample within a step of the last).
   // (Not across a floor costlier than its ends': the search went round it.)
   const straight = (a, b) => {
     const pa = P(a), pb = P(b), L = Math.hypot(pb[0] - pa[0], pb[2] - pa[2]), n = Math.max(1, Math.ceil(L / 0.25));
-    const most = Math.max(costOf(g.col(a.i, a.k)[a.l].material), costOf(g.col(b.i, b.k)[b.l].material));
+    const most = Math.max(floorCost(g.col(a.i, a.k)[a.l]), floorCost(g.col(b.i, b.k)[b.l]));
     let h = pa[1];
     for (let j = 1; j <= n; j++) {
       const x = pa[0] + (pb[0] - pa[0]) * j / n, z = pa[2] + (pb[2] - pa[2]) * j / n, i = Math.floor((x - x0) / CELL), k = Math.floor((z - z0) / CELL);
       const l = g.level(i, k, h); if (l < 0) return false;
       h = g.col(i, k)[l].h;
-      if (costOf(g.col(i, k)[l].material) > most) return false;
+      if (floorCost(g.col(i, k)[l]) > most) return false;
       // (the agent's width: the columns beside the line are walkable too)
       for (const [oi, ok] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g.level(i + oi, k + ok, h) < 0 && Math.hypot(g.cx(i + oi) - x, g.cz(k + ok) - z) < 0.75 * CELL) return false;
     }
@@ -273,7 +325,7 @@ export function computePath(nav, start, finish) {
   const corners = [{ node: chain[0].node, kind: 'walk' }];
   let a = 0;
   for (let j = 1; j < chain.length; j++) {
-    if (chain[j].kind !== 'walk') { if (corners[corners.length - 1].node !== chain[j - 1].node) corners.push({ node: chain[j - 1].node, kind: 'walk' }); corners.push({ node: chain[j].node, kind: chain[j].kind, face: chain[j].face }); a = j; continue; }
+    if (chain[j].kind !== 'walk') { if (corners[corners.length - 1].node !== chain[j - 1].node) corners.push({ node: chain[j - 1].node, kind: 'walk' }); corners.push({ node: chain[j].node, kind: chain[j].kind, face: chain[j].face, link: chain[j].link, end: chain[j].end }); a = j; continue; }
     if (j + 1 < chain.length && chain[j + 1].kind === 'walk' && straight(chain[a].node, chain[j + 1].node)) continue;
     corners.push({ node: chain[j].node, kind: 'walk' }); a = j;
   }
@@ -286,6 +338,7 @@ export function computePath(nav, start, finish) {
   for (let j = 1; j < corners.length; j++) {
     const pa = j === 1 ? wps[0].pos : P(corners[j - 1].node), pb = j === corners.length - 1 ? [finish.x, floorAt(finish.x, finish.z, hOf(f)), finish.z] : P(corners[j].node);
     if (corners[j].kind === 'jump') { wps[wps.length - 1].action = 'Jump'; wps[wps.length - 1].label = 'Jump'; add(pb); continue; }
+    if (corners[j].kind === 'link') { const e = corners[j].end; wps[wps.length - 1].action = 'Custom'; wps[wps.length - 1].label = corners[j].link.label; add([e[0], floorAt(e[0], e[2], pb[1]), e[2]]); continue; } // (the script gets to its far end its own way)
     if (corners[j].kind === 'climb') { // up the truss's face, then its top
       const fc = corners[j].face, n = Math.max(1, Math.ceil((pb[1] - pa[1]) / sp - 1e-9));
       for (let q = 1; q < n; q++) add([fc[0], pa[1] + (pb[1] - pa[1]) * q / n, fc[1]], 'Walk', 'Climb');
@@ -304,6 +357,7 @@ export function computePath(nav, start, finish) {
     add(pb);
   }
   if (corners.length === 1) add([finish.x, floorAt(finish.x, finish.z, hOf(f)), finish.z]);
+  if (nav.regions.length) for (const w of wps) if (!w.label) { const fl = nav.floors(w.pos[0], w.pos[2]).find(q => Math.abs(q.h - w.pos[1]) < 0.1); if (fl && fl.area !== undefined) w.label = fl.area; } // (in a region: its Label)
   return { status: 'Success', waypoints: wps };
 }
 
@@ -312,6 +366,7 @@ export function occlusion(nav, waypoints, from = 1) {
   for (let j = Math.max(1, from); j < waypoints.length; j++) {
     const a = waypoints[j - 1], b = waypoints[j];
     if (b.label === 'Climb' && j + 1 < waypoints.length && waypoints[j + 1].label === 'Climb') continue; // (on the truss's face: its top is checked)
+    if (a.action === 'Custom') continue; // (a link: not walked)
     if (a.action === 'Jump' || Math.abs(b.pos[1] - a.pos[1]) > STEP) { // a jump, a drop or a climb: both ends still stand
       const fb = nav.floors(b.pos[0], b.pos[2]).find(f => Math.abs(f.h - b.pos[1]) < 0.5);
       if (!fb || !nav.clear(b.pos[0], fb.h, b.pos[2], fb.up)) return j + 1;

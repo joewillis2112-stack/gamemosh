@@ -68,5 +68,25 @@ export default async function (t) {
   const fl = (logs(/\[luau\] fails/)[0] || '').replace(/^.*fails /, '');
   check(fl === 'FailFinishNotEmpty 0 NoPath Success true', `a goal inside the wall: FailFinishNotEmpty, no waypoints; up a 12-stud cliff: NoPath; FindPathAsync on open ground: Success (${fl})`);
   if (t.shot) { await t.eval(() => { const s = window.studio, m = s.dm.workspace.children.find(c => c.props.Name === 'Seeker'), p = s.npcs.npcs.get(m).char.holder.position; s.camera.focus = [p.x - 4, p.y + 2, p.z]; s.camera.yaw = 2.2; s.camera.zoom = 34; s.camera.pitch = 0.45; }); await t.frames(20); await t.shot('pathfinding'); }
+  // PathfindingLink and PathfindingModifier from a script (far off, high up: two floating platforms 40 apart; a region
+  // part on the first): the link's start a Custom waypoint labelled UseBoat, then its far end; the region's waypoints
+  // labelled with it; IsBidirectional true by default.
+  await run(`
+    local PFS = game:GetService("PathfindingService")
+    local function plat(x) local p = Instance.new("Part"); p.Anchored = true; p.Size = Vector3.new(20, 4, 20); p.CFrame = CFrame.new(x, 98, 300); p.Parent = workspace; return p end
+    local A, B = plat(200), plat(260)
+    local a0 = Instance.new("Attachment"); a0.Position = Vector3.new(9, 2, 0); a0.Parent = A
+    local a1 = Instance.new("Attachment"); a1.Position = Vector3.new(-9, 2, 0); a1.Parent = B
+    local link = Instance.new("PathfindingLink"); link.Attachment0 = a0; link.Attachment1 = a1; link.Label = "UseBoat"; link.Parent = workspace
+    local zone = Instance.new("Part"); zone.Anchored = true; zone.CanCollide = false; zone.Transparency = 1; zone.Size = Vector3.new(6, 6, 20); zone.CFrame = CFrame.new(200, 103, 300); zone.Parent = workspace
+    local m = Instance.new("PathfindingModifier"); m.Label = "Dock"; m.Parent = zone
+    local p = PFS:CreatePath(); p:ComputeAsync(Vector3.new(192, 103, 300), Vector3.new(265, 103, 300))
+    local out = {}
+    for _, w in ipairs(p:GetWaypoints()) do table.insert(out, string.format("%.0f:%s:%s", w.Position.X, w.Action.Name, w.Label)) end
+    print("links|" .. p.Status.Name .. "|" .. tostring(link.IsBidirectional) .. "|" .. table.concat(out, " "))`);
+  await t.sim(2);
+  const lk = (logs(/\[luau\] links\|/).pop() || '').split('links|')[1] || '', [lst, lbi, lw] = lk.split('|'), ws = (lw || '').split(' ').map(x => x.split(':'));
+  const ci = ws.findIndex(w => w[1] === 'Custom');
+  check(lst === 'Success' && lbi === 'true' && ci > 0 && ws[ci][2] === 'UseBoat' && +ws[ci][0] >= 208 && +ws[ci][0] <= 210 && +ws[ci + 1][0] === 251 && ws.some(w => w[2] === 'Dock' && +w[0] >= 197 && +w[0] <= 203), `a PathfindingLink and a modifier region from Luau: ${lst}, IsBidirectional ${lbi}; waypoints ${lw}`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }
