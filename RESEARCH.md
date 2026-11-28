@@ -576,6 +576,10 @@ A working log for this repo. It records common themes, what has been learned, mi
   - A test geometry outside the search box tests nothing. A ramp meant as the long way round lay beyond the 32-stud margin, so the "cost 20 picks the ramp" check failed for the wrong reason. Keep alternatives inside the searched area, or check that each one is reachable on its own first.
   - Adding a scenario step before a golden shot moves the character into the shot. Add new steps after the golden.
   - The reference YAML in the creator-docs clone (`/tmp/claude-0/apisrc/cdocs`, kept for gen-apidocs) answered what the web pages didn't: IsBidirectional's default, what PathWaypointAction.Custom means, what a waypoint's Label names. Grep the clone before guessing; I had placed the link's Custom waypoint at its far end and had to move it.
+- [Studio] **Drawn constraints lessons (2026-11-28):**
+  - A golden in a scenario the suite runs with `--noshots` is never compared: `t.golden` returns early. Check the suite's flags for that scenario when adding one.
+  - Frame a golden away from anything physics moves. The first frame of the drawn constraints caught the lab's swinging parts; moved to x 200 it reads 0.000% run to run.
+  - A check whose expected value comes from the code under test (the rope's sag from its own solver) proves nothing about the code. Test the shape from its points instead: its length, its ends, and the catenary's y'' = sqrt(1 + y'^2) / k with one k all along.
 
 ## 5. Ways to work that held up
 
@@ -791,3 +795,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Suite 27 (constraints commit) failed on the place-file test (attachment axes, AssemblyMass) and three editor goldens (a new AssemblyMass row that read 0); all fixed. PathfindingService over the Terrain: floors, clearance, water swum, a Jump out; MoveTo swimmers head for their goal.
   - Shorelines: water runs flat into the bank (no V of air). PathfindingService climbs TrussParts (AgentCanClimb, Label Climb). Suite 28 running on 0cd8a5a.
   - [Studio] 2026-11-28: suite 28 green, main at 0cd8a5a. PathfindingModifier and PathfindingLink. Suite 29 running on the rest (shorelines, truss climbing paths, modifiers and links).
+  - Ropes, rods and springs drawn when Visible (Constraint.Color as a BrickColor). ClosestNoPath and ClosestOutOfRange left out: Roblox's reference tags both Deprecated.

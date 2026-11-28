@@ -102,5 +102,29 @@ export default async function (t) {
   await run(`workspace.Post.Hinge.Attachment1 = workspace.Door.H1`); await t.sim(2);
   check(off === false && none === false && (await q()).active === true, `Active: false when disabled (${off}), and without Attachment1 (${none}); true again`);
   if (t.shot) { await run(`local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; c.CFrame = CFrame.lookAt(Vector3.new(20, 25, 60), Vector3.new(20, 8, 0))`); await t.frames(3); await t.shot('constraints'); }
+  // Drawn when Visible (runtime/constraintdraw.js), on anchored posts 10 apart at x 200 (away from the lab's moving parts, for the golden): a slack rope (Length 14) hangs
+  // as a catenary, 4.38 below its ends at the middle; a rod straight; a spring of 5 coils of radius 0.6. Color is a
+  // BrickColor; Visible false hides one; a destroyed one goes.
+  await run(`local function post(x, z) local p = Instance.new("Part"); p.Anchored = true; p.Size = Vector3.new(1, 1, 1); p.CFrame = CFrame.new(x, 20, z); p.Parent = workspace; local a = Instance.new("Attachment"); a.Parent = p; return a end
+    local function con(cls, name, a, b) local c = Instance.new(cls); c.Name = name; c.Attachment0 = a; c.Attachment1 = b; c.Visible = true; c.Parent = workspace; return c end
+    local rope = con("RopeConstraint", "DrawRope", post(200, 0), post(210, 0)); rope.Length = 14; rope.Thickness = 0.3; rope.Color = BrickColor.new("Bright yellow")
+    local rod = con("RodConstraint", "DrawRod", post(200, 6), post(210, 9)); rod.Length = 10; rod.Thickness = 0.2; rod.Color = BrickColor.new("Bright red")
+    local spring = con("SpringConstraint", "DrawSpring", post(200, 12), post(210, 12)); spring.Coils = 5; spring.Radius = 0.6; spring.Thickness = 0.1; spring.Color = BrickColor.new("Bright blue")
+    local hidden = con("RopeConstraint", "Hidden", post(200, 18), post(210, 18)); hidden.Visible = false
+    print("drawcolor", rope.Color.Name, typeof(rope.Color))`);
+  await t.sim(2); await t.frames(2);
+  const dr = await t.eval(() => { const S = window.studio, out = {};
+    for (const [c, e] of S.constraintDrawing.items) { const p = e.mesh.getVerticesData('position'), ys = [], zs = []; for (let i = 0; i < p.length; i += 3) { ys.push(p[i + 1]); zs.push(p[i + 2]); }
+      out[c.props.Name] = { on: e.mesh.isEnabled(), low: Math.min(...ys), zmin: Math.min(...zs), zmax: Math.max(...zs), col: [e.mat.albedoColor.r, e.mat.albedoColor.g, e.mat.albedoColor.b].map(v => +v.toFixed(3)) }; }
+    return out; });
+  const logs = tag => t.logs.filter(l => l.includes(`[luau] ${tag}`)).pop() || '';
+  const yel = (await t.eval(() => [245, 205, 48].map(v => +(Math.pow(v / 255, 2.2)).toFixed(3))));
+  check(dr.DrawRope && dr.DrawRope.on && Math.abs(dr.DrawRope.low - (20 - 4.379 - 0.15)) < 0.05, `a slack rope (Length 14, ends 10 apart) hangs: lowest ${dr.DrawRope && dr.DrawRope.low.toFixed(3)} (catenary ${(20 - 4.379 - 0.15).toFixed(3)} less its radius)`);
+  check(dr.DrawRod && dr.DrawRod.on && Math.abs(dr.DrawRod.low - 19.9) < 0.01 && dr.DrawSpring && dr.DrawSpring.on && Math.abs(dr.DrawSpring.zmax - 12.65) < 0.02 && Math.abs(dr.DrawSpring.zmin - 11.35) < 0.02, `a rod straight (lowest ${dr.DrawRod && dr.DrawRod.low.toFixed(3)}), a spring's coils 0.6 out (z ${dr.DrawSpring && dr.DrawSpring.zmin.toFixed(2)}..${dr.DrawSpring && dr.DrawSpring.zmax.toFixed(2)})`);
+  check(logs('drawcolor').endsWith('Bright yellow BrickColor') && dr.DrawRope && dr.DrawRope.col.every((v, i) => Math.abs(v - yel[i]) < 0.02) && (!dr.Hidden || !dr.Hidden.on), `Color is a BrickColor (${logs('drawcolor').replace(/^.*drawcolor /, '')}), the rope drawn in it (${dr.DrawRope && dr.DrawRope.col}); Visible false: not drawn`);
+  if (t.golden) { await run(`local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; c.CFrame = CFrame.lookAt(Vector3.new(193, 25, 24), Vector3.new(205, 17, 7))`); await t.frames(3); await t.golden('constraints-drawn'); }
+  await run(`workspace.DrawRope:Destroy(); workspace.DrawRod.Visible = false`); await t.frames(1);
+  const gone = await t.eval(() => { const S = window.studio, names = [...S.constraintDrawing.items].map(([c, e]) => c.props.Name + ':' + e.mesh.isEnabled()); return names.join(' '); });
+  check(!/DrawRope/.test(gone) && /DrawRod:false/.test(gone) && /DrawSpring:true/.test(gone), `destroyed: its tube gone; Visible set false: hidden (${gone})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }

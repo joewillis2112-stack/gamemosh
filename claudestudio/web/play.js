@@ -27,6 +27,7 @@ import { Rigs } from './runtime/rigs.js';
 import { animatedJoints } from './animation.js';
 import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
+import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -174,6 +175,7 @@ async function main() {
   };
   gui.setTier(quality); graphics.add(gui);
   const surfaces = new Surfaces(scene, world, gui); // SurfaceGuis on their faces
+  const constraintDrawing = new ConstraintDrawing(scene, dm, world); // Visible ropes, rods and springs
   const camera = new FollowCamera(scene, player);
   scene.activeCamera = camera.cam;
   R.attachCamera(camera.cam);
@@ -249,6 +251,7 @@ async function main() {
     rigs.update(dt);
     gui.update(dt);
     surfaces.update();
+    constraintDrawing.update();
     lighting.update();
     localLights.update();
     particles.update(dt);
@@ -283,7 +286,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.

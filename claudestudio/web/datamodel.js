@@ -691,11 +691,12 @@ defineClass('Snap', 'JointInstance', {});
 defineClass('Motor', 'JointInstance', { props: { CurrentAngle: ['number', 0], DesiredAngle: ['number', 0], MaxVelocity: ['number', 0] } });
 defineClass('Motor6D', 'Motor', { props: { Transform: ['CFrame'], ChildName: ['string', ''] } });
 // Constraints (mashup-research/ROBLOX_CONSTRAINTS_2026-11-26.md; runtime/constraints.js does what they do): between
-// two Attachments' parts. Defaults: rbx-dom's (Instance.new's; its nulls are infinities). Color (a BrickColor, for
-// Studio's drawing of them) isn't kept: constraints aren't drawn yet; nor the Softlock*UponReachingTarget flags (no docs). Active, CurrentAngle, CurrentDistance,
+// two Attachments' parts. Defaults: rbx-dom's (Instance.new's; its nulls are infinities). Color: a BrickColor (UNSURE:
+// its default, Medium stone grey here); Visible ropes, rods and springs are drawn in it (runtime/constraintdraw.js).
+// The Softlock*UponReachingTarget flags aren't kept (no docs). Active, CurrentAngle, CurrentDistance,
 // CurrentLength, CurrentPosition: the engine's.
 const ANG = { AngularResponsiveness: ['number', 45], AngularSpeed: ['number', 0], AngularVelocity: ['number', 0], LowerAngle: ['number', -45], UpperAngle: ['number', 45], ServoMaxTorque: ['number', 0], TargetAngle: ['number', 0] };
-defineClass('Constraint', 'Instance', { creatable: false, props: { Active: ['bool', false], Attachment0: ['Instance', null], Attachment1: ['Instance', null], Enabled: ['bool', true], Visible: ['bool', false] } });
+defineClass('Constraint', 'Instance', { creatable: false, props: { Active: ['bool', false], Attachment0: ['Instance', null], Attachment1: ['Instance', null], Color: ['BrickColor', 194], Enabled: ['bool', true], Visible: ['bool', false] } });
 defineClass('HingeConstraint', 'Constraint', { props: { ...ANG, ActuatorType: ['Enum.ActuatorType', 'None'], CurrentAngle: ['number', 0], LimitsEnabled: ['bool', false], MotorMaxAcceleration: ['number', 500000], MotorMaxTorque: ['number', 0], Radius: ['number', 0.15], Restitution: ['number', 0] } });
 defineClass('BallSocketConstraint', 'Constraint', { props: { LimitsEnabled: ['bool', false], MaxFrictionTorque: ['number', 0], Radius: ['number', 0.15], Restitution: ['number', 0], TwistLimitsEnabled: ['bool', false], TwistLowerAngle: ['number', -45], TwistUpperAngle: ['number', 45], UpperAngle: ['number', 45] } });
 defineClass('RopeConstraint', 'Constraint', { props: { CurrentDistance: ['number', 0], Length: ['number', 5], Restitution: ['number', 0], Thickness: ['number', 0.1], WinchEnabled: ['bool', false], WinchForce: ['number', 10000], WinchResponsiveness: ['number', 45], WinchSpeed: ['number', 2], WinchTarget: ['number', 5] } });
@@ -1088,7 +1089,7 @@ export class Instance {
     this.children = [];
     this.props = {};
     for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
-      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : d;
+      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = cls;
@@ -1709,9 +1710,9 @@ export function makeHost(dm, log = console.log) {
       if (ok && typeof v !== ok) return host.err(`Unable to assign property ${key}. ${ty} expected, got ${v === null ? 'nil' : typeof v}`);
       if (ty === 'Vector3' && !(v instanceof V3)) return host.err(`Unable to assign property ${key}. Vector3 expected`);
       if (ty === 'Color3' && !(v instanceof C3)) return host.err(`Unable to assign property ${key}. Color3 expected`);
-      if (ty === 'BrickColor') { // as in Roblox, a script's BrickColor always sets Color to its colour
+      if (ty === 'BrickColor') { // as in Roblox, a script's BrickColor always sets a part's Color to its colour
         if (!(v instanceof BrickColor)) return host.err(`Unable to assign property ${key}. BrickColor expected`);
-        return dm.set(inst, 'Color', v.color);
+        if (key === 'BrickColor' && typeOf(inst.ClassName, 'Color') === 'Color3') return dm.set(inst, 'Color', v.color);
       }
       if (ty === 'CFrame' && !(v instanceof CF)) return host.err(`Unable to assign property ${key}. CFrame expected`);
       if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
