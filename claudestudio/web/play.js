@@ -31,6 +31,7 @@ import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Tools } from './runtime/tools.js';
 import { PlayerMouse } from './runtime/mouse.js';
 import { Input } from './runtime/input.js';
+import { SoundPlayer } from './runtime/soundplayer.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -210,6 +211,7 @@ async function main() {
   camSync.pre(); camera.update(0); camSync.write(); // the Camera's properties before the first frame
   const audio = new Audio();
   await audio.load();
+  const soundPlayer = new SoundPlayer(dm, audio); // Sound instances heard (runtime/soundplayer.js)
   const sounds = new CharacterSounds(audio, player, camera);
   players.onDied = () => sounds.died();
 
@@ -272,6 +274,7 @@ async function main() {
     styles.update();
     highlights.update();
     sounds.update(dt);
+    soundPlayer.update();
   };
   if (fixed) scene.getPhysicsEngine().setTimeStep(1 / 60);
   let simulating = false;
@@ -300,7 +303,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.

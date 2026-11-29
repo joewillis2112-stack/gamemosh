@@ -1,41 +1,47 @@
-// Character sounds by behaviour (tests can't hear, so they read the play log):
-// footsteps at the feet's contacts (rate vs ground speed), jump on takeoff, a
-// normal jump lands silently (Roblox: only > 75 studs/s), a high fall lands
-// loudly with the wind faded in, and the death sound on Died.
+// Sounds heard (runtime/soundplayer.js): a place's own file loads (Loaded, IsLoaded, TimeLength the decoded length),
+// plays through Web Audio (a source started; the audio log), and ends (Ended) on the DataModel's clock; under a part 20
+// studs from the camera with RollOffMinDistance 10 its gain is Volume x 0.5 (Inverse), and a SoundGroup's Volume
+// multiplies it; a Roblox asset id is never fetched (never loads, never plays); PlayOnRemove plays a copy once.
 export default async function (t) {
   const fail = [];
-  const check = (ok, what) => { if (!ok) { console.log('FAIL ' + what); fail.push(what); } };
-  const rates = [];
-  const log = () => t.eval(() => window.studio.audio.log.slice());
-  const clear = () => t.eval(() => { window.studio.audio.log.length = 0; });
+  const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
+  const run = src => t.eval(s => window.studio.vm.run('snd', s), src);
+  const logs = tag => (t.logs.filter(l => l.includes(`[luau] ${tag} `) || l.endsWith(`[luau] ${tag}`)).pop() || '').replace(new RegExp(`^.*\\[luau\\] ${tag} ?`), '');
   await t.sim(30);
-  for (const [label, mv] of [['run (16)', 1], ['walk (6)', 0.37]]) {
-    await t.sim(30, { move: [0, mv] }); await clear();
-    await t.sim(120, { move: [0, mv] });
-    const steps = (await log()).filter(n => n.startsWith('footstep')).length;
-    const speed = await t.eval(() => Math.hypot(window.studio.player.velocity.x, window.studio.player.velocity.z));
-    console.log(label, 'steps/s', (steps / 2).toFixed(1), 'stride', (speed / (steps / 2)).toFixed(2), 'studs');
-    rates.push(steps / 2);
-    await t.sim(40);
-  }
-  await clear();
-  await t.sim(1, { jump: true }); await t.sim(70);
-  const jumpLog = await log();
-  console.log('normal jump:', JSON.stringify(jumpLog));
-  check(rates[0] > rates[1] && rates[1] > 0.5, 'footsteps: faster when running than walking');
-  check(JSON.stringify(jumpLog) === '["jump"]', 'a normal jump: the jump sound, and a silent landing');
-  await clear();
-  await t.eval(() => { const s = window.studio, V = s.player.holder.position.constructor; s.player.teleport(new V(0, 60, 40)); s.player.grounded = false; });
-  let wind = 0;
-  for (let i = 0; i < 60; i++) { await t.sim(1); wind = Math.max(wind, await t.eval(() => window.studio.sounds.wind.volume)); }
-  const fallLog = await log();
-  console.log('60-stud fall:', JSON.stringify(fallLog), 'peak wind volume', wind.toFixed(3));
-  check(JSON.stringify(fallLog) === '["land"]' && wind > 0.05, 'a 60-stud fall: wind fades in, and it lands loudly');
-  await clear();
-  await t.eval(() => window.studio.dm.set(window.studio.players.humanoid, 'Health', 0));
-  await t.sim(5);
-  const deathLog = await log();
-  console.log('death:', JSON.stringify(deathLog));
-  check(JSON.stringify(deathLog) === '["death"]', 'the death sound on Died');
-  if (fail.length) throw new Error(fail.length + ' check(s) failed');
+  await run(`_G.ev = {}
+    local c = workspace.CurrentCamera; c.CameraType = Enum.CameraType.Scriptable; c.CFrame = CFrame.lookAt(Vector3.new(0, 10, 40), Vector3.new(0, 10, 0))
+    local function snd(name, id, parent) local s = Instance.new("Sound"); s.Name = name; s.SoundId = id; s.Parent = parent or workspace
+      for _, e in ipairs({"Loaded", "Played", "Ended"}) do s[e]:Connect(function() table.insert(_G.ev, name .. "." .. e) end) end return s end
+    local hop = snd("Hop", "../assets/sounds/jump.mp3")
+    local box = Instance.new("Part"); box.Name = "Box"; box.Anchored = true; box.Position = Vector3.new(0, 10, 20); box.Parent = workspace -- (20 studs in front of the camera)
+    local wind = snd("Wind", "../assets/sounds/fall_wind.mp3", box); wind.Looped = true; wind.Volume = 1
+    local grp = Instance.new("SoundGroup"); grp.Volume = 0.5; grp.Parent = game:GetService("SoundService")
+    local quiet = snd("Quiet", "../assets/sounds/fall_wind.mp3"); quiet.SoundGroup = grp; quiet.Volume = 1; quiet.Looped = true
+    local remote = snd("Remote", "rbxassetid://1234567")
+    hop:Play(); wind:Play(); quiet:Play(); remote:Play()`);
+  await t.page.waitForTimeout(1500); await t.sim(2); // (decoding is async: the page must get back to its event loop, which t.sim's frames don't)
+  await t.sim(40); // (the hop, 0.37 s, ends on the clock)
+  await run(`print("st", workspace.Hop.IsLoaded, string.format("%.2f", workspace.Hop.TimeLength), workspace.Remote.IsLoaded, workspace.Remote.IsPlaying, table.concat(_G.ev, ","))`);
+  await t.sim(2);
+  const st = logs('st').split(' ');
+  const dur = await t.eval(() => { const d = [...window.studio.soundPlayer.decoded.keys()].find(k => k.endsWith('jump.mp3')); return d; });
+  const len = await t.eval(async () => { const p = [...window.studio.soundPlayer.decoded.entries()].find(([k]) => k.endsWith('jump.mp3')); const b = p && await p[1]; return b ? b.duration.toFixed(2) : null; });
+  check(st[0] === 'true' && st[1] === len, `a place's own file loads: IsLoaded, TimeLength ${st[1]} = the decoded length ${len} (${dur})`);
+  check(/Hop\.Loaded/.test(st[4] || '') && /Hop\.Played/.test(st[4] || '') && /Hop\.Ended/.test(st[4] || ''), `Loaded, Played, then Ended on its clock (${st[4]})`);
+  check(st[2] === 'false' && st[3] === 'true' && !(await t.eval(() => [...window.studio.soundPlayer.decoded.keys()].some(k => /rbxasset/.test(k)))), 'a Roblox asset id: never fetched, never loads (Playing stays true)');
+  const mix = await t.eval(() => { const out = {}; for (const [s, e] of window.studio.soundPlayer.live) out[s.props.Name] = [+e.g.toFixed(3), +e.p.toFixed(3)]; return out; });
+  const log = await t.eval(() => window.studio.audio.log.filter(x => /^sound:|^oneshot:/.test(x)));
+  check(mix.Wind && mix.Wind[0] === 0.5 && Math.abs(mix.Wind[1]) < 0.01, `the looped wind under a part 20 studs away, RollOffMinDistance 10, Volume 1: gain 0.5, centred (${JSON.stringify(mix.Wind)})`);
+  check(mix.Quiet && mix.Quiet[0] === 0.5, `a SoundGroup at 0.5 halves a sound at Volume 1 with no part (${JSON.stringify(mix.Quiet)})`);
+  check(log.includes('sound:../assets/sounds/jump.mp3') && log.includes('sound:../assets/sounds/fall_wind.mp3') && !log.some(x => /rbxasset/.test(x)), `sources started for the loaded sounds only (${log.join(', ')})`);
+  await run(`workspace.Box.Position = Vector3.new(30, 10, 40)`); await t.sim(3); // (now off to the camera's right)
+  const pan = await t.eval(() => { for (const [s, e] of window.studio.soundPlayer.live) if (s.props.Name === 'Wind') return +e.p.toFixed(2); return null; });
+  check(pan > 0.9, `moved to the camera's right, it pans right (${pan})`);
+  await run(`local s = Instance.new("Sound"); s.SoundId = "../assets/sounds/checkpoint.mp3"; s.PlayOnRemove = true; s.Parent = workspace; task.wait(0.5); s:Destroy()`);
+  await t.sim(40); await t.page.waitForTimeout(800); await t.sim(2);
+  const after = await t.eval(() => window.studio.audio.log.filter(x => /^oneshot:/.test(x)));
+  check(after.includes('oneshot:../assets/sounds/checkpoint.mp3'), `PlayOnRemove: destroyed, a copy plays (${after.join(', ')})`);
+  await run(`workspace.Box.Wind:Stop()`); await t.sim(3);
+  check(!(await t.eval(() => [...window.studio.soundPlayer.live.keys()].some(s => s.props.Name === 'Wind'))), 'Stop takes it off the mixer');
+  if (fail.length) throw new Error(fail.length + ' failed');
 }

@@ -1,0 +1,149 @@
+// Sounds heard: the Sound instances the DataModel keeps clocks for (web/datamodel.js Sound; mashup-research/
+// ROBLOX_SOUND_2026-11-29.md), played through the Web Audio context of runtime/audio.js.
+// - SoundId: a file or URL (a place's own sound) is fetched and decoded once per id; when it arrives the Sound gets
+//   TimeLength and IsLoaded and fires Loaded(soundId). Roblox's ids (rbxassetid://...) aren't fetched, so those never
+//   load and never play (the asset gate: nothing of Roblox's is downloaded). A few of Roblox's built-in rbxasset://sounds
+//   play our CC0 stand-ins from assets/sounds (OURS).
+// - A playing, loaded Sound in the DataModel is a buffer source started at its TimePosition, PlaybackSpeed its rate,
+//   looping over its LoopRegion when Looped, restarted when a script moves TimePosition or changes the speed or region.
+// - Its gain: Volume (0 to 10) times its SoundGroup's Volume; under a BasePart or an Attachment, times the roll-off at its
+//   distance from the listener (datamodel.js soundGain; SoundService.RolloffScale), and panned left or right by where it
+//   is from the listener (OURS: a stereo balance, no HRTF, no Doppler). The listener: SoundService:SetListener's (a
+//   CFrame, an object's position or CFrame), else the current Camera.
+// - PlaybackLoudness: the source's RMS level times 1000 (OURS: Roblox doesn't say how it measures, only 0 to 1000).
+// - PlayOnRemove and SoundService:PlayLocalSound play a copy once.
+import { soundGain } from '../datamodel.js';
+
+const BUILTIN = { // Roblox's built-in character sounds -> our CC0 stand-ins (assets/sounds/README.md)
+  'rbxasset://sounds/action_jump.mp3': 'jump', 'rbxasset://sounds/action_jump_land.mp3': 'land', 'rbxasset://sounds/uuhhh.mp3': 'death',
+  'rbxasset://sounds/action_falling.mp3': 'fall_wind', 'rbxasset://sounds/action_footsteps_plastic.mp3': 'footstep_1',
+};
+const en = v => v && v.name || v;
+
+export class SoundPlayer {
+  constructor(dm, audio, base = '../assets/sounds/') {
+    Object.assign(this, { dm, audio, base });
+    this.ctx = audio.ctx;
+    this.decoded = new Map(); // url -> Promise<AudioBuffer | null>
+    this.live = new Map(); // Sound -> { src, gain, pan, an, data, key, startedAt, from }
+    this.stale = new Set(); // Sounds whose source must restart (a script moved them)
+    dm.hooks.sound = { oneShot: s => this.oneShot(s) };
+    dm.watch((inst, key) => {
+      if (inst.ClassName !== 'Sound') return;
+      if (key === 'SoundId' || key === 'Parent') this.load(inst);
+      if (key === 'TimePosition' || key === 'PlaybackSpeed' || key === 'Looped' || key === 'PlaybackRegion' || key === 'LoopRegion' || key === 'PlaybackRegionsEnabled') this.stale.add(inst);
+    });
+    const walk = i => { if (i.ClassName === 'Sound') this.load(i); i.children.forEach(walk); };
+    walk(dm.game);
+  }
+  url(id) {
+    if (!id) return null;
+    if (BUILTIN[id]) return this.base + BUILTIN[id] + '.mp3';
+    if (/^rbxasset/i.test(id)) return null;
+    return id;
+  }
+  buffer(url) {
+    if (!this.decoded.has(url)) this.decoded.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(d => this.ctx.decodeAudioData(d)).catch(e => { console.warn('Sound', url, e.message); return null; }));
+    return this.decoded.get(url);
+  }
+  // Fetch a Sound's SoundId; when it's decoded the Sound is loaded.
+  load(s) {
+    const id = s.props.SoundId, url = this.url(id);
+    if (!url || s.loadingId === id) return;
+    s.loadingId = id;
+    this.buffer(url).then(b => {
+      if (!b || s.destroyed || s.props.SoundId !== id) return;
+      s.buf = b;
+      const P = s.props;
+      P.TimeLength = b.duration; P.IsLoaded = true;
+      this.dm.fire(s, 'Changed', ['TimeLength']); this.dm.fire(s, 'Changed', ['IsLoaded']);
+      this.dm.fire(s, 'Loaded', [id]);
+    });
+  }
+  // The listener's place and right-hand direction.
+  listener() {
+    const svc = this.dm.services.SoundService, l = svc && svc.listener, dm = this.dm;
+    const cam = dm.workspace.props.CurrentCamera, camCF = cam && cam.props.CFrame;
+    const fromCF = cf => ({ p: [cf.x, cf.y, cf.z], r: [cf.m[3], cf.m[6], cf.m[9]] });
+    if (l && l[0] === 'CFrame' && l[1] && l[1].m) return fromCF(l[1]);
+    if (l && (l[0] === 'ObjectPosition' || l[0] === 'ObjectCFrame') && l[1] && !l[1].destroyed) {
+      const w = this.where(l[1]);
+      if (w) return l[0] === 'ObjectCFrame' && l[1].props.CFrame ? fromCF(l[1].props.CFrame) : { p: w, r: camCF ? fromCF(camCF).r : [1, 0, 0] };
+    }
+    return camCF ? fromCF(camCF) : { p: [0, 0, 0], r: [1, 0, 0] };
+  }
+  // Where a Sound's parent is in the world (a part's centre, an attachment's WorldPosition), or null.
+  where(i) {
+    if (!i) return null;
+    if (i.ClassName === 'Attachment' && i.parent) { const w = this.dm.attachmentWorld(i).WorldPosition; return [w.x, w.y, w.z]; }
+    const cf = i.props && i.props.CFrame; if (cf && i.props.Size) return [cf.x, cf.y, cf.z];
+    return null;
+  }
+  // [gain, pan] for a Sound now.
+  mix(s, L) {
+    const P = s.props, g = P.SoundGroup && P.SoundGroup.ClassName === 'SoundGroup' ? Math.max(0, P.SoundGroup.props.Volume) : 1;
+    let gain = Math.min(10, Math.max(0, P.Volume)) * g, pan = 0;
+    const at = this.where(s.parent);
+    if (at) {
+      const d = [at[0] - L.p[0], at[1] - L.p[1], at[2] - L.p[2]], dist = Math.hypot(...d), svc = this.dm.services.SoundService;
+      gain *= soundGain(en(P.RollOffMode), dist, Math.max(0, P.RollOffMinDistance), Math.max(0, P.RollOffMaxDistance), svc ? svc.props.RolloffScale : 1);
+      if (dist > 1e-3) pan = Math.max(-1, Math.min(1, (d[0] * L.r[0] + d[1] * L.r[1] + d[2] * L.r[2]) / dist));
+    }
+    return [gain, pan];
+  }
+  stop(s) {
+    const e = this.live.get(s); if (!e) return;
+    try { e.src.stop(); } catch { /* not started */ }
+    e.src.disconnect(); e.gain.disconnect(); e.pan.disconnect();
+    this.live.delete(s);
+    s.props.PlaybackLoudness = 0;
+  }
+  start(s, L) {
+    const P = s.props, b = s.buf, len = b.duration, R = P.PlaybackRegionsEnabled ? P.PlaybackRegion : null, LR = P.LoopRegion;
+    const start = R ? Math.max(0, R.min) : 0, end = R ? Math.min(len, R.max) : len;
+    const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(), pan = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain(), an = this.ctx.createAnalyser();
+    src.buffer = b; src.playbackRate.value = Math.max(0.01, P.PlaybackSpeed);
+    if (P.Looped) { src.loop = true; src.loopStart = R ? Math.max(start, LR.min) : start; src.loopEnd = R ? Math.min(end, LR.max) : end; }
+    an.fftSize = 256;
+    src.connect(gain).connect(pan).connect(this.audio.master); gain.connect(an);
+    const from = Math.min(Math.max(P.TimePosition, start), end);
+    if (P.Looped) src.start(0, from); else src.start(0, from, Math.max(0, end - from));
+    const [g, p] = this.mix(s, L);
+    gain.gain.value = g; if (pan.pan) pan.pan.value = p;
+    this.live.set(s, { src, gain, pan, an, data: new Float32Array(an.fftSize), g, p });
+    this.audio.log.push('sound:' + P.SoundId);
+  }
+  // Each frame, after the DataModel's clocks moved.
+  update() {
+    const L = this.listener();
+    for (const [s] of this.live) if (s.destroyed || !s.props.Playing || !this.dm.inGame(s)) this.stop(s);
+    for (const s of this.dm.playingSounds) {
+      if (!s.buf || !s.props.IsLoaded || s.destroyed || !this.dm.inGame(s)) continue;
+      if (this.stale.has(s)) this.stop(s);
+      let e = this.live.get(s);
+      if (!e) { this.start(s, L); continue; }
+      const [g, p] = this.mix(s, L);
+      if (Math.abs(g - e.g) > 1e-4) { e.gain.gain.setTargetAtTime(g, this.ctx.currentTime, 0.02); e.g = g; }
+      if (e.pan.pan && Math.abs(p - e.p) > 1e-3) { e.pan.pan.setTargetAtTime(p, this.ctx.currentTime, 0.02); e.p = p; }
+      e.an.getFloatTimeDomainData(e.data);
+      let sum = 0; for (const v of e.data) sum += v * v;
+      s.props.PlaybackLoudness = Math.min(1000, Math.sqrt(sum / e.data.length) * 1000);
+    }
+    this.stale.clear();
+  }
+  // A copy heard once: its Volume, TimePosition and PlaybackSpeed, where it is now (PlayOnRemove, PlayLocalSound).
+  oneShot(s) {
+    const url = this.url(s.props.SoundId); if (!url) return;
+    const P = s.props, at = this.where(s.parent), snap = { Volume: P.Volume, PlaybackSpeed: P.PlaybackSpeed, TimePosition: P.TimePosition, SoundId: P.SoundId };
+    this.buffer(url).then(b => {
+      if (!b) return;
+      const L = this.listener(), src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+      let g = Math.min(10, Math.max(0, snap.Volume));
+      if (at) { const dist = Math.hypot(at[0] - L.p[0], at[1] - L.p[1], at[2] - L.p[2]); g *= soundGain(en(P.RollOffMode), dist, P.RollOffMinDistance, P.RollOffMaxDistance); }
+      src.buffer = b; src.playbackRate.value = Math.max(0.01, snap.PlaybackSpeed); gain.gain.value = g;
+      src.connect(gain).connect(this.audio.master);
+      src.start(0, Math.min(snap.TimePosition, b.duration));
+      this.audio.log.push('oneshot:' + snap.SoundId);
+    });
+  }
+}

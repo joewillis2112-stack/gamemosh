@@ -594,6 +594,8 @@ A working log for this repo. It records common themes, what has been learned, mi
   - CDP's mouse events carry movementX from the last position it dispatched, wherever that was. Track the last position in the test, or a "30 px move" measures from somewhere else.
   - Functions can't cross the Luau binding, so callbacks (OnInvoke) live in a Luau library and the engine only hears that one is set. Writing Invoke in Luau too made yields, errors and return values behave naturally, with no new scheduler code.
   - A suite failure that only happened while I ran other scenarios beside it (a click waiting 30 s for "stable") passed twice alone on the same snapshot. Don't load the machine during the suite, or expect timing failures.
+  - [Studio] Node tests don't load the runtime. My Teams commit passed its node test while players.js had a duplicate `const`, so the play page wouldn't even build. After touching anything under web/runtime, run `node tools/build.mjs` (esbuild catches it in a second) and one browser scenario before committing.
+  - `t.sim(n)` renders frames synchronously, so nothing async (fetch, decodeAudioData, image loads) finishes inside it. A test waiting on one needs `t.page.waitForTimeout` (or a `live` sim) between frames.
 
 ## 5. Ways to work that held up
 
@@ -814,3 +816,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Tools, parts 2 and 3: the Backpack hotbar from Roblox's BackpackScript.lua; the hold pose and toolanim; Player:GetMouse.
   - [Studio] 2026-11-29: suite 29 123/124 (editor-play's Play click timed out while I loaded the machine; passed twice alone on the same snapshot), main at 7a7a0f4. UserInputService, InputObject and Enum.KeyCode, GuiObject input events, Active frames sink input. BindableEvent/Function, RemoteEvent/Function (binding rebuilt: callbacks in Luau).
   - [Studio] 2026-11-29: attributes, tags and CollectionService, Debris, Teams (with team spawning). Suite 30 running on 16aa51c.
+  - [Studio] 2026-11-29: Sound, SoundGroup, SoundService (DataModel clock + Web Audio). Fixed a duplicate `const` in players.js from the Teams commit before it reached main.

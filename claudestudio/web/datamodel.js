@@ -171,6 +171,8 @@ export const ENUMS = {
   SwipeDirection: { Right: 0, Left: 1, Up: 2, Down: 3, None: 4 },
   ContextActionPriority: { Low: 1000, Medium: 2000, Default: 2000, High: 3000 },
   ContextActionResult: { Sink: 0, Pass: 1 },
+  RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
+  ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
 export class EnumItem { constructor(type, name, value) { this.type = type; this.name = name; this.value = value; } }
 function enumItem(type, nameOrValue) {
@@ -1299,6 +1301,56 @@ function remoteFire(inst, ev, args) {
   (q[ev] || (q[ev] = [])).push(args);
 }
 const localPlayer = dm => dm.service('Players').props.LocalPlayer;
+// Sound (classes/Sound.yaml, SoundService.yaml, SoundGroup.yaml; Enum.RollOffMode; mashup-research/ROBLOX_SOUND_2026-11-29.md).
+// The DataModel keeps each sound's clock: Play "sets TimePosition to the last value set by a script (or 0 if it has not
+// been set), then sets Playing to true"; Pause keeps TimePosition, Resume goes on from it, Stop sets it to 0; while
+// playing, TimePosition "increases at a rate of PlaybackSpeed per second" (dm.stepClock), within PlaybackRegion when
+// PlaybackRegionsEnabled; at the end it stops and fires Ended, unless Looped (DidLoop(soundId, times), from LoopRegion).
+// Setting Playing false or true pauses or goes on without events. A sound plays only once loaded (runtime/soundplayer.js
+// fetches SoundId, a file or URL; Roblox's own ids aren't fetched, so they never load) and only in the DataModel; a
+// destroyed one stops without Stopped. PlayOnRemove: removed from the game, a copy plays once. Volume 0 to 10, times
+// its SoundGroup's. Under a BasePart or Attachment it is heard from there (soundGain below). IsPlaying / IsPaused:
+// read-only views. OURS: TimePosition back to 0 after Ended; GetPlaybackState's strings.
+export const SOUND_EVENTS = ['Played', 'Paused', 'Resumed', 'Stopped', 'Ended', 'Loaded', 'DidLoop'];
+defineClass('Sound', 'Instance', {
+  props: {
+    SoundId: ['string', ''], Volume: ['number', 0.5], PlaybackSpeed: ['number', 1], Looped: ['bool', false], Playing: ['bool', false],
+    TimePosition: ['number', 0], TimeLength: ['number', 0], IsLoaded: ['bool', false], IsPlaying: ['bool', false], IsPaused: ['bool', true],
+    PlayOnRemove: ['bool', false], RollOffMaxDistance: ['number', 10000], RollOffMinDistance: ['number', 10], RollOffMode: ['Enum.RollOffMode', 'Inverse'],
+    SoundGroup: ['Instance', null], PlaybackRegion: ['NumberRange', '0 60000'], PlaybackRegionsEnabled: ['bool', false], LoopRegion: ['NumberRange', '0 60000'],
+    PlaybackLoudness: ['number', 0],
+  },
+  methods: {
+    Play(self) { const dm = self.dm; self.loops = 0; dm.soundState(self, true, self.startAt ?? 0); dm.fire(self, 'Played', [self.props.SoundId]); return []; },
+    Pause(self) { self.dm.soundState(self, false); self.dm.fire(self, 'Paused', [self.props.SoundId]); return []; },
+    Resume(self) { self.dm.soundState(self, true); self.dm.fire(self, 'Resumed', [self.props.SoundId]); return []; },
+    Stop(self) { self.loops = 0; self.dm.soundState(self, false, 0); self.dm.fire(self, 'Stopped', [self.props.SoundId]); return []; },
+    GetPlaybackState(self) { return [self.props.Playing ? (self.props.IsLoaded ? 'Playing' : 'Loading') : self.props.TimePosition > 0 ? 'Paused' : 'Stopped']; },
+  },
+  events: SOUND_EVENTS,
+});
+defineClass('SoundGroup', 'Instance', { props: { Volume: ['number', 0.5] } });
+defineClass('SoundService', 'Instance', {
+  creatable: false, service: true,
+  props: { RolloffScale: ['number', 1], DistanceFactor: ['number', 3.33], DopplerScale: ['number', 1], AmbientReverb: ['Enum.ReverbType', 'NoReverb'], RespectFilteringEnabled: ['bool', false] },
+  methods: {
+    // "Plays a copy of a Sound locally": its Volume, TimePosition and PlaybackSpeed, heard once (not Looped).
+    PlayLocalSound(self, sound) { if (sound instanceof Instance && sound.ClassName === 'Sound' && self.dm.hooks.sound) self.dm.hooks.sound.oneShot(sound); return []; },
+    GetListener(self) { const l = self.listener || ['Camera', null]; return [enumItem('ListenerType', l[0]), l[1]]; },
+    SetListener(self, type, value) { self.listener = [enumName(type) || 'Camera', value ?? null]; return []; },
+  },
+});
+// How loud a sound under a part or attachment is at `dist` studs (Enum.RollOffMode): Inverse "RollOffMinDistance /
+// distance" (with SoundService.RolloffScale: min / (min + scale (d - min)), FMOD's form, OURS); Linear between the
+// two distances (the docs print "(max / distance) / (max - min)", which isn't 1 at min: read as (max - d) / (max - min),
+// OURS); LinearSquare its square; InverseTapered the lesser of Inverse and LinearSquare. Nothing past
+// RollOffMaxDistance ("the maximum distance ... and still hear it").
+export function soundGain(mode, dist, min, max, scale = 1) {
+  if (dist >= max) return 0;
+  if (dist <= min) return 1;
+  const inverse = min / (min + scale * (dist - min)), linear = Math.max(0, Math.min(1, (max - dist) / Math.max(1e-6, max - min)));
+  return mode === 'Linear' ? linear : mode === 'LinearSquare' ? linear * linear : mode === 'InverseTapered' ? Math.min(inverse, linear * linear) : inverse;
+}
 // Teams (classes/Teams.yaml, Team.yaml, Player.yaml). A player is on a team when its Team is that team and Neutral is
 // false (Team:GetPlayers, PlayerAdded / PlayerRemoved as that changes). Setting Team sets TeamColor to the team's and
 // Neutral false; setting TeamColor finds the team of that colour (none: Team nil, Neutral true); setting Neutral true
@@ -1354,6 +1406,7 @@ export class DataModel {
   constructor() {
     this.byHandle = [null];
     this.tagged = new Map(); // tag -> Set of instances carrying it (in the DataModel or not)
+    this.playingSounds = new Set(); // Sounds whose Playing is true (stepSounds)
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
     this.nextConn = 1;
@@ -1461,17 +1514,22 @@ export class DataModel {
     if (inst.destroyed) throw new Error(`The Parent property of ${inst.Name} is locked, current parent: NULL, new parent ${p ? p.Name : 'NULL'}`);
     if (inst.parent === p) return;
     if (p && (p === inst || isDescendant(p, inst))) throw new Error(`Attempt to set ${inst.Name}.Parent to a descendant`);
-    const old = inst.parent, wasIn = this.tagged.size > 0 && this.inGame(inst);
+    const old = inst.parent, wasIn = this.inGame(inst);
     if (old) { old.children.splice(old.children.indexOf(inst), 1); this.fire(old, 'ChildRemoved', [inst]); }
     inst.parent = p;
     if (p) { p.children.push(inst); this.fire(p, 'ChildAdded', [inst]); }
-    if (this.tagged.size > 0) { const isIn = this.inGame(inst); if (isIn !== wasIn) this.taggedMoved(inst, isIn); }
+    const isIn = this.inGame(inst);
+    if (isIn !== wasIn) {
+      if (this.tagged.size > 0) this.taggedMoved(inst, isIn);
+      if (!isIn) this.soundsLeft(inst);
+    }
     if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
     this.notify(inst, 'Parent');
     this.fire(inst, 'Changed', ['Parent']);
   }
   destroy(inst) {
     if (inst.destroyed) return;
+    if (inst.ClassName === 'Sound') this.playingSounds.delete(inst); // (stops; no Stopped)
     this.fire(inst, 'Destroying', []);
     for (const c of inst.children.slice()) this.destroy(c);
     this.setParent(inst, null);
@@ -1500,6 +1558,8 @@ export class DataModel {
   set(inst, key, value) {
     if (key === 'Parent') return this.setParent(inst, value);
     if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
+    if (inst.ClassName === 'Sound' && key === 'Playing') return this.soundState(inst, !!value);
+    if (inst.ClassName === 'Sound' && key === 'TimePosition') inst.startAt = value; // (Play starts from the last TimePosition a script set)
     // A part's BrickColor sets its Color; naming the BrickColor its Color is already nearest changes
     // nothing, so a custom Color survives props copied one by one (scripts always set: host.newindex).
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
@@ -1764,6 +1824,42 @@ export class DataModel {
   }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
 
+  // ---- sounds (Sound, above): their clocks; runtime/soundplayer.js makes them heard
+  soundState(s, playing, tp) {
+    const P = s.props, before = [P.Playing, P.TimePosition];
+    if (tp !== undefined) P.TimePosition = tp;
+    P.Playing = playing; P.IsPlaying = playing; P.IsPaused = !playing;
+    if (playing) this.playingSounds.add(s); else this.playingSounds.delete(s);
+    if (before[0] !== playing) this.fire(s, 'Changed', ['Playing']);
+    if (before[1] !== P.TimePosition) this.fire(s, 'Changed', ['TimePosition']);
+    this.notify(s, 'Playback');
+  }
+  // Sounds that left the DataModel: a PlayOnRemove one plays a copy once ("will play when it is removed").
+  soundsLeft(root) {
+    const walk = i => { if (i.ClassName === 'Sound' && i.props.PlayOnRemove && this.hooks.sound) this.hooks.sound.oneShot(i); i.children.forEach(walk); };
+    walk(root);
+  }
+  stepSounds(dt) {
+    for (const s of this.playingSounds) {
+      if (s.destroyed) { this.playingSounds.delete(s); continue; }
+      const P = s.props, len = P.TimeLength;
+      if (!P.IsLoaded || !(len > 0) || !this.inGame(s)) continue; // (waits until it's loaded and in the game)
+      const R = P.PlaybackRegionsEnabled ? P.PlaybackRegion : null, L = P.LoopRegion;
+      const start = R ? Math.max(0, R.min) : 0, end = R ? Math.min(len, R.max) : len;
+      const ls = R ? Math.max(start, L.min) : start, le = R ? Math.min(end, L.max) : end;
+      let tp = Math.max(P.TimePosition, start) + dt * Math.max(0, P.PlaybackSpeed);
+      if (P.Looped && tp >= le && le > ls) {
+        while (tp >= le) tp -= le - ls;
+        P.TimePosition = tp;
+        s.loops = (s.loops || 0) + 1;
+        this.fire(s, 'DidLoop', [P.SoundId, s.loops]);
+      } else if (!P.Looped && tp >= end) {
+        this.soundState(s, false, 0);
+        this.fire(s, 'Ended', [P.SoundId]);
+      } else P.TimePosition = tp;
+    }
+  }
+
   // ---- teams: a player's Team, TeamColor and Neutral move together (Teams, above)
   teamOf(player) { const P = player.props; return P.Team && !P.Neutral && !P.Team.destroyed ? P.Team : null; }
   setTeam(player, key, value) {
@@ -1836,6 +1932,7 @@ export class DataModel {
   // The game's clock moves on (runtime/play.js each frame): Debris items whose time has come go.
   stepClock(dt) {
     this.clock = (this.clock || 0) + dt;
+    if (this.playingSounds.size) this.stepSounds(dt);
     const d = this.debris;
     if (!d || !d.length) return;
     for (let i = 0; i < d.length;) { if (d[i].at <= this.clock) { const { inst } = d.splice(i, 1)[0]; if (!inst.destroyed) this.destroy(inst); } else i++; }
@@ -1911,7 +2008,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

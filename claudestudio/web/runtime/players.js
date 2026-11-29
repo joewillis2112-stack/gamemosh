@@ -57,7 +57,7 @@ export class Players {
     const loc = player.props.RespawnLocation;
     const valid = s => s && !s.destroyed && s.ClassName === 'SpawnLocation' && this.world.inWorkspace(s);
     // May this player spawn there (SpawnLocation's rules): Enabled, and Neutral or its TeamColor the player's.
-    const P = player.props, mine = s => s.props.Enabled !== false && (s.props.Neutral !== false || (!P.Neutral && s.props.TeamColor && P.TeamColor && s.props.TeamColor.number === P.TeamColor.number));
+    const me = player.props, mine = s => s.props.Enabled !== false && (s.props.Neutral !== false || (!me.Neutral && s.props.TeamColor && me.TeamColor && s.props.TeamColor.number === me.TeamColor.number));
     let s = valid(loc) && mine(loc) ? loc : null;
     // Roblox picks at random among several; OURS: the first found, so a place spawns the same way every run.
     if (!s) { const all = []; const walk = i => i.children.forEach(c => { if (c.ClassName === 'SpawnLocation' && mine(c)) all.push(c); walk(c); }); walk(this.dm.workspace); s = all[0] || null; }
