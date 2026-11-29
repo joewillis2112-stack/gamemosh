@@ -54,6 +54,7 @@ export async function startLuau(createLuau, dm, log = console.log, { runScripts 
   Module._cs_init();
   // Handlers of destroyed instances: release their Luau refs (once nothing queued can still call them).
   dm.onRelease = refs => { pendingRelease.push(...refs); };
+  dm.onForget = h => Module._cs_forget(h); // a destroyed instance's callback functions (luau/lib_callbacks.h)
   const pendingRelease = [];
   const release = () => { if (!queue.length) while (pendingRelease.length) Module._cs_unref(pendingRelease.pop()); };
   const withString = (s, f) => { const p = Module.stringToNewUTF8(s); try { return f(p); } finally { Module._free(p); } };

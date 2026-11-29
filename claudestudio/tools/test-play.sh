@@ -63,6 +63,8 @@ run --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
 run --noshots --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
+run --noshots --scenario test/scenarios/input.mjs
+run --noshots --phone --scenario test/scenarios/input.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
@@ -158,6 +160,7 @@ timeout 600 node test/quality.test.mjs | tail -1 | grep -q PASS && echo "graphic
 timeout 600 node test/bodygen.test.mjs | tail -1 | grep -q PASS && echo "generated bodies test PASS" || { echo "FAILED: generated bodies test"; fail=1; }
 timeout 600 node test/pathfinding.test.mjs | tail -1 | grep -q PASS && echo "pathfinding test PASS" || { echo "FAILED: pathfinding test"; fail=1; }
 timeout 600 node test/constraintdraw.test.mjs | tail -1 | grep -q PASS && echo "drawn constraints test PASS" || { echo "FAILED: drawn constraints test"; fail=1; }
+timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events and remotes test PASS" || { echo "FAILED: events and remotes test"; fail=1; }
 timeout 600 node test/assembly.test.mjs | tail -1 | grep -q PASS && echo "joints and assemblies test PASS" || { echo "FAILED: joints and assemblies test"; fail=1; }
 timeout 600 node test/library.test.mjs | tail -1 | grep -q PASS && echo "toolbox catalog test PASS" || { echo "FAILED: toolbox catalog test"; fail=1; }
 timeout 600 node test/luau.test.mjs | tail -1 | grep -q PASS && echo "luau test PASS" || { echo "FAILED: luau test"; fail=1; }

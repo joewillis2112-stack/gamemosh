@@ -17,6 +17,8 @@
 //   (OURS: laid out again when the size drifts 5%). OURS: AlwaysOnTop off hides the whole billboard while a ray
 //   from the camera to its anchor is blocked (Roblox occludes per pixel); nearer billboards draw above farther,
 //   all below ScreenGuis; LightInfluence and Brightness don't dim or brighten it.
+// - an Active GuiObject takes the pointer (it "will sink input to 3D space"); every GuiObject under the pointer hears
+//   InputBegan/Changed/Ended and MouseEnter/Leave/Moved (runtime/input.js, through hitTest).
 // Where Roblox leaves a choice open (hover tint amounts), the value is ours.
 import { V2, EnumItem, isA } from '../datamodel.js';
 
@@ -208,6 +210,21 @@ export class Gui {
     return { x: cx - w / 2, y: cy - h / 2, w, h, dist };
   }
   inWorld(i) { for (let p = i; p; p = p.parent) if (p === this.dm.workspace) return true; return false; }
+  // The GuiObjects of the local player's ScreenGuis drawn under the window point (x, y) (runtime/input.js: their
+  // InputBegan/Changed/Ended, MouseEnter/Leave/Moved, MouseWheelForward/Backward, TouchTap). Each by its own box, whether
+  // or not something is drawn above it ("fires even when the GUI element renders beneath another element");
+  // OURS: rotation and ClipsDescendants aside; BillboardGuis and SurfaceGuis aside.
+  hitTest(x, y) {
+    const out = [], Y = y - GUI_INSET;
+    for (const inst of this.els.keys()) {
+      if (inst.destroyed || !isA(inst.ClassName, 'GuiObject')) continue;
+      let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent;
+      if (!lc || lc.ClassName !== 'ScreenGui' || !this.shown(inst)) continue;
+      const p = inst.props.AbsolutePosition, s = inst.props.AbsoluteSize;
+      if (p && s && x >= p.x && x < p.x + s.x && Y >= p.y && Y < p.y + s.y) out.push(inst);
+    }
+    return out;
+  }
   // Each frame: every billboard placed (laid out again if it changed or its size drifted), the nearer above.
   placeBillboards(full, seen = null) {
     if (!this.bbOcc) this.bbOcc = new Map();
@@ -682,6 +699,9 @@ export class Gui {
     if (isText) this.drawText(inst, P, e, r, set, sp && sp.ApplyStrokeMode === 'Contextual' ? sp : null);
     if (isA(inst.ClassName, 'GuiButton')) set('pointerEvents', P.Active && P.Visible ? 'auto' : 'none');
     if (inst.ClassName === 'TextBox') set('pointerEvents', P.Visible ? 'auto' : 'none');
+    // Active: "whether the GuiObject will sink input to 3D space" (classes/GuiObject.yaml): an Active frame or label takes
+    // the pointer, so presses, drags and the wheel over it don't reach the view (or ClickDetectors, tools, the camera).
+    if (!isA(inst.ClassName, 'GuiButton') && inst.ClassName !== 'TextBox' && inst.ClassName !== 'ScrollingFrame') set('pointerEvents', P.Active && P.Visible ? 'auto' : 'none');
     // A ScrollingFrame takes the wheel and touch drags over it (so they don't reach the 3D view).
     if (inst.ClassName === 'ScrollingFrame') { set('pointerEvents', P.Visible && (P.ScrollingEnabled || P.Active) ? 'auto' : 'none'); set('touchAction', 'none'); }
   }
@@ -852,8 +872,11 @@ export class Gui {
   // never reaches the 3D view (Roblox sinks a button's input the same way).
   wireButton(inst, e) {
     const el = e.el, fire = (ev, args = []) => { this.dm.fire(inst, ev, args); this.dirty = true; };
-    el.addEventListener('pointerenter', () => { e.hover = true; fire('MouseEnter'); });
-    el.addEventListener('pointerleave', () => { e.hover = false; e.down = false; fire('MouseLeave'); });
+    // MouseEnter / MouseLeave come from runtime/input.js for the ScreenGuis' objects; a button in a BillboardGui or a
+    // SurfaceGui (which its hit test leaves out) fires its own here.
+    const own = () => { let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent; return !lc || lc.ClassName !== 'ScreenGui'; };
+    el.addEventListener('pointerenter', ev => { e.hover = true; this.dirty = true; if (own()) fire('MouseEnter', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
+    el.addEventListener('pointerleave', ev => { e.hover = false; e.down = false; this.dirty = true; if (own()) fire('MouseLeave', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
     el.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); e.down = true; e.hover = true; fire('MouseButton1Down'); });
     el.addEventListener('pointerup', ev => {
       ev.stopPropagation();

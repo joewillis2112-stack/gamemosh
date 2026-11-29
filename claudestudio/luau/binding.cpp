@@ -20,7 +20,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -74,12 +74,14 @@ static int waitforchild_ref; // Instance:WaitForChild, written in Luau (it yield
 static int raycast_ref;      // WorldRoot:Raycast, written in Luau (lib_raycast.h)
 static int vp2ray_ref, sp2ray_ref; // Camera:ViewportPointToRay / ScreenPointToRay (lib_raycast.h)
 static int getwaypoints_ref;  // Path:GetWaypoints (lib_raycast.h: PathWaypoints are written in Luau)
+static int callbacks_ref;     // lib_callbacks.h: callback members (OnInvoke...) and Invoke, InvokeServer, InvokeClient
 
 struct Signal { int h; char ev[56]; };
 
 #include "cframe.h"
 #include "gui_types.h"
 #include "lib_raycast.h"
+#include "lib_callbacks.h"
 
 // TweenInfo: immutable, as Roblox's. Enum fields are kept by name.
 static const char* TWEENINFO_MT = "TweenInfo";
@@ -222,6 +224,7 @@ static void send_arg(lua_State* L, int idx) {
         send_depth--;
         break;
     }
+    case LUA_TFUNCTION: js_arg(T_FN, 0, nullptr, 0, 0, 0); break; // (a marker: functions don't cross; it arrives as nil)
     default: luaL_error(L, "can't pass a %s to the engine", luaL_typename(L, idx));
     }
 }
@@ -240,6 +243,18 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
         for (int k = 1; k <= n; k++) {
             j = push_ret(L, j, 0, "");
             lua_rawseti(L, -2, k);
+        }
+        return j;
+    }
+    case T_DICT: {
+        // A table from the engine: {T_DICT, n} then its n key/value pairs (a copied table: an event's arguments).
+        int n = (int)js_ret_num(i);
+        lua_createtable(L, 0, n);
+        int j = i + 1;
+        for (int k = 0; k < n; k++) {
+            j = push_ret(L, j, 0, "");
+            j = push_ret(L, j, 0, "");
+            if (lua_isnil(L, -2)) lua_pop(L, 2); else lua_rawset(L, -3);
         }
         return j;
     }
@@ -306,17 +321,29 @@ static int inst_index(lua_State* L) {
     if (!strcmp(key, "ScreenPointToRay")) { lua_getref(L, sp2ray_ref); return 1; }
     if (!strcmp(key, "GetWaypoints")) { lua_getref(L, getwaypoints_ref); return 1; }
     js_index(h, key);
+    if (js_ret_count() > 0 && js_ret_tag(0) == T_METHOD && (!strcmp(key, "Invoke") || !strcmp(key, "InvokeServer") || !strcmp(key, "InvokeClient"))) {
+        lua_getref(L, callbacks_ref); lua_getfield(L, -1, key); lua_remove(L, -2); return 1; // (lib_callbacks.h)
+    }
     push_ret(L, 0, h, key);
     return 1;
+}
+// lib_callbacks.h's set(self, key, fn or nil), with the instance and value at idx 1 and 3.
+static void callback_set(lua_State* L, bool clear) {
+    lua_getref(L, callbacks_ref); lua_getfield(L, -1, "set"); lua_remove(L, -2);
+    lua_pushvalue(L, 1); lua_pushvalue(L, 2);
+    if (clear) lua_pushnil(L); else lua_pushvalue(L, 3);
+    lua_call(L, 3, 0);
 }
 
 static int inst_newindex(lua_State* L) {
     int h = check_instance(L, 1);
     const char* key = luaL_checkstring(L, 2);
+    bool fn = lua_type(L, 3) == LUA_TFUNCTION;
     js_args_clear();
-    send_arg(L, 3);
+    send_arg(L, 3); // (a function: the engine checks the member is a callback, and keeps no value)
     js_newindex(h, key);
     if (js_ret_count() > 0 && js_ret_tag(0) == T_ERR) push_ret(L, 0, h, key); // raises
+    if (fn || lua_isnil(L, 3)) callback_set(L, !fn); // the function kept in Luau (lib_callbacks.h); nil clears it
     return 0;
 }
 
@@ -1134,6 +1161,19 @@ end)";
         lua_getfield(L0, -1, "PathWaypoint"); lua_setglobal(L0, "PathWaypoint");
         lua_pop(L0, 1);
     }
+    // Callback members and their callers (lib_callbacks.h).
+    {
+        size_t clen;
+        static const char* libMutable[] = { "typeof", nullptr };
+        lua_CompileOptions copts = {};
+        copts.optimizationLevel = 1; copts.debugLevel = 1; copts.mutableGlobals = libMutable;
+        char* cbc = luau_compile(CALLBACK_LIB, strlen(CALLBACK_LIB), &copts, &clen);
+        if (luau_load(L0, "=CallbackLib", cbc, clen, 0) != 0) js_print(lua_tostring(L0, -1), 2);
+        free(cbc);
+        if (lua_pcall(L0, 0, 1, 0) != LUA_OK) { js_print(lua_tostring(L0, -1), 2); lua_pop(L0, 1); lua_newtable(L0); }
+        callbacks_ref = lua_ref(L0, -1);
+        lua_pop(L0, 1);
+    }
 
     // Lock the shared metatables (as Roblox does), so one script can't
     // rewrite Instance, Color3 or EnumItem behaviour for every script.
@@ -1157,6 +1197,12 @@ end)";
 
 // A handler's ref, released when its instance is destroyed (after any queued fires ran).
 EMSCRIPTEN_KEEPALIVE void cs_unref(int ref) { lua_unref(L0, ref); }
+// A destroyed instance's callbacks go (lib_callbacks.h forget).
+EMSCRIPTEN_KEEPALIVE void cs_forget(int h) {
+    lua_getref(L0, callbacks_ref); lua_getfield(L0, -1, "forget"); lua_remove(L0, -2);
+    push_instance(L0, h);
+    if (lua_pcall(L0, 1, 0, 0) != LUA_OK) lua_pop(L0, 1);
+}
 
 // Compile and start a script. Returns 0 on success, else prints the error.
 EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int script_handle) {

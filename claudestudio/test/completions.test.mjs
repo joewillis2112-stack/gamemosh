@@ -40,7 +40,7 @@ check(has(at('workspace:WaitForChild("'), 'Baseplate', 'Script'), 'WaitForChild(
 check(has(at('local ws = game:GetService("Workspace")\nws.'), 'Baseplate', 'Gravity'), 'a local from GetService resolves to that service, children included');
 check(has(at('game.'), 'Workspace', 'Players', 'ReplicatedStorage'), 'game. lists the services');
 check(has(at('script.Parent.'), 'Baseplate', 'Gravity'), 'script.Parent is the open script\'s real parent');
-check(has(at('local m = Enum.'), 'Material', 'EasingStyle') && lacks(at('local m = Enum.'), 'KeyCode') && has(at('x = Enum.Material.'), 'Plastic', 'Neon'), 'Enum. lists the enum types the engine has (not KeyCode, which it lacks yet); Enum.Material. lists its items');
+check(has(at('local m = Enum.'), 'Material', 'EasingStyle') && has(at('local m = Enum.'), 'KeyCode') && lacks(at('local m = Enum.'), 'Technology') && has(at('x = Enum.Material.'), 'Plastic', 'Neon'), 'Enum. lists the enum types the engine has (KeyCode; not Technology, which it lacks); Enum.Material. lists its items');
 r = at('local speed = 10\nlocal function jump() end\nfor i, v in pairs({}) do end\nsp');
 check(has(r, 'speed', 'jump', 'i', 'v', 'print', 'local', 'math'), 'a plain word offers the script\'s locals and functions, globals, libraries and keywords');
 check(at('print("math.') === null && at('-- math.') === null, 'nothing inside a string or a comment');

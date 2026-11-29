@@ -218,7 +218,7 @@ for (const c of engineClasses) {
   put(c.name, y && plain(y.summary));
   const mem = membersOf(c.name), mine = x => x.owner === c.name;
   if (c.name === 'Instance') for (const k of ['Parent', 'ClassName']) put('Instance.' + k, robloxMember('Instance', k, 'Property').map(r => memberDoc('classes', r.owner, r.owner + '.' + k)).find(Boolean)); // kept outside the engine's property lists
-  for (const [list, kind, sep] of [[mem.props.filter(mine), 'Property', '.'], [mem.methods.filter(mine), 'Function', ':'], [mem.events.filter(mine), 'Event', '.']]) {
+  for (const [list, kind, sep] of [[mem.props.filter(mine), 'Property', '.'], [mem.methods.filter(mine), 'Function', ':'], [mem.events.filter(mine), 'Event', '.'], [mem.callbacks.filter(mine), 'Callback', '.']]) {
     for (const x of list) {
       const key = c.name + sep + x.name;
       if (STUDIO_OWN.has(key) || x.name.startsWith('__')) continue; // our own (docs in datamodel.js), or internal
@@ -226,7 +226,7 @@ for (const c of engineClasses) {
       if (!r) { missing.push(key + ' (not in Roblox)'); continue; }
       put(key, all.map(a => memberDoc('classes', a.owner, a.owner + sep + x.name)).find(Boolean));
       if (kind === 'Function') sigs[key] = [r.m.Parameters.map(p => [p.Name, luauType(p.Type), ...('Default' in p || OPTIONAL.has(`${r.owner}:${x.name}.${p.Name}`) ? [1] : [])]), luauType(r.m.ReturnType)];
-      if (kind === 'Event') sigs[key] = [r.m.Parameters.map(p => [p.Name, luauType(p.Type)])];
+      if (kind === 'Event' || kind === 'Callback') sigs[key] = [r.m.Parameters.map(p => [p.Name, luauType(p.Type)])];
     }
   }
 }

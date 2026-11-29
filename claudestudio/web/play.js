@@ -30,6 +30,7 @@ import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Tools } from './runtime/tools.js';
 import { PlayerMouse } from './runtime/mouse.js';
+import { Input } from './runtime/input.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -203,6 +204,8 @@ async function main() {
   menu.onOpen = () => controls.keys.clear();
   gui.onFocus = () => controls.keys.clear(); // a TextBox took the keyboard: held movement keys let go
   gui.small = controls.isTouch;
+  const input = new Input(dm, { canvas, controls, camera, camSync, gui, menu, mouse }); // UserInputService's events and InputObjects (runtime/input.js)
+  controls.lockTurning = () => input.turnsCamera();
   players.onSpawn = () => camera.snapBehind();
   camSync.pre(); camera.update(0); camSync.write(); // the Camera's properties before the first frame
   const audio = new Audio();
@@ -232,6 +235,7 @@ async function main() {
   const tick = dt => {
     t += dt;
     framePhysics = false;
+    input.update(); // the camera's mouse lock, GetMouseDelta's frame
     const c = controls.read(dt);
     const scriptJump = players.preStep();
     // No character (not spawned yet, or a script removed it): nothing to drive.
@@ -295,7 +299,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.

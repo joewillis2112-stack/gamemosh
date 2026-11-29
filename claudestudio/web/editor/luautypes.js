@@ -58,7 +58,12 @@ function apiType(t, ret, classes) {
 }
 const IDENTISH = /^[A-Za-z_]\w*$/;
 // A parameter list: "name: T" ("name: T?" if it may be left out), "...: T" for the rest. fnType: as in a function type ("...T").
-const paramList = (ps, classes, fnType) => ps.map(([n, t, opt]) => n === '...' ? (fnType ? '...' : '...: ') + apiType(t, false, classes) : `${n}: ${apiType(t, false, classes)}${opt ? '?' : ''}`);
+// (A Tuple parameter, as Fire's `arguments`, is the variadic: `...: any`.)
+const paramList = (ps, classes, fnType) => ps.map(([n, t, opt]) => {
+  const ty = apiType(t, false, classes), pack = ty.startsWith('...');
+  if (n === '...' || pack) return (fnType ? '...' : '...: ') + (pack ? ty.slice(3) : ty);
+  return `${n}: ${ty}${opt ? '?' : ''}`;
+});
 const fnType = ([ps, r], classes, self) => `(${[...(self ? [`self: ${self}`] : []), ...paramList(ps, classes, true)].join(', ')}) -> ${apiType(r, true, classes)}`;
 const overloads = (list, classes, self) => list.length === 1 ? fnType(list[0], classes, self) : list.map(f => `(${fnType(f, classes, self)})`).join(' & ');
 function methodDecl(owner, name, classes) {
@@ -81,7 +86,8 @@ function libraryDecl(name, keys, consts = {}) {
 let CLASSES = new Set();
 function eventDecl(owner, name, classes) {
   const s = API.sigs[owner + '.' + name];
-  return `  ${name}: ${s ? `RBXScriptSignal<${s[0].map(([, t]) => apiType(t, false, classes)).join(', ')}>` : 'RBXScriptSignal'}`;
+  const ts = s ? s[0].map(([, t]) => apiType(t, false, classes)) : null, packed = ts && ts.length > 1 && ts.some(t => t.startsWith('...'));
+  return `  ${name}: ${ts ? `RBXScriptSignal<${packed ? '(' + ts.join(', ') + ')' : ts.join(', ')}>` : 'RBXScriptSignal'}`; // (a pack after a type: (Player, ...any))
 }
 
 // The place's tree as types: one per instance with children (its class, plus a field per child

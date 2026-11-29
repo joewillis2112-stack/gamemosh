@@ -54,12 +54,15 @@ export class Controls {
 
     // Mouse: right-drag turns (as Roblox), wheel zooms one step per click.
     // Pointer events: Babylon cancels pointerdown, which suppresses legacy mouse events.
+    // While the mouse is locked (runtime/input.js), its movement turns the view there instead.
     let drag = null;
+    this.lockTurning = () => false;
     canvas.addEventListener('contextmenu', e => e.preventDefault());
-    canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 2) drag = { x: e.clientX, y: e.clientY }; });
-    addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 2) drag = null; });
+    canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 2) { drag = { x: e.clientX, y: e.clientY }; this.rmbDown = true; } });
+    addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 2) { drag = null; this.rmbDown = false; } });
     addEventListener('pointermove', e => {
       if (!drag || e.pointerType !== 'mouse') return;
+      if (this.lockTurning()) { drag = { x: e.clientX, y: e.clientY }; return; }
       // Drag right looks right (yaw is the direction to the camera, so it turns the other way).
       camera.turn(-(e.clientX - drag.x) * 0.5 * DEG, (e.clientY - drag.y) * 0.5 * 0.77 * DEG);
       drag = { x: e.clientX, y: e.clientY };
@@ -88,6 +91,8 @@ export class Controls {
       Object.assign(this.hint.style, { width: h + 'px', height: h + 'px', left: `${h * 0.6}px`, top: `calc(100% - ${h * 1.9}px)` });
     }
     this.touches = new Map(); // id -> { kind: 'stick'|'look'|'jump', ... }
+    // A touch starting at (x, y) would take the thumbstick (runtime/input.js: Roblox's TouchGui sinks it).
+    this.wouldStick = (x, y) => inStickZone(x, y) && ![...this.touches.values()].some(v => v.kind === 'stick');
     const inStickZone = (x, y) => innerWidth > innerHeight
       ? x < innerWidth * 0.4 && y > innerHeight / 3        // landscape: left 40%, bottom 2/3
       : y > innerHeight * 0.6;                               // portrait: bottom 40%

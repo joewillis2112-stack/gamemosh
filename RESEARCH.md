@@ -587,6 +587,14 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Frame a golden away from anything physics moves. The first frame of the drawn constraints caught the lab's swinging parts; moved to x 200 it reads 0.000% run to run.
   - A check whose expected value comes from the code under test (the rope's sag from its own solver) proves nothing about the code. Test the shape from its points instead: its length, its ends, and the catenary's y'' = sqrt(1 + y'^2) / k with one k all along.
 
+- [Studio] **Input and events lessons (2026-11-28/29):**
+  - Audit the API surface before polishing one class. I was about to build ProximityPrompt and found no UserInputService, no Enum.KeyCode, no BindableEvent or RemoteEvent, no Sound instance, no attributes or tags: the scripting backbone was missing while visuals were deep. A quick `defineClass` grep against a list of the classes most games use would have caught it weeks ago.
+  - Roblox's own player scripts settle what the docs leave open. The docs never say a free mouse's MouseMovement Delta is 0, but CameraInput.lua adds every Delta to the camera's turn and the camera only turns while the mouse is locked, so it must be. The per-frame MouseBehavior overrides (first person, right-drag) came from BaseCamera:UpdateMouseBehavior and CameraUtils, word for word.
+  - Deferred event handlers see an InputObject as it is when they run, not when it fired. A test that presses and releases a key inside one frame reads "End" in its InputBegan handler. Hold inputs for a frame in tests.
+  - CDP's mouse events carry movementX from the last position it dispatched, wherever that was. Track the last position in the test, or a "30 px move" measures from somewhere else.
+  - Functions can't cross the Luau binding, so callbacks (OnInvoke) live in a Luau library and the engine only hears that one is set. Writing Invoke in Luau too made yields, errors and return values behave naturally, with no new scheduler code.
+  - A suite failure that only happened while I ran other scenarios beside it (a click waiting 30 s for "stable") passed twice alone on the same snapshot. Don't load the machine during the suite, or expect timing failures.
+
 ## 5. Ways to work that held up
 
 **Research pipeline**
@@ -804,3 +812,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - Ropes, rods and springs drawn when Visible (Constraint.Color as a BrickColor). ClosestNoPath and ClosestOutOfRange left out: Roblox's reference tags both Deprecated.
   - PlaneConstraint. Tools, part 1: Tool and Humanoid:EquipTool, held in the hand by a RightGrip weld, picked up, dropped, activated.
   - Tools, parts 2 and 3: the Backpack hotbar from Roblox's BackpackScript.lua; the hold pose and toolanim; Player:GetMouse.
+  - [Studio] 2026-11-29: suite 29 123/124 (editor-play's Play click timed out while I loaded the machine; passed twice alone on the same snapshot), main at 7a7a0f4. UserInputService, InputObject and Enum.KeyCode, GuiObject input events, Active frames sink input. BindableEvent/Function, RemoteEvent/Function (binding rebuilt: callbacks in Luau).

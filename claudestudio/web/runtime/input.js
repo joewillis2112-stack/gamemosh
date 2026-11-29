@@ -1,0 +1,258 @@
+// UserInputService's engine half: the page's keys, mouse and touches as InputObjects and the service's events
+// (classes/UserInputService.yaml, InputObject.yaml; mashup-research/ROBLOX_INPUT_2026-11-28.md).
+// - InputBegan / InputChanged / InputEnded(input, gameProcessedEvent): keys (KeyCode, Begin then End, the same object),
+//   mouse buttons (MouseButton1/2/3; Position where it was pressed, then where it was let go), mouse movement
+//   (MouseMovement, one object, Change; Position and Delta), the wheel (MouseWheel, Change, Position.Z +1 forward and -1
+//   back; InputChanged only, as "it does not capture mouse wheel movements" for InputBegan) and touches (Touch, one object
+//   per finger, Begin, Change, End; with TouchStarted / TouchMoved / TouchEnded too). Position is in pixels under the top
+//   bar ("the inset applied to GUI elements ... is accounted for"), GetMouseLocation the same from the window's corner.
+// - gameProcessedEvent (OURS where the docs leave it): true when the page's own UI took the input — a key while a
+//   TextBox has the keyboard or the menu is open, a press, move or wheel over a GUI button, TextBox, the hotbar, the
+//   menu, the touch jump button or thumbstick (Roblox's TouchGui sinks those); false in the 3D view.
+// - Delta of a MouseMovement, and GetMouseDelta, are the movement only while the mouse is locked (MouseBehavior not
+//   Default), times MouseDeltaSensitivity (0 to 10); free, they are 0. (INFERRED: GetMouseDelta's docs say so for
+//   itself; Roblox's camera adds every MouseMovement's Delta to its rotation, CameraInput.getRotation, and turns only
+//   while the mouse is locked, so a free mouse's Delta must read 0.)
+// - MouseBehavior LockCenter / LockCurrentPosition lock the pointer (the browser's pointer lock: asked for at once, and
+//   again at the next press in the view, as browsers grant it only on a gesture) and hold the Mouse at the centre or
+//   where it was; then mouse movement turns the camera, ROTATION_SPEED_MOUSE (1, 0.77) * 0.5 degrees per pixel, as
+//   Roblox's camera does. The camera's own overrides, per frame (CameraModule:Update -> BaseCamera:UpdateMouseBehavior,
+//   CameraUtils.setMouseBehaviorOverride / restoreMouseBehavior): LockCenter in first person, LockCurrentPosition while
+//   the right button turns the view (OURS: that one doesn't lock the browser's pointer; the drag turns the view as it did).
+// - MouseIconEnabled false hides the cursor over the view.
+// - JumpRequest on a jump press (Space, the jump button; OURS: once per press, where Roblox fires "multiple times").
+// - TouchTap(positions, processed) for a touch let go within TAP_TIME and TAP_SLOP of where it began (OURS), and
+//   TouchTapInWorld(position, false) for one in the 3D view. PointerAction(wheel, pan, pinch, processed) on the wheel.
+// - LastInputTypeChanged when the kind of input changes; WindowFocused / WindowFocusReleased with the window's focus
+//   (keys and buttons held end then: OURS).
+// Not here: gamepads, the accelerometer and gyro, TouchLongPress/Pan/Pinch/Rotate/Swipe/Drag, keyboard layouts.
+import { V2, V3, Instance, EnumItem, ENUMS } from '../datamodel.js';
+
+const INSET = 58, TAP_TIME = 0.5, TAP_SLOP = 10, ROT = 0.5 * Math.PI / 180, ROT_Y = 0.77;
+// KeyboardEvent.code -> Enum.KeyCode.
+export const KEYCODES = {
+  Backspace: 'Backspace', Tab: 'Tab', Enter: 'Return', Pause: 'Pause', Escape: 'Escape', Space: 'Space', Quote: 'Quote', Comma: 'Comma', Minus: 'Minus',
+  Period: 'Period', Slash: 'Slash', Semicolon: 'Semicolon', Equal: 'Equals', BracketLeft: 'LeftBracket', Backslash: 'BackSlash', BracketRight: 'RightBracket',
+  Backquote: 'Backquote', Delete: 'Delete', NumpadDecimal: 'KeypadPeriod', NumpadDivide: 'KeypadDivide', NumpadMultiply: 'KeypadMultiply',
+  NumpadSubtract: 'KeypadMinus', NumpadAdd: 'KeypadPlus', NumpadEnter: 'KeypadEnter', NumpadEqual: 'KeypadEquals', ArrowUp: 'Up', ArrowDown: 'Down',
+  ArrowRight: 'Right', ArrowLeft: 'Left', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', NumLock: 'NumLock',
+  CapsLock: 'CapsLock', ScrollLock: 'ScrollLock', ShiftRight: 'RightShift', ShiftLeft: 'LeftShift', ControlRight: 'RightControl', ControlLeft: 'LeftControl',
+  AltRight: 'RightAlt', AltLeft: 'LeftAlt', MetaRight: 'RightMeta', MetaLeft: 'LeftMeta', PrintScreen: 'Print', ContextMenu: 'Menu',
+};
+const DIGITS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+for (let i = 0; i < 10; i++) { KEYCODES['Digit' + i] = DIGITS[i]; KEYCODES['Numpad' + i] = 'Keypad' + DIGITS[i]; }
+for (let i = 0; i < 26; i++) { const c = String.fromCharCode(65 + i); KEYCODES['Key' + c] = c; }
+for (let i = 1; i <= 15; i++) KEYCODES['F' + i] = 'F' + i;
+const MODIFIERS = { Shift: ['LeftShift', 'RightShift'], Ctrl: ['LeftControl', 'RightControl'], Alt: ['LeftAlt', 'RightAlt'], Meta: ['LeftMeta', 'RightMeta'] };
+const BUTTONS = [[1, 'MouseButton1'], [2, 'MouseButton2'], [4, 'MouseButton3']]; // (PointerEvent.buttons bits)
+const en = v => v && v.name || v;
+
+export class Input {
+  // gui: its root holds the page's UI; menu: the in-game menu (open); mouse: the PlayerMouse (pin).
+  constructor(dm, { canvas, controls, camera, camSync, gui, menu, mouse }) {
+    Object.assign(this, { dm, canvas, controls, camera, camSync, gui, menu, mouse });
+    this.keys = new Map(); // KeyCode -> its InputObject while held
+    this.buttons = new Map(); // MouseButtonN -> its InputObject while held
+    this.touches = new Map(); // pointerId -> { obj, x, y, t, processed, world }
+    this.mask = 0; // the mouse buttons held (PointerEvent.buttons)
+    this.at = [innerWidth / 2, innerHeight / 2]; // the pointer, in window pixels
+    this.frameMove = [0, 0]; this.lastMove = [0, 0]; // locked movement this frame, and the last frame's (GetMouseDelta)
+    this.last = 'None'; this.current = null; this.override = null; this.saved = 'Default'; this.lockAt = null;
+    dm.hooks.input = this;
+    const cap = { capture: true };
+    addEventListener('keydown', e => this.key(e, true), cap);
+    addEventListener('keyup', e => this.key(e, false), cap);
+    addEventListener('pointerdown', e => this.pointer(e, 'down'), cap);
+    addEventListener('pointermove', e => this.pointer(e, 'move'), cap);
+    addEventListener('pointerup', e => this.pointer(e, 'up'), cap);
+    addEventListener('pointercancel', e => this.pointer(e, 'up'), cap);
+    addEventListener('wheel', e => this.wheel(e), { capture: true, passive: true });
+    addEventListener('blur', () => { this.endAll(); this.fireSvc('WindowFocusReleased', []); });
+    addEventListener('focus', () => this.fireSvc('WindowFocused', []));
+    addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && !e.relatedTarget) { this.out = true; this.hoverAt(-1e9, -1e9, false, []); } }, cap);
+    addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.out = false; }, cap);
+    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== canvas) this.lockAt = null; });
+    dm.watch((inst, key) => { if (inst === this.svc && (key === 'MouseBehavior' || key === 'MouseIconEnabled')) this.applyBehavior(); });
+    const touch = !!controls.isTouch, s = this.service();
+    Object.assign(s.props, { TouchEnabled: touch, KeyboardEnabled: !touch, MouseEnabled: !touch, PreferredInput: touch ? 'Touch' : 'KeyboardAndMouse' }); // (OURS: a touch device has no keyboard or mouse)
+  }
+  service() { return this.svc || (this.svc = this.dm.service('UserInputService')); }
+  fireSvc(ev, args) { this.dm.fire(this.service(), ev, args); }
+  behavior() { return en(this.service().props.MouseBehavior) || 'Default'; }
+  sensitivity() { return Math.min(10, Math.max(0, +this.service().props.MouseDeltaSensitivity || 0)); }
+  obj(type, key = 'None') { const o = new Instance(this.dm, 'InputObject'); Object.assign(o.props, { UserInputType: type, KeyCode: key, UserInputState: 'Begin' }); return o; }
+  set(o, props) { for (const [k, v] of Object.entries(props)) this.dm.set(o, k, v); }
+  pos(x, y, z = 0) { return new V3(x, y - INSET, z); }
+  // The input being handled now: a TextBox it makes let go hears it (TextBox.FocusLost's second argument).
+  get focusInput() { return this.current; }
+  began(o, processed) { this.current = o; queueMicrotask(() => { if (this.current === o) this.current = null; }); this.lastType(o.props.UserInputType); }
+  lastType(t) { if (t === this.last) return; this.last = t; const p = this.service().props; if (!this.controls.isTouch && en(p.PreferredInput) !== 'KeyboardAndMouse' && t !== 'Touch') p.PreferredInput = 'KeyboardAndMouse'; this.fireSvc('LastInputTypeChanged', [new EnumItem('UserInputType', t, ENUMS.UserInputType[t])]); }
+  // The page's own UI took this event: anything but the 3D view under it.
+  overUi(e) { const t = e.target; return !!t && t !== this.canvas && t !== document.body && t !== document.documentElement && t !== window; }
+  // The GuiObjects under a window point (runtime/gui.js hitTest) hear the input too (GuiObject.InputBegan/Changed/Ended).
+  guiAt(x, y) { return this.gui && this.gui.hitTest ? this.gui.hitTest(x, y) : []; }
+  fireGui(list, ev, args) { for (const g of list) if (!g.destroyed) this.dm.fire(g, ev, args); }
+  // The mouse over GuiObjects: MouseEnter / MouseLeave(x, y) as the set under it changes, MouseMoved(x, y) as it moves
+  // over them (window pixels, "screen coordinates that include" the inset).
+  hoverAt(x, y, moved, hits = this.guiAt(x, y)) {
+    if (this.controls.isTouch) return;
+    const now = new Set(hits), was = this.hovered || new Set(), X = Math.round(x), Y = Math.round(y);
+    for (const g of was) if (!now.has(g) && !g.destroyed) this.dm.fire(g, 'MouseLeave', [X, Y]);
+    for (const g of now) if (!was.has(g)) this.dm.fire(g, 'MouseEnter', [X, Y]);
+    if (moved) this.fireGui(now, 'MouseMoved', [X, Y]);
+    this.hovered = now;
+  }
+  typing() { const a = document.activeElement; return !!this.dm.focusedTextBox || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || !!(this.menu && this.menu.open); }
+
+  key(e, down) {
+    const kc = KEYCODES[e.code];
+    if (!kc || (down && e.repeat)) return;
+    const processed = this.typing() || e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+    if (down) {
+      if (this.keys.has(kc)) return;
+      const o = this.obj('Keyboard', kc);
+      this.keys.set(kc, o); this.began(o, processed);
+      this.fireSvc('InputBegan', [o, processed]);
+      if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputBegan', [o]); // (OURS: a key goes to the GuiObjects under the mouse)
+      if (kc === 'Space' && !processed) this.fireSvc('JumpRequest', []);
+    } else {
+      const o = this.keys.get(kc);
+      if (!o) return;
+      this.keys.delete(kc); this.current = o;
+      this.set(o, { UserInputState: 'End' });
+      this.fireSvc('InputEnded', [o, processed]);
+      if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputEnded', [o]);
+    }
+  }
+  pointer(e, phase) {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') return this.touch(e, phase);
+    if (e.pointerType !== 'mouse') return;
+    const processed = this.overUi(e);
+    if (!document.pointerLockElement) this.at = [e.clientX, e.clientY];
+    if (phase === 'down' && this.behavior() !== 'Default' && this.wantsLock() && !document.pointerLockElement && e.target === this.canvas) this.lock();
+    // Movement first, then the buttons that changed (a second button pressed with one held comes as a move).
+    if (phase === 'move' || e.movementX || e.movementY) {
+      const mx = e.movementX || 0, my = e.movementY || 0, locked = this.behavior() !== 'Default', k = this.sensitivity();
+      if (locked) { this.frameMove[0] += mx; this.frameMove[1] += my; }
+      const m = this.moveObj || (this.moveObj = this.obj('MouseMovement'));
+      const [x, y] = this.mouseAt();
+      this.set(m, { UserInputState: 'Change', Position: this.pos(x, y), Delta: locked ? new V3(mx * k, my * k, 0) : new V3(0, 0, 0) });
+      this.lastType('MouseMovement');
+      this.fireSvc('InputChanged', [m, processed]);
+      const hits = this.guiAt(x, y);
+      this.fireGui(hits, 'InputChanged', [m]); this.hoverAt(x, y, true, hits);
+      if (locked && this.turnsCamera()) this.camera.turn(-mx * k * ROT, my * k * ROT * ROT_Y);
+    }
+    const mask = e.buttons;
+    for (const [bit, type] of BUTTONS) {
+      const was = this.mask & bit, is = mask & bit, [x, y] = this.mouseAt();
+      if (is && !was) {
+        const o = this.obj(type); o.props.Position = this.pos(x, y);
+        this.buttons.set(type, o); this.began(o, processed);
+        this.fireSvc('InputBegan', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
+      } else if (was && !is) {
+        const o = this.buttons.get(type); this.buttons.delete(type);
+        if (o) { this.current = o; this.set(o, { UserInputState: 'End', Position: this.pos(x, y) }); this.fireSvc('InputEnded', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputEnded', [o]); }
+      }
+    }
+    this.mask = mask;
+  }
+  touch(e, phase) {
+    const id = e.pointerId, x = e.clientX, y = e.clientY;
+    if (phase === 'down') {
+      const c = this.controls, jump = c.jumpBtn && c.jumpBtn.contains(e.target);
+      const processed = this.overUi(e) || jump || (c.isTouch && c.wouldStick && c.wouldStick(x, y));
+      const o = this.obj('Touch'); o.props.Position = this.pos(x, y);
+      this.touches.set(id, { obj: o, x, y, t: performance.now(), processed, world: !processed });
+      this.began(o, processed);
+      this.fireSvc('InputBegan', [o, processed]); this.fireSvc('TouchStarted', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
+      if (jump) this.fireSvc('JumpRequest', []);
+      return;
+    }
+    const s = this.touches.get(id);
+    if (!s) return;
+    const o = s.obj, p = o.props.Position, now = this.pos(x, y);
+    if (phase === 'move') {
+      if (now.x === p.x && now.y === p.y) return;
+      this.set(o, { UserInputState: 'Change', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
+      this.fireSvc('InputChanged', [o, s.processed]); this.fireSvc('TouchMoved', [o, s.processed]); this.fireGui(this.guiAt(x, y), 'InputChanged', [o]);
+      return;
+    }
+    this.touches.delete(id); this.current = o;
+    this.set(o, { UserInputState: 'End', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
+    const hits = this.guiAt(x, y);
+    this.fireSvc('InputEnded', [o, s.processed]); this.fireSvc('TouchEnded', [o, s.processed]); this.fireGui(hits, 'InputEnded', [o]);
+    if (e.type !== 'pointercancel' && (performance.now() - s.t) / 1000 <= TAP_TIME && Math.hypot(x - s.x, y - s.y) <= TAP_SLOP) {
+      this.fireSvc('TouchTap', [[new V2(now.x, now.y)], s.processed]); this.fireGui(hits, 'TouchTap', [[new V2(now.x, now.y)]]);
+      if (s.world) this.fireSvc('TouchTapInWorld', [new V2(now.x, now.y), false]);
+    }
+  }
+  wheel(e) {
+    if (!e.deltaY) return;
+    const processed = this.overUi(e), z = e.deltaY < 0 ? 1 : -1, [x, y] = this.mouseAt();
+    const o = this.obj('MouseWheel'); Object.assign(o.props, { UserInputState: 'Change', Position: this.pos(x, y, z) });
+    this.lastType('MouseWheel');
+    this.fireSvc('InputChanged', [o, processed]);
+    this.fireSvc('PointerAction', [z, new V2(0, 0), 0, processed]);
+    const hits = this.guiAt(x, y);
+    this.fireGui(hits, 'InputChanged', [o]); this.fireGui(hits, z > 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [Math.round(x), Math.round(y)]);
+  }
+  endAll() {
+    for (const [kc, o] of this.keys) { this.set(o, { UserInputState: 'End' }); this.fireSvc('InputEnded', [o, false]); }
+    for (const [, o] of this.buttons) { this.set(o, { UserInputState: 'End' }); this.fireSvc('InputEnded', [o, false]); }
+    this.keys.clear(); this.buttons.clear(); this.mask = 0;
+  }
+
+  // Where the Mouse is (window pixels): the centre when LockCenter, held where it was when locked, else the pointer.
+  mouseAt() {
+    const b = this.behavior();
+    if (b === 'LockCenter') return [innerWidth / 2, innerHeight / 2];
+    if (b === 'LockCurrentPosition' && this.lockAt) return this.lockAt;
+    return this.at;
+  }
+  // The browser's pointer is locked for a script's lock or first person, not for the right-drag (OURS).
+  wantsLock() { const b = this.behavior(); return b !== 'Default' && !(this.override === 'LockCurrentPosition' && b === 'LockCurrentPosition' && this.saved === 'Default'); }
+  turnsCamera() { return this.wantsLock() && !(this.camSync && this.camSync.scriptable()); }
+  lock() {
+    if (!this.canvas.requestPointerLock) return;
+    try { const p = this.canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* (no gesture yet: the next press asks again) */ }
+  }
+  applyBehavior() {
+    const b = this.behavior();
+    if (b !== 'Default' && !this.lockAt) this.lockAt = this.at.slice();
+    if (b === 'Default') this.lockAt = null;
+    if (this.wantsLock()) { if (!document.pointerLockElement) this.lock(); }
+    else if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.cursor();
+  }
+  cursor() {
+    const hide = this.service().props.MouseIconEnabled === false;
+    this.canvas.classList.toggle('cs-nocursor', hide);
+    if (!this.cursorCss) { this.cursorCss = document.createElement('style'); this.cursorCss.textContent = '.cs-nocursor{cursor:none !important}'; document.head.appendChild(this.cursorCss); }
+  }
+  // CameraUtils.setMouseBehaviorOverride / restoreMouseBehavior (Roblox's camera scripts), word for word.
+  setOverride(v) { const p = this.service().props; if (en(p.MouseBehavior) !== this.override) this.saved = en(p.MouseBehavior); if (en(p.MouseBehavior) !== v) this.dm.set(this.svc, 'MouseBehavior', v); this.override = v; }
+  restore() { const p = this.service().props; if (this.override && en(p.MouseBehavior) === this.override) this.dm.set(this.svc, 'MouseBehavior', this.saved); this.override = null; }
+
+  // Each frame, before scripts: the camera's mouse behaviour; the frame's locked movement becomes GetMouseDelta's;
+  // the Mouse held where the lock holds it.
+  update() {
+    const firstPerson = this.camera.z < 1 && !(this.camSync && this.camSync.scriptable());
+    if (firstPerson) this.setOverride('LockCenter');
+    else if (this.controls.rmbDown) this.setOverride('LockCurrentPosition');
+    else this.restore();
+    this.lastMove = this.frameMove; this.frameMove = [0, 0];
+    if (this.mouse) this.mouse.pin = this.behavior() === 'Default' ? null : this.mouseAt();
+    if (!this.out && this.hovered) this.hoverAt(...this.mouseAt(), false); // (the GUI changed under a still mouse)
+  }
+
+  // ---- what the service's methods ask (datamodel.js)
+  isKeyDown(kc) { return this.keys.has(kc === 'Unknown' ? 'None' : kc); }
+  keysPressed() { return [...this.keys.values()]; }
+  isButtonDown(t) { return this.buttons.has(t); }
+  buttonsPressed() { return [...this.buttons.values()]; }
+  mouseLocation() { const [x, y] = this.mouseAt(); return new V2(x, y); }
+  mouseDelta() { if (this.behavior() === 'Default') return new V2(0, 0); const k = this.sensitivity(); return new V2(this.lastMove[0] * k, this.lastMove[1] * k); }
+  lastInputType() { return this.last; }
+  modifierDown(m) { return (MODIFIERS[m] || []).some(k => this.keys.has(k)); }
+}

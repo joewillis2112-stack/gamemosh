@@ -5,7 +5,8 @@
 // descendants (workspace:Raycast's ray, so terrain counts); Hit faces along the ray (no roll); nothing hit, it is 1000
 // studs out from the camera, Target nil and TargetSurface Right. Events: Move as the pointer moves, Button1Down/Up and
 // Button2Down/Up on the view's buttons, WheelForward/Backward, Idle on a frame it didn't move. A touch on the view
-// moves it there and presses Button1 (OURS).
+// moves it there and presses Button1 (OURS). While UserInputService.MouseBehavior locks the mouse it is held where
+// the lock holds it (the centre, or where it was; runtime/input.js sets `pin`).
 // ClickDetectors (classes/ClickDetector.yaml): under a BasePart, Model or Folder; the part under the pointer finds the
 // deepest one (its own, then its ancestors'; the first of siblings); within MaxActivationDistance of the character
 // (measured to the point under the pointer: OURS) it fires MouseHoverEnter/Leave(player) as the pointer comes and
@@ -22,15 +23,17 @@ export class PlayerMouse {
     this.moved = false;
     dm.hooks.mouseRead = m => this.read(m);
     const mouse = () => { const p = this.players.player; return p && p.mouse; };
-    canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.move(e.clientX, e.clientY); });
-    canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; this.move(e.clientX, e.clientY); const m = mouse(); if (m && (e.button === 0 || e.button === 2)) this.dm.fire(m, e.button === 0 ? 'Button1Down' : 'Button2Down', []); });
+    this.pin = null; // [x, y] in window pixels while the mouse is locked (runtime/input.js), where it's held
+    const at = e => this.pin || [e.clientX, e.clientY];
+    canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.move(...at(e)); });
+    canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; this.move(...at(e)); const m = mouse(); if (m && (e.button === 0 || e.button === 2)) this.dm.fire(m, e.button === 0 ? 'Button1Down' : 'Button2Down', []); });
     addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') return; const m = mouse(); if (m && (e.button === 0 || e.button === 2)) this.dm.fire(m, e.button === 0 ? 'Button1Up' : 'Button2Up', []); });
     this.canvas = canvas; this.hovered = null; this.pressed = [null, null, null];
-    canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && (e.button === 0 || e.button === 2)) this.pressed[e.button] = this.detectorAt(e.clientX, e.clientY); });
+    canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && (e.button === 0 || e.button === 2)) this.pressed[e.button] = this.detectorAt(...at(e)); });
     addEventListener('pointerup', e => {
       if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) return;
       const d = this.pressed[e.button]; this.pressed[e.button] = null;
-      if (d && d === this.detectorAt(e.clientX, e.clientY) && this.players.player) this.dm.fire(d, e.button === 0 ? 'MouseClick' : 'RightMouseClick', [this.players.player]);
+      if (d && d === this.detectorAt(...at(e)) && this.players.player) this.dm.fire(d, e.button === 0 ? 'MouseClick' : 'RightMouseClick', [this.players.player]);
     });
     canvas.addEventListener('wheel', e => { const m = mouse(); if (m && e.deltaY) this.dm.fire(m, e.deltaY < 0 ? 'WheelForward' : 'WheelBackward', []); });
   }
@@ -74,6 +77,7 @@ export class PlayerMouse {
   }
   /** Each frame: ClickDetectors hovered; the view's size; Idle when the pointer didn't move. */
   update() {
+    if (this.pin && (this.x !== this.pin[0] || this.y !== this.pin[1] - INSET)) this.move(...this.pin);
     this.hover();
     const m = this.players.player && this.players.player.mouse;
     if (!m) return;

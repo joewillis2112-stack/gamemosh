@@ -15,7 +15,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -63,6 +63,8 @@ export class TweenInfo { constructor(time = 1, style = 'Quad', dir = 'Out', repe
 // Returned by an async method: the calling script yields until `ev` fires on
 // `inst`, and resumes with the event's args (Instance:async below makes one).
 export class Yield { constructor(inst, ev) { this.inst = inst; this.ev = ev; } }
+/** A Luau function as the engine sees one: a marker (functions stay in Luau; a value holding one arrives as nil). */
+export class LuauFunction {}
 export class LuaTable {
   constructor(entries) { this.entries = entries; }
   // The array part (keys 1..n) in order.
@@ -134,6 +136,41 @@ export const ENUMS = {
   CollisionFidelity: { Default: 0, Hull: 1, Box: 2, PreciseConvexDecomposition: 3 }, RenderFidelity: { Automatic: 0, Precise: 1, Performance: 2 },
   // From Roblox's API dump (Roblox-Client-Tracker, v0.719).
   CoreGuiType: { PlayerList: 0, Health: 1, Backpack: 2, Chat: 3, All: 4, EmotesMenu: 5, SelfView: 6, Captures: 7, AvatarSwitcher: 8 },
+  // Input (API dump v0.719; KeyCode without its deprecated items, Unknown its legacy name for None).
+  KeyCode: {None: 0, Unknown: 0, Backspace: 8, Tab: 9, Clear: 12, Return: 13, Pause: 19, Escape: 27, Space: 32, QuotedDouble: 34, 
+    Hash: 35, Dollar: 36, Percent: 37, Ampersand: 38, Quote: 39, LeftParenthesis: 40, RightParenthesis: 41, 
+    Asterisk: 42, Plus: 43, Comma: 44, Minus: 45, Period: 46, Slash: 47, Zero: 48, One: 49, Two: 50, Three: 51, 
+    Four: 52, Five: 53, Six: 54, Seven: 55, Eight: 56, Nine: 57, Colon: 58, Semicolon: 59, LessThan: 60, Equals: 61, 
+    GreaterThan: 62, Question: 63, At: 64, LeftBracket: 91, BackSlash: 92, RightBracket: 93, Caret: 94, 
+    Underscore: 95, Backquote: 96, A: 97, B: 98, C: 99, D: 100, E: 101, F: 102, G: 103, H: 104, I: 105, J: 106, 
+    K: 107, L: 108, M: 109, N: 110, O: 111, P: 112, Q: 113, R: 114, S: 115, T: 116, U: 117, V: 118, W: 119, X: 120, 
+    Y: 121, Z: 122, LeftCurly: 123, Pipe: 124, RightCurly: 125, Tilde: 126, Delete: 127, KeypadZero: 256, 
+    KeypadOne: 257, KeypadTwo: 258, KeypadThree: 259, KeypadFour: 260, KeypadFive: 261, KeypadSix: 262, 
+    KeypadSeven: 263, KeypadEight: 264, KeypadNine: 265, KeypadPeriod: 266, KeypadDivide: 267, KeypadMultiply: 268, 
+    KeypadMinus: 269, KeypadPlus: 270, KeypadEnter: 271, KeypadEquals: 272, Up: 273, Down: 274, Right: 275, 
+    Left: 276, Insert: 277, Home: 278, End: 279, PageUp: 280, PageDown: 281, F1: 282, F2: 283, F3: 284, F4: 285, 
+    F5: 286, F6: 287, F7: 288, F8: 289, F9: 290, F10: 291, F11: 292, F12: 293, F13: 294, F14: 295, F15: 296, 
+    NumLock: 300, CapsLock: 301, ScrollLock: 302, RightShift: 303, LeftShift: 304, RightControl: 305, 
+    LeftControl: 306, RightAlt: 307, LeftAlt: 308, RightMeta: 309, LeftMeta: 310, LeftSuper: 311, RightSuper: 312, 
+    Mode: 313, Compose: 314, Help: 315, Print: 316, SysReq: 317, Break: 318, Menu: 319, Power: 320, Euro: 321, 
+    Undo: 322, ButtonX: 1000, ButtonY: 1001, ButtonA: 1002, ButtonB: 1003, ButtonR1: 1004, ButtonL1: 1005, 
+    ButtonR2: 1006, ButtonL2: 1007, ButtonR3: 1008, ButtonL3: 1009, ButtonStart: 1010, ButtonSelect: 1011, 
+    DPadLeft: 1012, DPadRight: 1013, DPadUp: 1014, DPadDown: 1015, Thumbstick1: 1016, Thumbstick2: 1017, 
+    Thumbstick1Up: 1018, Thumbstick1Down: 1019, Thumbstick1Left: 1020, Thumbstick1Right: 1021, Thumbstick2Up: 1022, 
+    Thumbstick2Down: 1023, Thumbstick2Left: 1024, Thumbstick2Right: 1025, MouseLeftButton: 1026, 
+    MouseRightButton: 1027, MouseMiddleButton: 1028, MousePosition: 1033, TouchPosition: 1034, MouseWheel: 1035, 
+    TrackpadPan: 1040, TrackpadPinch: 1045, MouseDelta: 1048, TouchDelta: 1049, TouchPinch: 1050, ButtonCenter: 1051, 
+    ButtonBack: 1052, ButtonUp: 1053, ButtonDown: 1054, ButtonLeft: 1055, ButtonRight: 1056 },
+  UserInputType: { MouseButton1: 0, MouseButton2: 1, MouseButton3: 2, MouseWheel: 3, MouseMovement: 4, Touch: 7, Keyboard: 8, Focus: 9, Accelerometer: 10, Gyro: 11,
+    Gamepad1: 12, Gamepad2: 13, Gamepad3: 14, Gamepad4: 15, Gamepad5: 16, Gamepad6: 17, Gamepad7: 18, Gamepad8: 19, TextInput: 20, InputMethod: 21, None: 22 },
+  UserInputState: { Begin: 0, Change: 1, End: 2, Cancel: 3, None: 4 },
+  MouseBehavior: { Default: 0, LockCenter: 1, LockCurrentPosition: 2 },
+  ModifierKey: { Shift: 0, Ctrl: 1, Alt: 2, Meta: 3 },
+  PreferredInput: { KeyboardAndMouse: 0, Gamepad: 1, Touch: 2, MicroGamepad: 3 },
+  KeyCodeStringFormat: { Default: 0, Abbreviated: 1 },
+  SwipeDirection: { Right: 0, Left: 1, Up: 2, Down: 3, None: 4 },
+  ContextActionPriority: { Low: 1000, Medium: 2000, Default: 2000, High: 3000 },
+  ContextActionResult: { Sink: 0, Pass: 1 },
 };
 export class EnumItem { constructor(type, name, value) { this.type = type; this.name = name; this.value = value; } }
 function enumItem(type, nameOrValue) {
@@ -151,9 +188,10 @@ const CLASSES = {};
 export class SignalRef { constructor(inst, ev) { this.inst = inst; this.ev = ev; } }
 // defaults: a class's own default for a property an ancestor defines (a ScrollingFrame clips), so the
 // property is listed once, under the class that has it.
-function defineClass(name, base, { props = {}, methods = {}, events = [], creatable = true, service = false, defaults = {} } = {}) {
-  CLASSES[name] = { name, base, props, methods, events, creatable, service, defaults };
+function defineClass(name, base, { props = {}, methods = {}, events = [], callbacks = [], creatable = true, service = false, defaults = {} } = {}) {
+  CLASSES[name] = { name, base, props, methods, events, callbacks, creatable, service, defaults };
 }
+function hasCallback(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (c.callbacks.includes(key)) return true; return false; }
 function lookup(cls, field, key) {
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c[field]) return c[field][key];
   return undefined;
@@ -319,7 +357,8 @@ defineClass('GuiObject', 'GuiBase2d', {
     Visible: ['bool', true], ZIndex: ['number', 1], Rotation: ['number', 0], LayoutOrder: ['number', 0],
     ClipsDescendants: ['bool', false], Active: ['bool', false],
   },
-  events: ['MouseEnter', 'MouseLeave', 'InputBegan', 'InputEnded'],
+  // (runtime/input.js fires them for the GuiObjects under the pointer; buttons' own events: runtime/gui.js)
+  events: ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward', 'InputBegan', 'InputChanged', 'InputEnded', 'TouchTap'],
 });
 defineClass('Frame', 'GuiObject');
 // ScrollingFrame (classes/ScrollingFrame.yaml; defaults from Roblox's reflection data, rbx-dom v0.745).
@@ -358,7 +397,7 @@ defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE } });
 // time), CaptureFocus too; while focused the player types into Text (Changed fires per keystroke) and
 // the game's keys stay out; Enter (not MultiLine, where it starts a new line) or ReleaseFocus(true)
 // submits, clicking elsewhere or ReleaseFocus() doesn't. Focused, then FocusLost(enterPressed, input)
-// (the InputObject is nil: there are no InputObjects here). ClearTextOnFocus empties Text on focus;
+// (the InputObject of the input that let go of it, Enter's key or the press elsewhere; nil for ReleaseFocus). ClearTextOnFocus empties Text on focus;
 // TextEditable false keeps it as it is; an empty Text shows PlaceholderText in PlaceholderColor3.
 defineClass('TextBox', 'GuiObject', {
   defaults: { Active: true },
@@ -853,6 +892,56 @@ defineClass('Mouse', 'Instance', {
 defineClass('PlayerMouse', 'Mouse', { creatable: false });
 // ClickDetector: clicks and hovers on its parent part, Model or Folder (runtime/mouse.js).
 defineClass('ClickDetector', 'Instance', { props: { CursorIcon: ['string', ''], MaxActivationDistance: ['number', 32] }, events: ['MouseClick', 'MouseHoverEnter', 'MouseHoverLeave', 'RightMouseClick'] });
+// Input (classes/UserInputService.yaml, InputObject.yaml; runtime/input.js makes the InputObjects and fires the events;
+// mashup-research/ROBLOX_INPUT_2026-11-28.md). An InputObject lives from its input's start to its end, the same object
+// updated (Changed fires); the service's methods ask the runtime (dm.hooks.input), or answer as a page with no input
+// would (the editor, node tests).
+defineClass('InputObject', 'Instance', {
+  creatable: false,
+  props: { Delta: ['Vector3', [0, 0, 0]], KeyCode: ['Enum.KeyCode', 'None'], Position: ['Vector3', [0, 0, 0]], UserInputState: ['Enum.UserInputState', 'None'], UserInputType: ['Enum.UserInputType', 'None'] },
+  methods: { IsModifierKeyDown(self, key) { const h = self.dm.hooks.input; return [!!(h && h.modifierDown(enumName(key)))]; } },
+});
+const uis = (self, name, ...a) => { const h = self.dm.hooks.input; return h && h[name] ? h[name](...a) : undefined; };
+defineClass('UserInputService', 'Instance', {
+  creatable: false, service: true,
+  props: {
+    AccelerometerEnabled: ['bool', false], GamepadEnabled: ['bool', false], GyroscopeEnabled: ['bool', false], KeyboardEnabled: ['bool', true],
+    MouseBehavior: ['Enum.MouseBehavior', 'Default'], MouseDeltaSensitivity: ['number', 1], MouseEnabled: ['bool', true], MouseIcon: ['string', ''],
+    MouseIconEnabled: ['bool', true], OnScreenKeyboardPosition: ['Vector2', [0, 0]], OnScreenKeyboardSize: ['Vector2', [0, 0]], OnScreenKeyboardVisible: ['bool', false],
+    PreferredInput: ['Enum.PreferredInput', 'KeyboardAndMouse'], TouchEnabled: ['bool', false], VREnabled: ['bool', false],
+  },
+  methods: {
+    IsKeyDown(self, kc) { return [!!uis(self, 'isKeyDown', enumName(kc))]; },
+    GetKeysPressed(self) { return [uis(self, 'keysPressed') || []]; },
+    IsMouseButtonPressed(self, t) { return [!!uis(self, 'isButtonDown', enumName(t))]; },
+    GetMouseButtonsPressed(self) { return [uis(self, 'buttonsPressed') || []]; },
+    GetMouseLocation(self) { return [uis(self, 'mouseLocation') || new V2(0, 0)]; },
+    GetMouseDelta(self) { return [uis(self, 'mouseDelta') || new V2(0, 0)]; },
+    GetLastInputType(self) { return [enumItem('UserInputType', uis(self, 'lastInputType') || 'None')]; },
+    GetFocusedTextBox(self) { return [self.dm.focusedTextBox || null]; },
+    GetStringForKeyCode(self, kc, format) { return [keyString(enumName(kc), enumName(format) === 'Abbreviated')]; },
+    GetImageForKeyCode() { return ['']; }, // (Roblox: an image for gamepad buttons; there are no gamepads here)
+    GetConnectedGamepads() { return [[]]; }, GetNavigationGamepads() { return [[]]; }, GetSupportedGamepadKeyCodes() { return [[]]; }, GetGamepadState() { return [[]]; },
+    GetGamepadConnected() { return [false]; }, IsGamepadButtonDown() { return [false]; }, GamepadSupports() { return [false]; }, IsNavigationGamepad() { return [false]; },
+    SetNavigationGamepad() { return []; }, RecenterUserHeadCFrame() { return []; },
+  },
+  events: ['InputBegan', 'InputChanged', 'InputEnded', 'JumpRequest', 'LastInputTypeChanged', 'PointerAction', 'TextBoxFocused', 'TextBoxFocusReleased',
+    'TouchStarted', 'TouchMoved', 'TouchEnded', 'TouchTap', 'TouchTapInWorld', 'TouchLongPress', 'TouchPan', 'TouchPinch', 'TouchRotate', 'TouchSwipe', 'TouchDrag',
+    'WindowFocused', 'WindowFocusReleased', 'GamepadConnected', 'GamepadDisconnected', 'DeviceAccelerationChanged', 'DeviceGravityChanged', 'DeviceRotationChanged'],
+});
+// UserInputService:GetStringForKeyCode on a US QWERTY layout (OURS: the browser's layout isn't read): a key that types a
+// character gives the character its key types unshifted (Q "Q", Equals "=", At "2", the docs' examples), Space " ";
+// others their KeyCode's name, or with Abbreviated a short one where Roblox names one ("LCtrl", "Bksp", "Esc"; the rest OURS).
+const SHIFTED = { QuotedDouble: "'", Hash: '3', Dollar: '4', Percent: '5', Ampersand: '7', LeftParenthesis: '9', RightParenthesis: '0', Asterisk: '8', Plus: '=', Colon: ';', LessThan: ',', GreaterThan: '.', Question: '/', At: '2', Caret: '6', Underscore: '-', LeftCurly: '[', Pipe: '\\', RightCurly: ']', Tilde: '`' };
+const ABBREV = { LeftControl: 'LCtrl', RightControl: 'RCtrl', Backspace: 'Bksp', Escape: 'Esc', LeftShift: 'LShift', RightShift: 'RShift', LeftAlt: 'LAlt', RightAlt: 'RAlt', Return: 'Enter', PageUp: 'PgUp', PageDown: 'PgDn', Insert: 'Ins', Delete: 'Del', CapsLock: 'Caps' };
+function keyString(name, abbreviated) {
+  const v = ENUMS.KeyCode[name];
+  if (v === undefined) return '';
+  if (SHIFTED[name]) return SHIFTED[name];
+  if ((v >= 32 && v <= 64) || (v >= 91 && v <= 96)) return String.fromCharCode(v);
+  if (v >= 97 && v <= 122) return String.fromCharCode(v - 32);
+  return abbreviated && ABBREV[name] || name;
+}
 defineClass('Humanoid', 'Instance', {
   props: {
     RigType: ['Enum.HumanoidRigType', 'R6'], // the character's rig (runtime/charbody.js): R6 or R15
@@ -1126,6 +1215,44 @@ defineClass('NumberValue', 'ValueBase', { props: { Value: ['number', 0] } });
 defineClass('IntValue', 'ValueBase', { props: { Value: ['number', 0] } });
 defineClass('StringValue', 'ValueBase', { props: { Value: ['string', ''] } });
 defineClass('ObjectValue', 'ValueBase', { props: { Value: ['Instance', null] } });
+// Events between scripts (classes/BindableEvent.yaml, BindableFunction.yaml, RemoteEvent.yaml, RemoteFunction.yaml,
+// UnreliableRemoteEvent.yaml; the guides scripting/events/bindable and remote; mashup-research/ROBLOX_EVENTS_2026-11-28.md).
+// One process plays the server and the one client: FireServer(...) reaches OnServerEvent(LocalPlayer, ...);
+// FireClient(LocalPlayer, ...) and FireAllClients(...) reach OnClientEvent(...). Arguments are copied ("Tables passed
+// as arguments ... are copied": a table comes back new, without its metatable, non-string keys as strings; functions
+// arrive nil). A RemoteEvent fired with nothing connected keeps the message until a handler connects ("Roblox queues it
+// and delivers it, in order, as soon as a handler connects"); an UnreliableRemoteEvent's is dropped ("discards the
+// message immediately"). On the way to the client an Instance under ServerStorage or ServerScriptService arrives nil
+// ("passes nil instead of the value"). Invoke, InvokeServer and InvokeClient, and the callbacks they call, are written in
+// Luau (luau/lib_callbacks.h). OURS: nothing checks which side calls (FireServer from a Script works).
+const serverOnly = i => { for (let a = i; a; a = a.parent) if (a.ClassName === 'ServerStorage' || a.ClassName === 'ServerScriptService') return true; return false; };
+const toClient = v => v instanceof Instance ? (serverOnly(v) ? null : v) : v instanceof LuaTable ? new LuaTable(v.entries.map(([k, x]) => [k, toClient(x)])) : v;
+function remoteFire(inst, ev, args) {
+  const dm = inst.dm;
+  if (dm.connsOf.get(inst)?.get(ev)?.size) return dm.fire(inst, ev, args);
+  if (inst.ClassName === 'UnreliableRemoteEvent') return;
+  const q = inst.queued || (inst.queued = {});
+  (q[ev] || (q[ev] = [])).push(args);
+}
+const localPlayer = dm => dm.service('Players').props.LocalPlayer;
+defineClass('BindableEvent', 'Instance', { methods: { Fire(self, ...a) { self.dm.fire(self, 'Event', a); return []; } }, events: ['Event'] });
+defineClass('BindableFunction', 'Instance', { methods: { Invoke() { return []; } }, callbacks: ['OnInvoke'] });
+defineClass('BaseRemoteEvent', 'Instance', {
+  creatable: false,
+  methods: {
+    FireServer(self, ...a) { remoteFire(self, 'OnServerEvent', [localPlayer(self.dm), ...a]); return []; },
+    FireClient(self, player, ...a) {
+      if (!(player instanceof Instance) || player.ClassName !== 'Player') throw new Error('FireClient: player argument must be a Player object');
+      if (player === localPlayer(self.dm)) remoteFire(self, 'OnClientEvent', a.map(toClient));
+      return [];
+    },
+    FireAllClients(self, ...a) { remoteFire(self, 'OnClientEvent', a.map(toClient)); return []; },
+  },
+  events: ['OnServerEvent', 'OnClientEvent'],
+});
+defineClass('RemoteEvent', 'BaseRemoteEvent');
+defineClass('UnreliableRemoteEvent', 'BaseRemoteEvent');
+defineClass('RemoteFunction', 'Instance', { methods: { InvokeServer() { return []; }, InvokeClient() { return []; } }, callbacks: ['OnServerInvoke', 'OnClientInvoke'] });
 
 // ------------------------------------------------------------------ instances
 export class Instance {
@@ -1241,6 +1368,10 @@ export class DataModel {
     const byEv = this.connsOf.get(inst);
     if (!byEv.has(ev)) byEv.set(ev, new Set());
     byEv.get(ev).add(id);
+    // A RemoteEvent's messages kept while nothing listened: delivered in order now (one each to a Wait()).
+    const q = inst.queued && inst.queued[ev];
+    while (q && q.length && byEv.get(ev).size) this.fire(inst, ev, q.shift());
+    if (q && !q.length) delete inst.queued[ev];
     return id;
   }
   disconnect(id) {
@@ -1272,6 +1403,7 @@ export class DataModel {
     for (const ids of (this.connsOf.get(inst) || new Map()).values()) for (const id of ids) { const c = this.conns.get(id); if (c && c.ref > 0) gone.push(c.ref); this.conns.delete(id); }
     this.connsOf.delete(inst);
     if (gone.length) this.onRelease && this.onRelease(gone);
+    if (inst.callbacksSet) { inst.callbacksSet = null; this.onForget && this.onForget(inst.handle); } // (the Luau side drops its functions)
   }
   // A Tool's Grip and its views (GripPos, GripRight, GripUp, GripForward): one CFrame, each view a part of it.
   setGrip(inst, key, value) {
@@ -1507,12 +1639,14 @@ export class DataModel {
     if (tb.props.ClearTextOnFocus) this.set(tb, 'Text', '');
     this.notify(tb, 'Focus');
     this.fire(tb, 'Focused', []);
+    if (this.services.UserInputService) this.fire(this.services.UserInputService, 'TextBoxFocused', [tb]);
   }
   releaseTextBox(tb, enterPressed) {
     if (this.focusedTextBox !== tb) return;
     this.focusedTextBox = null;
     this.notify(tb, 'Focus');
-    this.fire(tb, 'FocusLost', [!!enterPressed, null]);
+    this.fire(tb, 'FocusLost', [!!enterPressed, (this.hooks.input && this.hooks.input.focusInput) || null]); // (the InputObject that let go: Enter's key, a click elsewhere)
+    if (this.services.UserInputService) this.fire(this.services.UserInputService, 'TextBoxFocusReleased', [tb]);
   }
   watch(fn) { this.watchers.push(fn); }
   onEvent(fn) { this.eventHooks.push(fn); }
@@ -1617,7 +1751,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -1632,8 +1766,9 @@ export function methodOf(cls, name) { return lookup(cls, 'methods', name); }
 export function creatableClasses() { return Object.values(CLASSES).filter(c => c.creatable && !c.service).map(c => c.name).sort(); }
 /** A class's members for autocomplete: properties, methods and events, its own first, inherited after. */
 export function membersOf(cls) {
-  const out = { props: [], methods: [], events: [] }, seen = new Set();
+  const out = { props: [], methods: [], events: [], callbacks: [] }, seen = new Set();
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
+    for (const k of c.callbacks) if (!seen.has(k)) { seen.add(k); out.callbacks.push({ name: k, owner: c.name }); }
     for (const [k, [ty]] of Object.entries(c.props)) if (!seen.has(k)) { seen.add(k); out.props.push({ name: k, type: ty, owner: c.name, readOnly: READ_ONLY.has(c.name + '.' + k), own: STUDIO_OWN.has(c.name + '.' + k) }); }
     for (const [k, fn] of Object.entries(c.methods)) if (!seen.has(k)) { seen.add(k); out.methods.push({ name: k, owner: c.name, params: paramsOf(fn) }); }
     for (const k of c.events) if (!seen.has(k)) { seen.add(k); out.events.push({ name: k, owner: c.name }); }
@@ -1686,6 +1821,11 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
       else if (Array.isArray(v)) { o.push({ t: T.LIST, n: v.length }); v.forEach(x => host.put(o, x)); }
+      else if (v instanceof LuaTable) { // a copied table (an event's argument): non-string, non-number keys become strings
+        const es = v.entries.filter(([k, x]) => k !== null && x !== null && !(x instanceof LuauFunction));
+        o.push({ t: T.DICT, n: es.length });
+        for (const [k, x] of es) { host.put(o, typeof k === 'number' || typeof k === 'string' ? k : k instanceof Instance ? k.props.Name : String(k)); host.put(o, x); }
+      }
       else o.push({ t: T.NIL });
       return o;
     },
@@ -1723,6 +1863,7 @@ export function makeHost(dm, log = console.log) {
         case T.ENUM: { const [type, name] = a.s.split('.'); return new EnumItem(type, name, a.n); }
         case T.INST: return dm.byHandle[a.n];
         case T.BRICKCOLOR: return BrickColor.byNumber(a.n);
+        case T.FN: return new LuauFunction();
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
       return null;
@@ -1751,6 +1892,7 @@ export function makeHost(dm, log = console.log) {
       }
       if (lookup(inst.ClassName, 'methods', key)) { host.ret = [{ t: T.METHOD }]; return 1; }
       if (hasEvent(inst.ClassName, key)) { host.ret = [{ t: T.SIGNAL, n: h, s: key }]; return 1; }
+      if (hasCallback(inst.ClassName, key)) { host.err(`${key} is a callback member of ${inst.ClassName}; you can only set the callback value, get is not available`); return 1; }
       const child = inst.children.find(c => c.Name === key);
       if (child) { host.ret = host.put([], child); return 1; }
       if (inst.ClassName === 'DataModel' && dm.service(key)) { host.ret = host.put([], dm.service(key)); return 1; }
@@ -1768,8 +1910,14 @@ export function makeHost(dm, log = console.log) {
         try { dm.setParent(inst, v); } catch (e) { host.err(e.message); }
         return;
       }
+      if (hasCallback(inst.ClassName, key)) { // (the function itself stays in Luau: luau/lib_callbacks.h)
+        if (v !== null && !(v instanceof LuauFunction)) return host.err(`Unable to assign property ${key}. Function expected, got ${typeof v}`);
+        if (v) (inst.callbacksSet || (inst.callbacksSet = new Set())).add(key); else if (inst.callbacksSet) inst.callbacksSet.delete(key);
+        return;
+      }
       const ty = typeOf(inst.ClassName, key);
       if (!ty) return host.err(`${key} is not a valid member of ${inst.ClassName} "${inst.Name}"`);
+      if (v instanceof LuauFunction) return host.err(`Unable to assign property ${key}. ${ty} expected, got function`);
       if (readOnly(inst.ClassName, key)) return host.err(`Unable to assign property ${key}. Property is read only`);
       const ok = { string: 'string', number: 'number', bool: 'boolean' }[ty];
       if (ok && typeof v !== ok) return host.err(`Unable to assign property ${key}. ${ty} expected, got ${v === null ? 'nil' : typeof v}`);

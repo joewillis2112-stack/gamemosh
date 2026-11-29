@@ -123,7 +123,7 @@ export function complete(text, pos, ctx = {}) {
     const kids = r.inst ? r.inst.children.map(c => opt(c.props.Name, 'variable', c.ClassName)) : [];
     const services = r.cls === 'DataModel' ? serviceClasses().map(c => opt(c, 'class', 'service', docOf(c))) : [];
     const always = [opt('Parent', 'property', 'Instance', API.docs['Instance.Parent']), opt('ClassName', 'property', 'string', API.docs['Instance.ClassName'])]; // every instance has these (the engine keeps them outside its property lists)
-    return { from, options: [...kids, ...services, ...mem.props.map(x => opt(x.name, 'property', propType(x.type), docOf(keyOf(x.owner, x.name)))), ...always, ...mem.events.map(x => opt(x.name, 'event', 'event', docOf(keyOf(x.owner, x.name))))] };
+    return { from, options: [...kids, ...services, ...mem.props.map(x => opt(x.name, 'property', propType(x.type), docOf(keyOf(x.owner, x.name)))), ...always, ...mem.events.map(x => opt(x.name, 'event', 'event', docOf(keyOf(x.owner, x.name)))), ...(mem.callbacks || []).map(x => opt(x.name, 'property', 'callback', docOf(keyOf(x.owner, x.name))))] };
   }
   // A plain word: keywords, globals, libraries, and the script's own locals and functions.
   m = /(?:^|[^\w.:])(\w+)$/.exec(before);
