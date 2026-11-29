@@ -262,7 +262,7 @@ async function main() {
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now
     vm.step(t);
     if (!camSync.scriptable()) { camSync.pre(); camera.update(dt); camSync.write(); } else camSync.size();
-    fire('PreRender', [dt]); fire('RenderStepped', [dt]);
+    fire('__RenderStep', [dt]); fire('PreRender', [dt]); fire('RenderStepped', [dt]); // (BindToRenderStep's functions run on __RenderStep, luau/lib_callbacks.h)
     camSync.apply();
     rigs.update(dt);
     gui.update(dt);

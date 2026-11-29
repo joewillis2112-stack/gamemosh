@@ -171,6 +171,7 @@ export const ENUMS = {
   SwipeDirection: { Right: 0, Left: 1, Up: 2, Down: 3, None: 4 },
   ContextActionPriority: { Low: 1000, Medium: 2000, Default: 2000, High: 3000 },
   ContextActionResult: { Sink: 0, Pass: 1 },
+  RenderPriority: { First: 0, Input: 100, Camera: 200, Character: 300, Last: 2000 },
   RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
@@ -222,6 +223,9 @@ defineClass('Instance', null, {
     FindFirstAncestor(self, name) { for (let p = self.parent; p; p = p.parent) if (p.Name === name) return [p]; return [null]; },
     IsA(self, cls) { return [isA(self.ClassName, cls)]; },
     IsDescendantOf(self, other) { for (let p = self.parent; p; p = p.parent) if (p === other) return [true]; return [false]; },
+    IsAncestorOf(self, other) { for (let p = other && other.parent; p; p = p.parent) if (p === self) return [true]; return [false]; },
+    // FindFirstDescendant(name): the first descendant with that Name, breadth first (OURS: Roblox doesn't say the order).
+    FindFirstDescendant(self, name) { const q = [...self.children]; while (q.length) { const c = q.shift(); if (c.Name === name) return [c]; q.push(...c.children); } return [null]; },
     // A signal fired (with no arguments) when that one property changes, as Changed fires with its name.
     GetPropertyChangedSignal(self, prop) {
       const name = ALIASES[prop] && ALIASES[prop] in self.props ? ALIASES[prop] : prop;
@@ -317,8 +321,9 @@ defineClass('Folder', 'Instance');
 // One local session plays both sides, so it reports client and server.
 defineClass('RunService', 'Instance', {
   creatable: false, service: true,
-  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; } },
-  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped'],
+  // BindToRenderStep / UnbindFromRenderStep: written in Luau (luau/lib_callbacks.h), run on __RenderStep (play.js, during PreRender).
+  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; } },
+  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep'],
 });
 // TweenService (create.roblox.com/docs/reference/engine/classes/TweenService).
 // Play starts from the properties' current values; a newer tween on the same
@@ -546,8 +551,60 @@ defineClass('Model', 'Instance', {
       for (const [p, t] of targets) self.dm.set(p, 'CFrame', t);
       return [];
     },
+    // GetBoundingBox: the box around every part (their boxes), turned as the pivot is: its centre's CFrame and its size.
+    GetBoundingBox(self) { const b = modelBox(self); return [b.cf, b.size]; },
+    GetExtentsSize(self) { return [modelBox(self).size]; },
+    // MoveTo(position): the PrimaryPart (or the pivot) to `position`, then "moved vertically upward until there is
+    // nothing in the way" (other parts' boxes: OURS, Terrain not counted). OURS: rotation kept (the docs say it isn't
+    // preserved, without saying what it becomes).
+    MoveTo(self, pos) {
+      if (!(pos instanceof V3)) throw new Error('Unable to cast value to Vector3');
+      const pp = self.props.PrimaryPart, from = pp && !pp.destroyed && isDescendant(pp, self) ? pp.props.CFrame : modelPivot(self);
+      const mine = new Set(partsOf(self)), box = worldBox([...mine]);
+      if (!box) return [];
+      let dy = pos.y - from.y;
+      const dx = pos.x - from.x, dz = pos.z - from.z, others = [];
+      const walk = i => i.children.forEach(c => { if (isA(c.ClassName, 'BasePart') && !mine.has(c) && c.ClassName !== 'Terrain') others.push(worldBox([c])); walk(c); });
+      walk(self.dm.workspace);
+      for (let guard = 0; guard < 64; guard++) {
+        const lo = [box.lo[0] + dx, box.lo[1] + dy, box.lo[2] + dz], hi = [box.hi[0] + dx, box.hi[1] + dy, box.hi[2] + dz];
+        const hit = others.filter(o => lo[0] < o.hi[0] && hi[0] > o.lo[0] && lo[1] < o.hi[1] && hi[1] > o.lo[1] && lo[2] < o.hi[2] && hi[2] > o.lo[2]);
+        if (!hit.length) break;
+        dy += Math.max(...hit.map(o => o.hi[1])) - lo[1];
+      }
+      const delta = new CF([dx, dy, dz, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      const targets = [...mine].map(p => [p, delta.mul(p.props.CFrame)]);
+      for (const [p, t] of targets) self.dm.set(p, 'CFrame', t);
+      return [];
+    },
   },
 });
+// The world box (lo, hi) of some parts, or null.
+function worldBox(parts) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    const m = p.props.CFrame.m, s = p.props.Size;
+    for (let r = 0; r < 3; r++) { const e = (Math.abs(m[3 + r * 3]) * s.x + Math.abs(m[4 + r * 3]) * s.y + Math.abs(m[5 + r * 3]) * s.z) / 2; lo[r] = Math.min(lo[r], m[r] - e); hi[r] = Math.max(hi[r], m[r] + e); }
+  }
+  return parts.length ? { lo, hi } : null;
+}
+// A model's box in its pivot's orientation: every part's eight corners in the pivot's frame.
+function modelBox(model) {
+  const piv = modelPivot(model), parts = partsOf(model), inv = piv.inverse();
+  if (!parts.length) return { cf: piv, size: new V3(0, 0, 0) };
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    const local = inv.mul(p.props.CFrame), m = local.m, s = p.props.Size;
+    for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
+      const x = sx * s.x, y = sy * s.y, z = sz * s.z;
+      for (let r = 0; r < 3; r++) { const v = m[r] + m[3 + r * 3] * x + m[4 + r * 3] * y + m[5 + r * 3] * z; lo[r] = Math.min(lo[r], v); hi[r] = Math.max(hi[r], v); }
+    }
+  }
+  const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const R = piv.m;
+  const centre = [0, 1, 2].map(r => R[r] + R[3 + r * 3] * c[0] + R[4 + r * 3] * c[1] + R[5 + r * 3] * c[2]);
+  return { cf: new CF([...centre, ...R.slice(3, 12)]), size: new V3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
+}
 defineClass('BasePart', 'Instance', {
   creatable: false,
   props: {
@@ -933,6 +990,7 @@ defineClass('Players', 'Instance', {
   methods: {
     GetPlayers(self) { return [self.children.filter(c => c.ClassName === 'Player')]; },
     GetPlayerFromCharacter(self, m) { return [self.children.find(p => p.ClassName === 'Player' && m && p.props.Character === m) || null]; },
+    GetPlayerByUserId(self, id) { return [self.children.find(p => p.ClassName === 'Player' && p.props.UserId === id) || null]; },
     CreateHumanoidModelFromDescriptionAsync(self, desc, rigType) { return [modelFromDescription(self.dm, desc, rigType)]; },
     CreateHumanoidModelFromDescription(self, desc, rigType) { return [modelFromDescription(self.dm, desc, rigType)]; }, // (deprecated in Roblox for the Async one)
   },
@@ -1281,6 +1339,12 @@ defineClass('NumberValue', 'ValueBase', { props: { Value: ['number', 0] } });
 defineClass('IntValue', 'ValueBase', { props: { Value: ['number', 0] } });
 defineClass('StringValue', 'ValueBase', { props: { Value: ['string', ''] } });
 defineClass('ObjectValue', 'ValueBase', { props: { Value: ['Instance', null] } });
+defineClass('Vector3Value', 'ValueBase', { props: { Value: ['Vector3', [0, 0, 0]] } });
+defineClass('CFrameValue', 'ValueBase', { props: { Value: ['CFrame'] } });
+defineClass('Color3Value', 'ValueBase', { props: { Value: ['Color3', [0, 0, 0]] } });
+defineClass('BrickColorValue', 'ValueBase', { props: { Value: ['BrickColor', 194] } });
+// Configuration: a folder for a model's settings (Value objects), nothing more.
+defineClass('Configuration', 'Instance');
 // Events between scripts (classes/BindableEvent.yaml, BindableFunction.yaml, RemoteEvent.yaml, RemoteFunction.yaml,
 // UnreliableRemoteEvent.yaml; the guides scripting/events/bindable and remote; mashup-research/ROBLOX_EVENTS_2026-11-28.md).
 // One process plays the server and the one client: FireServer(...) reaches OnServerEvent(LocalPlayer, ...);
@@ -1310,7 +1374,7 @@ const localPlayer = dm => dm.service('Players').props.LocalPlayer;
 // fetches SoundId, a file or URL; Roblox's own ids aren't fetched, so they never load) and only in the DataModel; a
 // destroyed one stops without Stopped. PlayOnRemove: removed from the game, a copy plays once. Volume 0 to 10, times
 // its SoundGroup's. Under a BasePart or Attachment it is heard from there (soundGain below). IsPlaying / IsPaused:
-// read-only views. OURS: TimePosition back to 0 after Ended; GetPlaybackState's strings.
+// read-only views. OURS: TimePosition back to 0 after Ended. Not here: GetPlaybackState (undocumented).
 export const SOUND_EVENTS = ['Played', 'Paused', 'Resumed', 'Stopped', 'Ended', 'Loaded', 'DidLoop'];
 defineClass('Sound', 'Instance', {
   props: {
@@ -1325,7 +1389,6 @@ defineClass('Sound', 'Instance', {
     Pause(self) { self.dm.soundState(self, false); self.dm.fire(self, 'Paused', [self.props.SoundId]); return []; },
     Resume(self) { self.dm.soundState(self, true); self.dm.fire(self, 'Resumed', [self.props.SoundId]); return []; },
     Stop(self) { self.loops = 0; self.dm.soundState(self, false, 0); self.dm.fire(self, 'Stopped', [self.props.SoundId]); return []; },
-    GetPlaybackState(self) { return [self.props.Playing ? (self.props.IsLoaded ? 'Playing' : 'Loading') : self.props.TimePosition > 0 ? 'Paused' : 'Stopped']; },
   },
   events: SOUND_EVENTS,
 });
@@ -1351,6 +1414,56 @@ export function soundGain(mode, dist, min, max, scale = 1) {
   const inverse = min / (min + scale * (dist - min)), linear = Math.max(0, Math.min(1, (max - dist) / Math.max(1e-6, max - min)));
   return mode === 'Linear' ? linear : mode === 'LinearSquare' ? linear * linear : mode === 'InverseTapered' ? Math.min(inverse, linear * linear) : inverse;
 }
+// HttpService (classes/HttpService.yaml). JSONEncode: "Keys of the table must be either strings or numbers. If a
+// table contains both, an array takes priority (string keys are ignored)"; "An empty Luau table ({}) generates an empty
+// JSON array"; "Cyclic table references cause an error"; inf and nan pass through (as inf, -inf, nan: OURS, the docs
+// only say they're allowed). OURS: other values (an Instance, a Vector3) encode as null. JSONDecode: objects and arrays
+// to tables; invalid JSON errors. GenerateGUID: a version 4 UUID, upper-case (OURS: the docs' examples are lower-case;
+// Roblox's are upper), wrapped in braces unless false. UrlEncode: percent-encodes all but letters and digits (the docs'
+// example encodes '.', ':', '/', '#'). Requests: HttpEnabled is false and this engine makes none.
+const jsonNum = n => Number.isFinite(n) ? String(n) : Number.isNaN(n) ? 'nan' : n > 0 ? 'inf' : '-inf';
+function jsonEncode(v, seen = new Set()) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean') return String(v);
+  if (typeof v === 'number') return jsonNum(v);
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (v instanceof LuaTable) {
+    if (seen.has(v)) throw new Error('Tables cannot be cyclic');
+    seen.add(v);
+    const num = v.entries.filter(([k]) => typeof k === 'number'), str = v.entries.filter(([k]) => typeof k === 'string');
+    let out;
+    if (num.length || !str.length) { const m = new Map(num); const items = []; for (let i = 1; m.has(i); i++) items.push(jsonEncode(m.get(i), seen)); out = '[' + items.join(',') + ']'; }
+    else out = '{' + str.filter(([, x]) => !(x instanceof LuauFunction)).map(([k, x]) => JSON.stringify(k) + ':' + jsonEncode(x, seen)).join(',') + '}';
+    seen.delete(v);
+    return out;
+  }
+  return 'null';
+}
+const fromJson = v => Array.isArray(v) ? v.map(fromJson) : v && typeof v === 'object' ? new LuaTable(Object.entries(v).map(([k, x]) => [k, fromJson(x)])) : v;
+defineClass('HttpService', 'Instance', {
+  creatable: false, service: true,
+  props: { HttpEnabled: ['bool', false] },
+  methods: {
+    JSONEncode(self, v) { return [jsonEncode(v)]; },
+    JSONDecode(self, s) { let v; try { v = JSON.parse(String(s)); } catch { throw new Error("Can't parse JSON"); } return [fromJson(v)]; },
+    GenerateGUID(self, braces) {
+      const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+      b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+      const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase(), g = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+      return [braces === false ? g : '{' + g + '}'];
+    },
+    UrlEncode(self, s) { return [[...new TextEncoder().encode(String(s))].map(c => /[A-Za-z0-9]/.test(String.fromCharCode(c)) ? String.fromCharCode(c) : '%' + c.toString(16).toUpperCase().padStart(2, '0')).join('')]; },
+    GetAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
+    PostAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
+    RequestAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
+  },
+});
+// ContentProvider:PreloadAsync(list, callback?) "Yields until all of the assets ... have loaded": here it resumes the
+// next frame (OURS: the runtime loads what it can on its own; nothing is fetched from Roblox). RequestQueueSize 0.
+defineClass('ContentProvider', 'Instance', { creatable: false, service: true, props: { RequestQueueSize: ['number', 0] }, methods: { PreloadAsync(self) { return self.dm.defer(self, []); } } });
+// GuiService:GetGuiInset(): the top bar's inset (runtime/gui.js GUI_INSET, 58 px) from the top left, none at the bottom
+// right; IsTenFootInterface false.
+defineClass('GuiService', 'Instance', { creatable: false, service: true, props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false] }, methods: { GetGuiInset() { return [new V2(0, 58), new V2(0, 0)]; }, IsTenFootInterface() { return [false]; } } });
 // Teams (classes/Teams.yaml, Team.yaml, Player.yaml). A player is on a team when its Team is that team and Neutral is
 // false (Team:GetPlayers, PlayerAdded / PlayerRemoved as that changes). Setting Team sets TeamColor to the team's and
 // Neutral false; setting TeamColor finds the team of that colour (none: Team nil, Neutral true); setting Neutral true
@@ -2008,7 +2121,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

@@ -186,8 +186,11 @@ static int to_instance(lua_State* L, int idx) {
 }
 
 // Send stack value idx to JS as one arg.
-static int send_depth = 0;
-static void send_arg(lua_State* L, int idx) {
+// Tables being sent, outermost first: a table met again inside itself is a cycle. Cleared at every top-level send, so
+// an error part-way (which unwinds past the pops) can't leave it stale.
+static std::vector<const void*> sending;
+static void send_arg(lua_State* L, int idx, int depth = 0) {
+    if (depth == 0) sending.clear();
     switch (lua_type(L, idx)) {
     case LUA_TNIL: js_arg(T_NIL, 0, nullptr, 0, 0, 0); break;
     case LUA_TBOOLEAN: js_arg(T_BOOL, lua_toboolean(L, idx), nullptr, 0, 0, 0); break;
@@ -213,15 +216,17 @@ static void send_arg(lua_State* L, int idx) {
     }
     case LUA_TTABLE: {
         // A table: {T_DICT, n} then its n key/value pairs, each sent the same way.
-        if (send_depth > 8) luaL_error(L, "table nested too deeply to pass to the engine");
+        if (depth > 64) luaL_error(L, "table nested too deeply to pass to the engine");
+        const void* me = lua_topointer(L, idx);
+        for (const void* q : sending) if (q == me) luaL_error(L, "Tables cannot be cyclic");
         int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx, n = 0;
         lua_pushnil(L);
         while (lua_next(L, t)) { n++; lua_pop(L, 1); }
         js_arg(T_DICT, n, nullptr, 0, 0, 0);
-        send_depth++;
+        sending.push_back(me);
         lua_pushnil(L);
-        while (lua_next(L, t)) { send_arg(L, -2); send_arg(L, -1); lua_pop(L, 1); }
-        send_depth--;
+        while (lua_next(L, t)) { send_arg(L, -2, depth + 1); send_arg(L, -1, depth + 1); lua_pop(L, 1); }
+        sending.pop_back();
         break;
     }
     case LUA_TFUNCTION: js_arg(T_FN, 0, nullptr, 0, 0, 0); break; // (a marker: functions don't cross; it arrives as nil)
@@ -321,8 +326,10 @@ static int inst_index(lua_State* L) {
     if (!strcmp(key, "ScreenPointToRay")) { lua_getref(L, sp2ray_ref); return 1; }
     if (!strcmp(key, "GetWaypoints")) { lua_getref(L, getwaypoints_ref); return 1; }
     js_index(h, key);
-    if (js_ret_count() > 0 && js_ret_tag(0) == T_METHOD && (!strcmp(key, "Invoke") || !strcmp(key, "InvokeServer") || !strcmp(key, "InvokeClient"))) {
-        lua_getref(L, callbacks_ref); lua_getfield(L, -1, key); lua_remove(L, -2); return 1; // (lib_callbacks.h)
+    if (js_ret_count() > 0 && js_ret_tag(0) == T_METHOD) { // a method written in Luau replaces the engine's stub (lib_callbacks.h methods)
+        lua_getref(L, callbacks_ref); lua_getfield(L, -1, "methods");
+        if (lua_istable(L, -1)) { lua_getfield(L, -1, key); if (lua_isfunction(L, -1)) { lua_remove(L, -2); lua_remove(L, -2); return 1; } lua_pop(L, 1); }
+        lua_pop(L, 2);
     }
     push_ret(L, 0, h, key);
     return 1;

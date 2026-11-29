@@ -70,6 +70,36 @@ local function member(self, cls, name)
   if not self:IsA(cls) then error(name .. " is not a valid member of " .. self.ClassName .. ' "' .. self:GetFullName() .. '"', 3) end
 end
 
+-- Methods written here replace the engine's stubs of the same name (binding.cpp inst_index).
+lib.methods = {}
+
+-- RunService:BindToRenderStep(name, priority, fn) / UnbindFromRenderStep(name): each frame, "during PreRender", the
+-- bound functions run in priority order ("The lower this number, the sooner"; OURS: equal priorities in binding order,
+-- and a name bound again replaces the earlier binding). An error in one is reported and the rest still run.
+local bound, seq, hooked = {}, 0, false
+function lib.methods.BindToRenderStep(self, name, priority, fn)
+  member(self, "RunService", "BindToRenderStep")
+  if type(name) ~= "string" then error("BindToRenderStep: name must be a string", 2) end
+  if type(fn) ~= "function" then error("BindToRenderStep: function expected", 2) end
+  for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
+  seq += 1
+  table.insert(bound, { name, tonumber(priority) or 0, fn, seq })
+  table.sort(bound, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[4] < b[4] end)
+  if not hooked then
+    hooked = true
+    self.__RenderStep:Connect(function(dt)
+      for _, b in ipairs(table.clone(bound)) do
+        local ok, err = pcall(b[3], dt)
+        if not ok then task.spawn(error, err, 0) end
+      end
+    end)
+  end
+end
+function lib.methods.UnbindFromRenderStep(self, name)
+  member(self, "RunService", "UnbindFromRenderStep")
+  for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
+end
+
 function lib.Invoke(self, ...)
   member(self, "BindableFunction", "Invoke")
   local fn = await(self, "OnInvoke")
@@ -86,5 +116,6 @@ function lib.InvokeClient(self, player, ...)
   local fn = await(self, "OnClientInvoke")
   return copyAll(fn(copyAll(...)))
 end
+lib.methods.Invoke, lib.methods.InvokeServer, lib.methods.InvokeClient = lib.Invoke, lib.InvokeServer, lib.InvokeClient
 return lib
 )LUA";
