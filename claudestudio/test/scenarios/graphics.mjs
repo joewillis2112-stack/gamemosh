@@ -12,7 +12,7 @@ export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
   const phone = await t.eval(() => matchMedia('(pointer: coarse)').matches);
-  const waitReady = async () => { for (let i = 0; i < 60 && !t.logs.some(l => l.includes('lab ready')); i++) { await t.sim(10); await t.page.waitForTimeout(100); } await t.sim(5); await t.eval(() => window.studio.lighting.settled()); };
+  const waitReady = async () => { await t.waitLog('lab ready'); await t.sim(5); await t.eval(() => window.studio.lighting.settled()); };
   await waitReady();
   const run = async src => { await t.eval(s => window.studio.vm.run('gfx', s), src); await t.sim(1); await t.eval(() => window.studio.lighting.settled()); await t.sim(1); };
   const logs = () => t.logs.filter(l => l.includes('[luau]')).map(l => l.replace(/^\w+ \[luau\] /, ''));

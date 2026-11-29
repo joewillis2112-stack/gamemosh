@@ -110,6 +110,30 @@ step(2);
 check(said('rfs')[0] === 'Tester:hi' && said('rfc')[0] === 'yo!', `RemoteFunction: InvokeServer gets OnServerInvoke(player, ...)'s result, InvokeClient OnClientInvoke's (${said('rfs')[0]}, ${said('rfc')[0]})`);
 check(/^false/.test(said('rfe')[0] || '') && /client broke/.test(said('rfe')[0] || ''), `"If the client throws an error, the server throws the error too" (${said('rfe')[0]})`);
 check(said('destroyed').length === 1, 'destroying one with callbacks set is fine');
+// Instance.AncestryChanged / DescendantAdded / DescendantRemoving (classes/Instance.yaml).
+vm.run('tree', `
+local log = {} _G.treelog = log
+local function mark() task.wait() table.insert(log, "|") end
+local f = Instance.new("Folder") f.Name = "F" f.Parent = workspace
+local m = Instance.new("Model") m.Name = "M"
+local p = Instance.new("Part") p.Name = "P" p.Parent = m
+f.DescendantAdded:Connect(function(d) table.insert(log, "add:" .. d.Name) end)
+f.DescendantRemoving:Connect(function(d) table.insert(log, "rem:" .. d.Name .. ":" .. tostring(d.Parent and d.Parent.Name)) end)
+workspace.DescendantAdded:Connect(function(d) if d.Name == "M" then table.insert(log, "wsadd:M") end end)
+p.AncestryChanged:Connect(function(child, parent) table.insert(log, "anc:" .. child.Name .. ":" .. (parent and parent.Name or "nil")) end)
+m.Parent = f
+mark()
+local g = Instance.new("Folder") g.Name = "G" g.Parent = f
+m.Parent = g -- (still in F: no add or remove there)
+mark()
+m.Parent = nil
+`);
+step(4);
+vm.run('tree2', `print("tree", table.concat(_G.treelog, " "))`);
+step(1);
+// (Handlers run deferred, as under Roblox's default SignalBehavior Deferred: by then M's Parent is nil.)
+check(said('tree')[0] === 'add:M add:P wsadd:M anc:M:F | add:G anc:M:G | rem:M:nil rem:P:M anc:M:nil',
+  `DescendantAdded for the instance then its descendants; moved within the tree, nothing; DescendantRemoving for it then its descendants; AncestryChanged(child, new parent) on a descendant (${said('tree')[0]})`);
 const errs = out.filter(l => l.startsWith('ERR '));
 check(errs.length === 0, `no script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

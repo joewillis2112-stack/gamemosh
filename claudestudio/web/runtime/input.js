@@ -52,6 +52,8 @@ export class Input {
   constructor(dm, { canvas, controls, camera, camSync, gui, menu, mouse }) {
     Object.assign(this, { dm, canvas, controls, camera, camSync, gui, menu, mouse });
     this.keys = new Map(); // KeyCode -> its InputObject while held
+    this.casSunk = new Set(); // KeyCodes an action sank while held (fireInput)
+    controls.casSunk = this.casSunk;
     this.buttons = new Map(); // MouseButtonN -> its InputObject while held
     this.touches = new Map(); // pointerId -> { obj, x, y, t, processed, world }
     this.mask = 0; // the mouse buttons held (PointerEvent.buttons)
@@ -78,6 +80,16 @@ export class Input {
   }
   service() { return this.svc || (this.svc = this.dm.service('UserInputService')); }
   fireSvc(ev, args) { this.dm.fire(this.service(), ev, args); }
+  // InputBegan / InputChanged / InputEnded: through ContextActionService first when an action is bound to that input
+  // (its Luau side runs the actions, then fires the service's event: datamodel.js UserInputService.__FireInput).
+  fireInput(ev, o, processed) {
+    const cas = this.dm.services.ContextActionService, b = cas && cas.bound, P = o.props, type = en(P.UserInputType);
+    if (b && b.size && b.has(type === 'Keyboard' ? 'K:' + en(P.KeyCode) : 'T:' + type)) this.dm.fire(cas, '__Input', [ev, o, processed]);
+    else this.fireSvc(ev, [o, processed]);
+  }
+  // A key an action sank doesn't move the character (as Roblox's own control scripts, themselves bound actions, don't
+  // hear it): runtime/controls.js asks casSunk.
+  casSink(kc, ev, sunk) { if (ev === 'InputBegan' && sunk) this.casSunk.add(kc); else if (ev === 'InputEnded') this.casSunk.delete(kc); }
   behavior() { return en(this.service().props.MouseBehavior) || 'Default'; }
   sensitivity() { return Math.min(10, Math.max(0, +this.service().props.MouseDeltaSensitivity || 0)); }
   obj(type, key = 'None') { const o = new Instance(this.dm, 'InputObject'); Object.assign(o.props, { UserInputType: type, KeyCode: key, UserInputState: 'Begin' }); return o; }
@@ -108,11 +120,12 @@ export class Input {
     const kc = KEYCODES[e.code];
     if (!kc || (down && e.repeat)) return;
     const processed = this.typing() || e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+    if (this.dm.hooks.prompts && (!down || !this.keys.has(kc))) this.dm.hooks.prompts.key(kc, down, processed); // (a shown ProximityPrompt's key: runtime/prompts.js)
     if (down) {
       if (this.keys.has(kc)) return;
       const o = this.obj('Keyboard', kc);
       this.keys.set(kc, o); this.began(o, processed);
-      this.fireSvc('InputBegan', [o, processed]);
+      this.fireInput('InputBegan', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputBegan', [o]); // (OURS: a key goes to the GuiObjects under the mouse)
       if (kc === 'Space' && !processed) this.fireSvc('JumpRequest', []);
     } else {
@@ -120,7 +133,7 @@ export class Input {
       if (!o) return;
       this.keys.delete(kc); this.current = o;
       this.set(o, { UserInputState: 'End' });
-      this.fireSvc('InputEnded', [o, processed]);
+      this.fireInput('InputEnded', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputEnded', [o]);
     }
   }
@@ -138,7 +151,7 @@ export class Input {
       const [x, y] = this.mouseAt();
       this.set(m, { UserInputState: 'Change', Position: this.pos(x, y), Delta: locked ? new V3(mx * k, my * k, 0) : new V3(0, 0, 0) });
       this.lastType('MouseMovement');
-      this.fireSvc('InputChanged', [m, processed]);
+      this.fireInput('InputChanged', m, processed);
       const hits = this.guiAt(x, y);
       this.fireGui(hits, 'InputChanged', [m]); this.hoverAt(x, y, true, hits);
       if (locked && this.turnsCamera()) this.camera.turn(-mx * k * ROT, my * k * ROT * ROT_Y);
@@ -149,10 +162,10 @@ export class Input {
       if (is && !was) {
         const o = this.obj(type); o.props.Position = this.pos(x, y);
         this.buttons.set(type, o); this.began(o, processed);
-        this.fireSvc('InputBegan', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
+        this.fireInput('InputBegan', o, processed); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
       } else if (was && !is) {
         const o = this.buttons.get(type); this.buttons.delete(type);
-        if (o) { this.current = o; this.set(o, { UserInputState: 'End', Position: this.pos(x, y) }); this.fireSvc('InputEnded', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputEnded', [o]); }
+        if (o) { this.current = o; this.set(o, { UserInputState: 'End', Position: this.pos(x, y) }); this.fireInput('InputEnded', o, processed); this.fireGui(this.guiAt(x, y), 'InputEnded', [o]); }
       }
     }
     this.mask = mask;
@@ -165,7 +178,7 @@ export class Input {
       const o = this.obj('Touch'); o.props.Position = this.pos(x, y);
       this.touches.set(id, { obj: o, x, y, t: performance.now(), processed, world: !processed });
       this.began(o, processed);
-      this.fireSvc('InputBegan', [o, processed]); this.fireSvc('TouchStarted', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
+      this.fireInput('InputBegan', o, processed); this.fireSvc('TouchStarted', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
       if (jump) this.fireSvc('JumpRequest', []);
       return;
     }
@@ -175,13 +188,13 @@ export class Input {
     if (phase === 'move') {
       if (now.x === p.x && now.y === p.y) return;
       this.set(o, { UserInputState: 'Change', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
-      this.fireSvc('InputChanged', [o, s.processed]); this.fireSvc('TouchMoved', [o, s.processed]); this.fireGui(this.guiAt(x, y), 'InputChanged', [o]);
+      this.fireInput('InputChanged', o, s.processed); this.fireSvc('TouchMoved', [o, s.processed]); this.fireGui(this.guiAt(x, y), 'InputChanged', [o]);
       return;
     }
     this.touches.delete(id); this.current = o;
     this.set(o, { UserInputState: 'End', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
     const hits = this.guiAt(x, y);
-    this.fireSvc('InputEnded', [o, s.processed]); this.fireSvc('TouchEnded', [o, s.processed]); this.fireGui(hits, 'InputEnded', [o]);
+    this.fireInput('InputEnded', o, s.processed); this.fireSvc('TouchEnded', [o, s.processed]); this.fireGui(hits, 'InputEnded', [o]);
     if (e.type !== 'pointercancel' && (performance.now() - s.t) / 1000 <= TAP_TIME && Math.hypot(x - s.x, y - s.y) <= TAP_SLOP) {
       this.fireSvc('TouchTap', [[new V2(now.x, now.y)], s.processed]); this.fireGui(hits, 'TouchTap', [[new V2(now.x, now.y)]]);
       if (s.world) this.fireSvc('TouchTapInWorld', [new V2(now.x, now.y), false]);
@@ -192,14 +205,14 @@ export class Input {
     const processed = this.overUi(e), z = e.deltaY < 0 ? 1 : -1, [x, y] = this.mouseAt();
     const o = this.obj('MouseWheel'); Object.assign(o.props, { UserInputState: 'Change', Position: this.pos(x, y, z) });
     this.lastType('MouseWheel');
-    this.fireSvc('InputChanged', [o, processed]);
+    this.fireInput('InputChanged', o, processed);
     this.fireSvc('PointerAction', [z, new V2(0, 0), 0, processed]);
     const hits = this.guiAt(x, y);
     this.fireGui(hits, 'InputChanged', [o]); this.fireGui(hits, z > 0 ? 'MouseWheelForward' : 'MouseWheelBackward', [Math.round(x), Math.round(y)]);
   }
   endAll() {
-    for (const [kc, o] of this.keys) { this.set(o, { UserInputState: 'End' }); this.fireSvc('InputEnded', [o, false]); }
-    for (const [, o] of this.buttons) { this.set(o, { UserInputState: 'End' }); this.fireSvc('InputEnded', [o, false]); }
+    for (const [kc, o] of this.keys) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
+    for (const [, o] of this.buttons) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
     this.keys.clear(); this.buttons.clear(); this.mask = 0;
   }
 

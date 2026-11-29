@@ -9,7 +9,7 @@ import { ease, lerpValue } from './tween.js';
 import { compileSequence, stepTracks, stopTrack } from './animation.js';
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS } from './terrain/voxels.js';
 import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Terrain)
-import { BrickColor, defineBrickColor } from './brickcolor.js';
+import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
 import { Font, fontFromEnum, enumFromFont, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
 import { Assemblies, isJoint } from './assembly.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
@@ -90,6 +90,20 @@ export const ENUMS = {
   PartType: { Ball: 0, Block: 1, Cylinder: 2, Wedge: 3, CornerWedge: 4 },
   TextureMode: { Stretch: 0, Wrap: 1, Static: 2 },
   MeshType: { Head: 0, Torso: 1, Wedge: 2, Sphere: 3, Cylinder: 4, FileMesh: 5, Brick: 6, Prism: 7, Pyramid: 8, ParallelRamp: 9, RightAngleRamp: 10, CornerWedge: 11 },
+  PlayerActions: { CharacterForward: 0, CharacterBackward: 1, CharacterLeft: 2, CharacterRight: 3, CharacterJump: 4 },
+  ResamplerMode: { Default: 0, Pixelated: 1 },
+  ThumbnailType: { HeadShot: 0, AvatarBust: 1, AvatarThumbnail: 2 },
+  ThumbnailSize: { Size48x48: 0, Size180x180: 1, Size420x420: 2, Size60x60: 3, Size100x100: 4, Size150x150: 5, Size352x352: 6 },
+  Limb: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5, Unknown: 6 },
+  BodyPartR15: { Head: 0, UpperTorso: 1, LowerTorso: 2, LeftFoot: 3, LeftLowerLeg: 4, LeftUpperLeg: 5, RightFoot: 6, RightLowerLeg: 7, RightUpperLeg: 8, LeftHand: 9, LeftLowerArm: 10, LeftUpperArm: 11, RightHand: 12, RightLowerArm: 13, RightUpperArm: 14, RootPart: 15, Unknown: 17 },
+  SurfaceType: { Smooth: 0, Glue: 1, Weld: 2, Studs: 3, Inlet: 4, Universal: 5, Hinge: 6, Motor: 7, SteppingMotor: 8, SmoothNoOutlines: 10 },
+  CameraMode: { Classic: 0, LockFirstPerson: 1 }, DevCameraOcclusionMode: { Zoom: 0, Invisicam: 1 },
+  DevComputerCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3, CameraToggle: 4 }, DevComputerMovementMode: { UserChoice: 0, KeyboardMouse: 1, ClickToMove: 2, Scriptable: 3 },
+  DevTouchCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3 }, DevTouchMovementMode: { UserChoice: 0, Thumbstick: 1, DPad: 2, Thumbpad: 3, ClickToMove: 4, Scriptable: 5, DynamicThumbstick: 6 },
+  HumanoidDisplayDistanceType: { Viewer: 0, Subject: 1, None: 2 }, HumanoidHealthDisplayType: { DisplayWhenDamaged: 0, AlwaysOn: 1, AlwaysOff: 2 }, NameOcclusion: { NoOcclusion: 0, EnemyOcclusion: 1, OccludeAll: 2 }, GuiState: { Idle: 0, Hover: 1, Press: 2, NonInteractable: 3 }, SelectionBehavior: { Escape: 0, Stop: 1 },
+  BorderMode: { Outline: 0, Middle: 1, Inset: 2 }, ButtonStyle: { Custom: 0, RobloxButtonDefault: 1, RobloxButton: 2, RobloxRoundButton: 3, RobloxRoundDefaultButton: 4, RobloxRoundDropdownButton: 5 },
+  FrameStyle: { Custom: 0, ChatBlue: 1, RobloxSquare: 2, RobloxRound: 3, ChatGreen: 4, ChatRed: 5, DropShadow: 6 }, TextDirection: { Auto: 0, LeftToRight: 1, RightToLeft: 2 },
+  ScreenInsets: { None: 0, DeviceSafeInsets: 1, CoreUISafeInsets: 2, TopbarSafeInsets: 3 }, SafeAreaCompatibility: { None: 0, FullscreenExtension: 1 },
   NormalId: { Right: 0, Top: 1, Back: 2, Left: 3, Bottom: 4, Front: 5 },
   Axis: { X: 0, Y: 1, Z: 2 }, // Vector3.FromAxis
   RotationOrder: { XYZ: 0, XZY: 1, YZX: 2, YXZ: 3, ZXY: 4, ZYX: 5 }, // CFrame.fromEulerAngles, :ToEulerAngles (values: Roblox's API dump)
@@ -132,7 +146,8 @@ export const ENUMS = {
   AlignType: { Parallel: 0, Perpendicular: 1, PrimaryAxisParallel: 2, PrimaryAxisPerpendicular: 3, PrimaryAxisLookAt: 4, AllAxes: 5 },
   VelocityConstraintMode: { Line: 0, Plane: 1, Vector: 2 },
   // ScrollingFrame's (API dump).
-  AutomaticSize: { None: 0, X: 1, Y: 2, XY: 3 }, ScrollingDirection: { X: 1, Y: 2, XY: 4 }, ElasticBehavior: { WhenScrollable: 0, Always: 1, Never: 2 },
+  ProximityPromptExclusivity: { OnePerButton: 0, OneGlobally: 1, AlwaysShow: 2 }, ProximityPromptInputType: { Keyboard: 0, Gamepad: 1, Touch: 2 }, ProximityPromptStyle: { Default: 0, Custom: 1 },
+  AutomaticSize: { None: 0, X: 1, Y: 2, XY: 3 }, SizeConstraint: { RelativeXY: 0, RelativeXX: 1, RelativeYY: 2 }, ScrollingDirection: { X: 1, Y: 2, XY: 4 }, ElasticBehavior: { WhenScrollable: 0, Always: 1, Never: 2 },
   ScrollBarInset: { None: 0, ScrollBar: 1, Always: 2 }, VerticalScrollBarPosition: { Right: 0, Left: 1 },
   StartCorner: { TopLeft: 0, TopRight: 1, BottomLeft: 2, BottomRight: 3 },
   LightingStyle: { Realistic: 0, Soft: 1 },
@@ -252,7 +267,7 @@ defineClass('Instance', null, {
     HasTag(self, tag) { return [!!(self.tags && self.tags.has(String(tag)))]; },
     GetTags(self) { return [[...(self.tags || [])]]; },
   },
-  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying', 'AttributeChanged'],
+  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying', 'AttributeChanged', 'AncestryChanged', 'DescendantAdded', 'DescendantRemoving'],
 });
 // Attributes (classes/Instance.yaml SetAttribute): names "must only use alphanumeric characters" (and periods, hyphens,
 // slashes, underscores), 100 characters at most, not starting with RBX; values of the attribute types (string, boolean,
@@ -309,8 +324,26 @@ defineClass('Debris', 'Instance', {
 defineClass('DataModel', 'Instance', { creatable: false, methods: { GetService(self, name) { return [self.dm.service(name)]; } } });
 defineClass('Workspace', 'Instance', {
   // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
-  creatable: false, service: true, props: { Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]] },
+  // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
+  // one machine, everything loaded, so streaming changes nothing).
+  creatable: false, service: true, props: {
+    Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]],
+    DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
+  },
   methods: {
+    // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
+    GetServerTimeNow() { return [Date.now() / 1000]; },
+    GetRealPhysicsFPS() { return [60]; },
+    GetPhysicsThrottling() { return [100]; },
+    PGSIsEnabled() { return [true]; },
+    GetNumAwakeParts(self) { let n = 0; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && !c.props.Anchored) n++; walk(c); } }; walk(self); return [n]; },
+    // BulkMoveTo(parts, cframes): each part to its CFrame (OURS: the mode changes nothing; every one fires its events).
+    BulkMoveTo(self, parts, cfs) {
+      if (!Array.isArray(parts) || !Array.isArray(cfs)) throw new Error('Unable to cast value to Objects');
+      if (parts.length !== cfs.length) throw new Error('BulkMoveTo: the two lists must be the same length');
+      parts.forEach((p, i) => { if (p instanceof Instance && isA(p.ClassName, 'BasePart') && cfs[i] instanceof CF) self.dm.set(p, 'CFrame', cfs[i]); });
+      return [];
+    },
     // The engine half of WorldRoot:Raycast (the Luau half, with RaycastParams and
     // RaycastResult, is in luau/lib_raycast.h). Returns instance, position, normal,
     // material, distance; or nothing.
@@ -348,7 +381,8 @@ defineClass('Folder', 'Instance');
 defineClass('RunService', 'Instance', {
   creatable: false, service: true,
   // BindToRenderStep / UnbindFromRenderStep: written in Luau (luau/lib_callbacks.h), run on __RenderStep (play.js, during PreRender).
-  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; } },
+  props: { FrameNumber: ['number', 0] }, // (read-only: frames stepped so far)
+  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; } },
   events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep'],
 });
 // TweenService (create.roblox.com/docs/reference/engine/classes/TweenService).
@@ -419,9 +453,18 @@ defineClass('StarterGui', 'Instance', {
 // reflection data: mashup-research/ROBLOX_GUI_2026-10-09.md). Drawn by
 // runtime/gui.js. AbsolutePosition/AbsoluteSize are written by its layout pass.
 const rgb = (r, g, b) => [r / 255, g / 255, b / 255];
-defineClass('GuiBase2d', 'Instance', { creatable: false, props: { AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]], AbsoluteRotation: ['number', 0] } });
+defineClass('GuiBase2d', 'Instance', { creatable: false, props: { AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]], AbsoluteRotation: ['number', 0], AutoLocalize: ['bool', true], RootLocalizationTable: ['Instance', null],
+  // Gamepad selection (kept; OURS: no gamepad navigation, so SelectionChanged never fires).
+  SelectionBehaviorDown: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorLeft: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorRight: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorUp: ['Enum.SelectionBehavior', 'Escape'], SelectionGroup: ['bool', false],
+}, events: ['SelectionChanged'] }); // (AutoLocalize, RootLocalizationTable: kept; OURS: nothing is translated)
 defineClass('LayerCollector', 'GuiBase2d', { creatable: false, props: { Enabled: ['bool', true], ResetOnSpawn: ['bool', true], ZIndexBehavior: ['Enum.ZIndexBehavior', 'Sibling'] } });
-defineClass('ScreenGui', 'LayerCollector', { props: { IgnoreGuiInset: ['bool', false], DisplayOrder: ['number', 0] } });
+defineClass('ScreenGui', 'LayerCollector', {
+  props: {
+    IgnoreGuiInset: ['bool', false], DisplayOrder: ['number', 0],
+    // (Kept; OURS: the safe area is the whole screen but the top bar's inset, which IgnoreGuiInset decides.)
+    ClipToDeviceSafeArea: ['bool', true], SafeAreaCompatibility: ['Enum.SafeAreaCompatibility', 'FullscreenExtension'], ScreenInsets: ['Enum.ScreenInsets', 'CoreUISafeInsets'],
+  },
+});
 // BillboardGui (Roblox): a GUI canvas in the 3D world, facing the camera, at its Adornee (or its parent part or
 // attachment), drawn by runtime/gui.js. Size's Scale is studs, its Offset pixels. Defaults from the API dump.
 defineClass('BillboardGui', 'LayerCollector', {
@@ -449,12 +492,20 @@ defineClass('GuiObject', 'GuiBase2d', {
     BackgroundColor3: ['Color3', rgb(163, 162, 165)], BackgroundTransparency: ['number', 0],
     BorderSizePixel: ['number', 1], BorderColor3: ['Color3', rgb(27, 42, 53)],
     Visible: ['bool', true], ZIndex: ['number', 1], Rotation: ['number', 0], LayoutOrder: ['number', 0],
-    ClipsDescendants: ['bool', false], Active: ['bool', false],
+    ClipsDescendants: ['bool', false], Active: ['bool', false], AutomaticSize: ['Enum.AutomaticSize', 'None'], SizeConstraint: ['Enum.SizeConstraint', 'RelativeXY'],
+    // BorderMode: where the border lies, outside the box, across its edge or inside (runtime/gui.js). Interactable false: a
+    // button takes no clicks and its GuiState is NonInteractable; GuiState (read-only) Idle, Hover, Press (runtime/gui.js).
+    BorderMode: ['Enum.BorderMode', 'Outline'], Interactable: ['bool', true], GuiState: ['Enum.GuiState', 'Idle'],
+    // Gamepad selection (kept; OURS: no gamepad navigation: SelectionGained / SelectionLost never fire).
+    Selectable: ['bool', false], SelectionOrder: ['number', 0], SelectionImageObject: ['Instance', null],
+    NextSelectionDown: ['Instance', null], NextSelectionLeft: ['Instance', null], NextSelectionRight: ['Instance', null], NextSelectionUp: ['Instance', null],
   },
-  // (runtime/input.js fires them for the GuiObjects under the pointer; buttons' own events: runtime/gui.js)
-  events: ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward', 'InputBegan', 'InputChanged', 'InputEnded', 'TouchTap'],
+  // (runtime/input.js fires them for the GuiObjects under the pointer; buttons' own events: runtime/gui.js.
+  // OURS: the touch gestures TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe never fire.)
+  events: ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward', 'InputBegan', 'InputChanged', 'InputEnded', 'TouchTap',
+    'SelectionGained', 'SelectionLost', 'TouchLongPress', 'TouchPan', 'TouchPinch', 'TouchRotate', 'TouchSwipe'],
 });
-defineClass('Frame', 'GuiObject');
+defineClass('Frame', 'GuiObject', { props: { Style: ['Enum.FrameStyle', 'Custom'] } }); // (Style: kept; OURS: the old Roblox frame looks aren't drawn)
 // ScrollingFrame (classes/ScrollingFrame.yaml; defaults from Roblox's reflection data, rbx-dom v0.745).
 // Its children sit on a canvas of AbsoluteCanvasSize (CanvasSize against the frame's size, less a
 // scroll bar's gutter where an inset says so; AutomaticCanvasSize grows it to the children), seen
@@ -476,17 +527,33 @@ const TEXT = {
   Text: ['string', 'Label'], TextColor3: ['Color3', rgb(27, 42, 53)], TextSize: ['number', 8], Font: ['Enum.Font', 'Legacy'],
   TextScaled: ['bool', false], TextWrapped: ['bool', false], TextXAlignment: ['Enum.TextXAlignment', 'Center'], TextYAlignment: ['Enum.TextYAlignment', 'Center'],
   TextTransparency: ['number', 0], TextStrokeTransparency: ['number', 1], TextStrokeColor3: ['Color3', [0, 0, 0]], RichText: ['bool', false],
-  LineHeight: ['number', 1], TextTruncate: ['Enum.TextTruncate', 'None'],
+  LineHeight: ['number', 1], TextTruncate: ['Enum.TextTruncate', 'None'], TextBounds: ['Vector2', [0, 0]], // (TextBounds: runtime/gui.js measures it)
+  // ContentText (read-only): Text as drawn (rich text tags gone). TextFits (read-only): TextBounds within the box (runtime/gui.js).
+  // MaxVisibleGraphemes: only the first that many show, laid out as if all did (-1: all). TextDirection, OpenTypeFeatures: kept.
+  ContentText: ['string', 'Label'], TextFits: ['bool', false], MaxVisibleGraphemes: ['number', -1], TextDirection: ['Enum.TextDirection', 'Auto'], OpenTypeFeatures: ['string', ''], OpenTypeFeaturesError: ['string', ''],
   // FontFace and Font are one setting seen two ways (Roblox keeps them in step: DataModel.set).
   FontFace: ['Font', ['rbxasset://fonts/families/LegacyArial.json', 'Regular', 'Normal']],
 };
-const IMAGE = { Image: ['string', ''], ImageColor3: ['Color3', [1, 1, 1]], ImageTransparency: ['number', 0], ScaleType: ['Enum.ScaleType', 'Stretch'] };
+// ImageRectOffset / ImageRectSize: the part of the image shown, in its pixels (either size 0: all of it); ResampleMode
+// Pixelated keeps a scaled image's pixels sharp; IsLoaded (read-only) once the image has loaded (runtime/gui.js).
+// TileSize, SliceCenter's partner SliceScale: kept (OURS: Tile repeats at the image's own size; no Slice).
+const IMAGE = {
+  Image: ['string', ''], ImageColor3: ['Color3', [1, 1, 1]], ImageTransparency: ['number', 0], ScaleType: ['Enum.ScaleType', 'Stretch'],
+  ImageRectOffset: ['Vector2', [0, 0]], ImageRectSize: ['Vector2', [0, 0]], ResampleMode: ['Enum.ResamplerMode', 'Default'], IsLoaded: ['bool', false],
+  TileSize: ['UDim2', [1, 0, 1, 0]], SliceScale: ['number', 1],
+};
 defineClass('TextLabel', 'GuiObject', { props: { ...TEXT } });
 defineClass('ImageLabel', 'GuiObject', { props: { ...IMAGE } });
 // Buttons: Active by default; Activated fires on a press and release inside (only while Active).
-defineClass('GuiButton', 'GuiObject', { creatable: false, props: { AutoButtonColor: ['bool', true], Active: ['bool', true] }, events: ['Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up'] });
-defineClass('TextButton', 'GuiButton', { props: { ...TEXT, Text: ['string', 'Button'] } });
-defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE } });
+// The right button: MouseButton2Down / Up, and MouseButton2Click and SecondaryActivated(input) for a press and release
+// inside (OURS: a touch's long press isn't one). Modal, Selected, Style, the haptic effects: kept.
+defineClass('GuiButton', 'GuiObject', {
+  creatable: false, defaults: { Selectable: true },
+  props: { AutoButtonColor: ['bool', true], Active: ['bool', true], Modal: ['bool', false], Selected: ['bool', false], Style: ['Enum.ButtonStyle', 'Custom'], HoverHapticEffect: ['Instance', null], PressHapticEffect: ['Instance', null] },
+  events: ['Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseButton2Click', 'MouseButton2Down', 'MouseButton2Up', 'SecondaryActivated'],
+});
+defineClass('TextButton', 'GuiButton', { props: { ...TEXT, Text: ['string', 'Button'], ContentText: ['string', 'Button'] } });
+defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE, HoverImage: ['string', ''], PressedImage: ['string', ''] } }); // (shown while hovered, pressed)
 // TextBox (classes/TextBox.yaml; defaults from rbx-dom v0.745): a tap or click focuses it (one at a
 // time), CaptureFocus too; while focused the player types into Text (Changed fires per keystroke) and
 // the game's keys stay out; Enter (not MultiLine, where it starts a new line) or ReleaseFocus(true)
@@ -494,9 +561,9 @@ defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE } });
 // (the InputObject of the input that let go of it, Enter's key or the press elsewhere; nil for ReleaseFocus). ClearTextOnFocus empties Text on focus;
 // TextEditable false keeps it as it is; an empty Text shows PlaceholderText in PlaceholderColor3.
 defineClass('TextBox', 'GuiObject', {
-  defaults: { Active: true },
+  defaults: { Active: true, Selectable: true },
   props: {
-    ...TEXT, Text: ['string', 'TextBox'], ClearTextOnFocus: ['bool', true], MultiLine: ['bool', false], TextEditable: ['bool', true],
+    ...TEXT, Text: ['string', 'TextBox'], ContentText: ['string', 'TextBox'], CursorPosition: ['number', 1], SelectionStart: ['number', -1], ClearTextOnFocus: ['bool', true], MultiLine: ['bool', false], TextEditable: ['bool', true],
     PlaceholderText: ['string', ''], PlaceholderColor3: ['Color3', [0.5, 0.5, 0.5]], ShowNativeInput: ['bool', true],
   },
   methods: {
@@ -548,9 +615,30 @@ for (const name of ['PlayerGui', 'Backpack', 'PlayerScripts', 'StarterPlayerScri
 // is its PrimaryPart's CFrame, else the centre of its parts' bounding box
 // (Roblox keeps a stored WorldPivot there; this recomputes it).
 function partsOf(model) { const out = []; const walk = i => i.children.forEach(c => { if (isA(c.ClassName, 'BasePart')) out.push(c); walk(c); }); walk(model); return out; }
+// Whether a part's assembly holds an anchored part.
+function anchoredAsm(p) { if (p.props.Anchored) return true; const a = p.dm.assemblies.assemblyOf(p); return !!(a && a.anchored); }
+// A part's centre of mass in its own frame: a block's, ball's and cylinder's is its centre; a wedge's the centroid of
+// its triangle (the right angle at the bottom back); a corner wedge's the mean of its tetrahedron's corners.
+function centerOfMass(p) {
+  const S = p.props.Size, sh = enumName(p.props.Shape);
+  if (p.ClassName === 'WedgePart' || sh === 'Wedge') return [0, -S.y / 6, S.z / 6];
+  if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 4, -S.y / 4, S.z / 4];
+  return [0, 0, 0];
+}
+// The world centre of mass of a part's assembly (mass-weighted; an anchored assembly's is its anchored part's).
+function assemblyCOM(p) {
+  const a = p.dm.assemblies.assemblyOf(p), at = q => { const c = centerOfMass(q), m = q.props.CFrame.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * c[0] + m[4 + r * 3] * c[1] + m[5 + r * 3] * c[2]); };
+  if (!a || a.parts.length < 2) return at(p);
+  const fixed = a.parts.find(q => q.props.Anchored);
+  if (fixed) return at(fixed);
+  let m = 0; const sum = [0, 0, 0];
+  for (const q of a.parts) { if (q.props.Massless && q !== a.root) continue; const k = partMass(q), c = at(q); m += k; sum[0] += c[0] * k; sum[1] += c[1] * k; sum[2] += c[2] * k; }
+  return m > 0 ? sum.map(v => v / m) : at(p);
+}
 function modelPivot(model) {
   const pp = model.props.PrimaryPart;
-  if (pp && !pp.destroyed && isDescendant(pp, model)) return pp.props.CFrame;
+  if (pp && !pp.destroyed && isDescendant(pp, model)) return pp.props.PivotOffset ? pp.props.CFrame.mul(pp.props.PivotOffset) : pp.props.CFrame;
+  if (model.pivotSet && model.props.WorldPivot) return model.props.WorldPivot;
   const parts = partsOf(model);
   if (!parts.length) return new CF();
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -563,10 +651,37 @@ function modelPivot(model) {
   }
   return new CF([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
 }
+// WorldPivot (classes/Model.yaml): the pivot of a model with no PrimaryPart; until it's first set, the centre of its
+// bounding box (read as that). PivotTo moves it with the parts. GetScale / ScaleTo: its scale factor (1 when made),
+// and scaling it about its pivot (OURS, of what Roblox scales: parts' sizes and offsets, attachments, joints' C0 and
+// C1, SpecialMesh Scale and Offset, the Humanoid's HipHeight, particle and light sizes left as they are).
 defineClass('Model', 'Instance', {
-  props: { PrimaryPart: ['Instance', null] },
+  props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'] },
   methods: {
     GetPivot(self) { return [modelPivot(self)]; },
+    TranslateBy(self, d) { if (!(d instanceof V3)) throw new Error('Unable to cast value to Vector3'); const pv = modelPivot(self); return CLASSES.Model.methods.PivotTo(self, pv.withPosition(pv.x + d.x, pv.y + d.y, pv.z + d.z)); },
+    GetScale(self) { return [self.scale || 1]; },
+    ScaleTo(self, k) {
+      k = +k;
+      if (!(k > 0)) throw new Error('Model:ScaleTo() scale factor must be positive');
+      const f = k / (self.scale || 1), pv = modelPivot(self), inv = pv.inverse(), dm = self.dm;
+      if (f === 1) return [];
+      const sc = c => new CF([c.x * f, c.y * f, c.z * f, ...c.m.slice(3)]);
+      const targets = partsOf(self).map(p => [p, pv.mul(sc(inv.mul(p.props.CFrame)))]);
+      for (const [p, t] of targets) { const S = p.props.Size; dm.set(p, 'Size', new V3(S.x * f, S.y * f, S.z * f)); }
+      for (const [p, t] of targets) dm.set(p, 'CFrame', t);
+      const walk = i => { for (const c of i.children) {
+        if (c.ClassName === 'Attachment') dm.set(c, 'CFrame', sc(c.props.CFrame));
+        else if (isA(c.ClassName, 'JointInstance')) { dm.set(c, 'C0', sc(c.props.C0)); dm.set(c, 'C1', sc(c.props.C1)); }
+        else if (c.ClassName === 'SpecialMesh') { const S = c.props.Scale, O = c.props.Offset; dm.set(c, 'Scale', new V3(S.x * f, S.y * f, S.z * f)); dm.set(c, 'Offset', new V3(O.x * f, O.y * f, O.z * f)); }
+        else if (c.ClassName === 'Humanoid') dm.set(c, 'HipHeight', c.props.HipHeight * f);
+        walk(c);
+      } };
+      walk(self);
+      self.scale = k;
+      if (self.pivotSet) self.props.WorldPivot = pv;
+      return [];
+    },
     // Moves every part rigidly so the pivot lands on `cf`.
     PivotTo(self, cf) {
       if (!(cf instanceof CF)) throw new Error('Unable to cast value to CFrame');
@@ -575,6 +690,7 @@ defineClass('Model', 'Instance', {
       // part read after another was set would be moved twice.
       const targets = partsOf(self).map(p => [p, delta.mul(p.props.CFrame)]);
       for (const [p, t] of targets) self.dm.set(p, 'CFrame', t);
+      if (self.pivotSet) self.props.WorldPivot = cf;
       return [];
     },
     // GetBoundingBox: the box around every part (their boxes), turned as the pivot is: its centre's CFrame and its size.
@@ -646,6 +762,16 @@ defineClass('BasePart', 'Instance', {
     Massless: ['bool', false], RootPriority: ['number', 0], AssemblyRootPart: ['Instance', null],
     // Its assembly's mass (Massless parts but the root add none), worked out when read.
     AssemblyMass: ['number', 0],
+    // Worked out when read (DataModel.readout): Mass (its material's density x its volume; Massless doesn't change it),
+    // CenterOfMass (local: a block's centre, a wedge's centroid), AssemblyCenterOfMass (world: its assembly's parts
+    // weighted by mass; an anchored assembly's is its anchored part's), ExtentsCFrame / ExtentsSize (its own box).
+    Mass: ['number', 0], CenterOfMass: ['Vector3', [0, 0, 0]], AssemblyCenterOfMass: ['Vector3', [0, 0, 0]], ExtentsCFrame: ['CFrame'], ExtentsSize: ['Vector3', [4, 1, 2]],
+    // PivotOffset: GetPivot is CFrame * PivotOffset. CastShadow false: it casts no shadow (runtime/world.js). CollisionGroup:
+    // the group it collides as (PhysicsService; runtime/world.js). The surfaces, AudioCanCollide, EnableFluidForces,
+    // MaterialVariant: kept (OURS: studs and inlets aren't drawn).
+    PivotOffset: ['CFrame'], CastShadow: ['bool', true], CollisionGroup: ['string', 'Default'],
+    TopSurface: ['Enum.SurfaceType', 'Smooth'], BottomSurface: ['Enum.SurfaceType', 'Smooth'], FrontSurface: ['Enum.SurfaceType', 'Smooth'], BackSurface: ['Enum.SurfaceType', 'Smooth'], LeftSurface: ['Enum.SurfaceType', 'Smooth'], RightSurface: ['Enum.SurfaceType', 'Smooth'],
+    AudioCanCollide: ['bool', true], EnableFluidForces: ['bool', true], MaterialVariant: ['string', ''],
   },
   methods: {
     // Impulses (classes/BasePart.yaml): on the part's assembly, applied by the physics before its next step (runtime/world.js);
@@ -665,7 +791,41 @@ defineClass('BasePart', 'Instance', {
     CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false]; },
     // Its mass: its material's density x its shape's volume (as World's bodies have it; OURS: a MeshPart's as its box).
     GetMass(self) { return [partMass(self)]; },
-    GetPivot(self) { return [self.props.CFrame]; },
+    GetPivot(self) { return [self.props.PivotOffset ? self.props.CFrame.mul(self.props.PivotOffset) : self.props.CFrame]; },
+    // Network ownership (classes/BasePart.yaml): one machine runs the whole game here, so there's no one else to own a
+    // part: the calls are kept for scripts that make them. On an anchored assembly they fail, as Roblox's do.
+    SetNetworkOwner(self) { if (anchoredAsm(self)) throw new Error('Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.'); return []; },
+    GetNetworkOwner(self) { if (anchoredAsm(self)) throw new Error('Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.'); return [null]; },
+    SetNetworkOwnershipAuto(self) { if (anchoredAsm(self)) throw new Error('Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.'); return []; },
+    GetNetworkOwnershipAuto(self) { if (anchoredAsm(self)) throw new Error('Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.'); return [true]; },
+    CanSetNetworkOwnership(self) { return anchoredAsm(self) ? [false, 'Cannot change network ownership of anchored part.'] : [true, null]; },
+    // IsGrounded: its assembly has an anchored part. GetVelocityAtPosition: the assembly's velocity at a world point (its
+    // linear velocity plus its spin about the centre of mass).
+    IsGrounded(self) { return [anchoredAsm(self)]; },
+    GetVelocityAtPosition(self, at) {
+      if (!(at instanceof V3)) throw new Error('Unable to cast value to Vector3');
+      const v = self.props.AssemblyLinearVelocity, w = self.props.AssemblyAngularVelocity, c = assemblyCOM(self), r = [at.x - c[0], at.y - c[1], at.z - c[2]];
+      return [new V3(v.x + w.y * r[2] - w.z * r[1], v.y + w.z * r[0] - w.x * r[2], v.z + w.x * r[1] - w.y * r[0])];
+    },
+    // The NoCollisionConstraints naming it (Part0 or Part1), anywhere in the game.
+    GetNoCollisionConstraints(self) {
+      const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'NoCollisionConstraint' && (c.props.Part0 === self || c.props.Part1 === self)) out.push(c); walk(c); } };
+      walk(self.dm.game);
+      return [out];
+    },
+    // Resize(face, delta): grows (or shrinks) it by delta studs on that face, the opposite face staying put; false if
+    // that would take the size below 0 (OURS: no collision check, and the face's axis ignores ResizeIncrement).
+    Resize(self, face, delta) {
+      const f = enumName(face), d = +delta, k = { Right: 0, Top: 1, Back: 2, Left: 0, Bottom: 1, Front: 2 }[f];
+      if (k === undefined) throw new Error('Unable to cast value to NormalId');
+      const S = self.props.Size, size = [S.x, S.y, S.z];
+      if (size[k] + d < 0) return [false];
+      size[k] += d;
+      const sign = f === 'Right' || f === 'Top' || f === 'Back' ? 1 : -1, m = self.props.CFrame.m, ax = [m[3 + k], m[6 + k], m[9 + k]];
+      self.dm.set(self, 'Size', new V3(...size));
+      const c = self.props.CFrame; self.dm.set(self, 'CFrame', c.withPosition(c.x + ax[0] * sign * d / 2, c.y + ax[1] * sign * d / 2, c.z + ax[2] * sign * d / 2));
+      return [true];
+    },
     GetRootPart(self) { self.dm.assemblies.flush(); return [self.props.AssemblyRootPart || self]; },
     // The parts joined to this one by active rigid joints; recursive: its whole assembly, itself
     // included (UNSURE: whether Roblox's list includes the part itself).
@@ -681,7 +841,7 @@ defineClass('BasePart', 'Instance', {
       const a = self.dm.assemblies.assemblyOf(self);
       return [a ? [...a.edges.values()].map(([, j]) => j).filter(j => j.props.Part0 === self || j.props.Part1 === self) : []];
     },
-    PivotTo(self, cf) { if (!(cf instanceof CF)) throw new Error('Unable to cast value to CFrame'); self.dm.set(self, 'CFrame', cf); return []; },
+    PivotTo(self, cf) { if (!(cf instanceof CF)) throw new Error('Unable to cast value to CFrame'); self.dm.set(self, 'CFrame', self.props.PivotOffset ? cf.mul(self.props.PivotOffset.inverse()) : cf); return []; },
     // Solid modelling (web/modeling/csg.js, through dm.hooks.csg): yields, and returns the new
     // operation with no Parent, as Roblox's do.
     UnionAsync(self, parts, cf, rf) { return solidModel(self, 'union', parts, cf, rf); },
@@ -736,8 +896,28 @@ defineClass('FileMesh', 'DataModelMesh', { props: { MeshId: ['string', ''], Text
 defineClass('SpecialMesh', 'FileMesh', { props: { MeshType: ['Enum.MeshType', 'Head'] } });
 // SpawnLocation (classes/SpawnLocation.yaml): who may spawn on it (runtime/players.js spawnPoint): Enabled, and Neutral
 // or its TeamColor the player's; AllowTeamChangeOnTouch: a touching character's player takes its TeamColor and Neutral.
-// Duration: the spawn ForceField's seconds (not made yet). TeamColor's default: UNSURE (Medium stone grey).
+// Duration: the spawn ForceField's seconds (runtime/players.js). TeamColor's default: UNSURE (Medium stone grey).
 defineClass('SpawnLocation', 'Part', { props: { AllowTeamChangeOnTouch: ['bool', false], Duration: ['number', 10], Enabled: ['bool', true], Neutral: ['bool', true], TeamColor: ['BrickColor', 194] } });
+// Seat (classes/Seat.yaml) and VehicleSeat (VehicleSeat.yaml), run by runtime/players.js (seats): a character touching
+// one that isn't Disabled and has no Occupant sits on it: a Weld named SeatWeld in the seat (Part0 the seat, Part1 the
+// HumanoidRootPart, "welded 2 studs above the seat": C0 (0, 0.5, 0), C1 (0, -1.5, 0), OURS the split), Occupant its
+// Humanoid, Humanoid.Sit true and SeatPart the seat, Seated(true, seat). Jumping, the SeatWeld gone, Sit set false or
+// the seat Disabled gets it up: Seated(false, nil), and that seat won't take it again for 3 s ("currently 3 seconds",
+// per character per seat). Sit(humanoid) seats it (OURS: cooldown or not, if the seat is free). VehicleSeat, while its
+// occupant drives: Throttle / Steer (-1, 0, 1) and ThrottleFloat / SteerFloat from the movement input (forward /
+// right), back to 0 when no one sits; it drives the HingeConstraints between its assembly and parts outside it
+// (AreHingesDetected counts them): a Motor's AngularVelocity rolls its wheel at ThrottleFloat x MaxSpeed studs/s
+// along the seat's front, with torque to reach it at Torque x 2 studs/s/s (OURS); a Servo's TargetAngle turns
+// SteerFloat x 30 degrees x TurnSpeed (at most 45; OURS). HeadsUpDisplay: not drawn.
+const sitMethod = { Sit(self, hum) { if (hum instanceof Instance && hum.ClassName === 'Humanoid' && self.dm.hooks.sit) self.dm.hooks.sit(self, hum); return []; } };
+defineClass('Seat', 'Part', { props: { Disabled: ['bool', false], Occupant: ['Instance', null] }, methods: sitMethod });
+defineClass('VehicleSeat', 'BasePart', {
+  props: {
+    AreHingesDetected: ['number', 0], Disabled: ['bool', false], HeadsUpDisplay: ['bool', true], MaxSpeed: ['number', 25], Occupant: ['Instance', null],
+    Steer: ['number', 0], SteerFloat: ['number', 0], Throttle: ['number', 0], ThrottleFloat: ['number', 0], Torque: ['number', 10], TurnSpeed: ['number', 1],
+  },
+  methods: sitMethod,
+});
 // A wedge: its sloped face is the front (-Z), rising to the back (+Z) top edge.
 defineClass('WedgePart', 'BasePart');
 // TrussPart (classes/TrussPart.yaml): a lattice characters climb (runtime/character.js), colliding as its box. Its size
@@ -894,8 +1074,11 @@ defineClass('BodyColors', 'Instance', {
   props: {
     HeadColor3: ['Color3', [0.992157, 0.917647, 0.552941]], TorsoColor3: ['Color3', [0.156863, 0.498039, 0.278431]], LeftArmColor3: ['Color3', [0.992157, 0.917647, 0.552941]],
     RightArmColor3: ['Color3', [0.992157, 0.917647, 0.552941]], LeftLegColor3: ['Color3', [0.0509804, 0.411765, 0.67451]], RightLegColor3: ['Color3', [0.0509804, 0.411765, 0.67451]],
+    // The older BrickColor views of the same colours (each the nearest named colour; setting one sets its Color3).
+    HeadColor: ['BrickColor', null], TorsoColor: ['BrickColor', null], LeftArmColor: ['BrickColor', null], RightArmColor: ['BrickColor', null], LeftLegColor: ['BrickColor', null], RightLegColor: ['BrickColor', null],
   },
 });
+const BODY_BRICK = ['HeadColor', 'TorsoColor', 'LeftArmColor', 'RightArmColor', 'LeftLegColor', 'RightLegColor'];
 defineClass('BodyShape', 'Instance', { props: Object.fromEntries(SHAPE_PROPS.map(([prop, k]) => [prop, ['number', BODY_PRESETS.studio[k]]])) });
 // Joints (web/assembly.js holds what they do). JointInstance: Part1 sits at Part0 * C0 * C1:Inverse()
 // (a Motor turned CurrentAngle about Z between them, a Motor6D its Transform: what Animators write).
@@ -943,6 +1126,27 @@ defineClass('WeldConstraint', 'Instance', { props: { Part0: ['Instance', null], 
 defineClass('Light', 'Instance', { creatable: false, props: { Brightness: ['number', 1], Color: ['Color3', [1, 1, 1]], Enabled: ['bool', true], Shadows: ['bool', false] } });
 defineClass('PointLight', 'Light', { props: { Range: ['number', 8] } });
 // ParticleEmitter: Roblox's properties and defaults, from the API dump (as its serialised strings);
+// ProximityPrompt and ProximityPromptService (classes/ProximityPrompt.yaml, ProximityPromptService.yaml;
+// mashup-research/ROBLOX_PROMPTS_2026-11-29.md): which prompts show, holds and triggers run in runtime/prompts.js; the
+// default UI is Roblox's own ProximityPrompt CoreScript (web/corescripts/ProximityPrompt.luau). InputHoldBegin /
+// InputHoldEnd: a hold begun or ended as by the prompt's key.
+defineClass('ProximityPrompt', 'Instance', {
+  props: {
+    ActionText: ['string', 'Interact'], AutoLocalize: ['bool', true], ClickablePrompt: ['bool', true], Enabled: ['bool', true], Exclusivity: ['Enum.ProximityPromptExclusivity', 'OnePerButton'],
+    GamepadKeyCode: ['Enum.KeyCode', 'ButtonX'], HoldDuration: ['number', 0], KeyboardKeyCode: ['Enum.KeyCode', 'E'], MaxActivationDistance: ['number', 10], MaxIndicatorDistance: ['number', 0],
+    ObjectText: ['string', ''], RequiresLineOfSight: ['bool', true], RootLocalizationTable: ['Instance', null], Style: ['Enum.ProximityPromptStyle', 'Default'], UIOffset: ['Vector2', [0, 0]],
+  },
+  methods: {
+    InputHoldBegin(self) { if (self.dm.hooks.prompts) self.dm.hooks.prompts.holdBegin(self); return []; },
+    InputHoldEnd(self) { if (self.dm.hooks.prompts) self.dm.hooks.prompts.holdEnd(self); return []; },
+  },
+  events: ['IndicatorHidden', 'IndicatorShown', 'PromptButtonHoldBegan', 'PromptButtonHoldEnded', 'PromptHidden', 'PromptShown', 'TriggerEnded', 'Triggered'],
+});
+defineClass('ProximityPromptService', 'Instance', {
+  creatable: false, service: true,
+  props: { Enabled: ['bool', true], MaxIndicatorsVisible: ['number', 16], MaxPromptsVisible: ['number', 16] },
+  events: ['IndicatorHidden', 'IndicatorShown', 'PromptButtonHoldBegan', 'PromptButtonHoldEnded', 'PromptHidden', 'PromptShown', 'PromptTriggerEnded', 'PromptTriggered'],
+});
 // Fire, Smoke, Sparkles (classes/Fire.yaml, Smoke.yaml, Sparkles.yaml): preset particle effects under a BasePart or an
 // Attachment, drawn by runtime/legacyeffects.js as particle emitters of its own (no script can reach them).
 defineClass('Fire', 'Instance', {
@@ -1067,8 +1271,16 @@ defineClass('UserGameSettings', 'Instance', {
 // place's scripts have run (so PlayerAdded handlers see it, as in Roblox).
 defineClass('Players', 'Instance', {
   creatable: false, service: true,
-  props: { LocalPlayer: ['Instance', null], RespawnTime: ['number', 5], CharacterAutoLoads: ['bool', true] },
+  props: { LocalPlayer: ['Instance', null], RespawnTime: ['number', 5], CharacterAutoLoads: ['bool', true], MaxPlayers: ['number', 1], PreferredPlayers: ['number', 1], BubbleChat: ['bool', true], ClassicChat: ['bool', false], UseStrafingAnimations: ['bool', false] },
   methods: {
+    // Names and ids: only the players in this game are known (OURS: there's no Roblox account service to ask), others
+    // fail as an unknown user does. A thumbnail: the rbxthumb:// address Roblox documents (OURS: not drawn yet).
+    GetNameFromUserIdAsync(self, id) { const p = self.children.find(c => c.ClassName === 'Player' && c.props.UserId === id); if (!p) throw new Error('Players:GetNameFromUserIdAsync() failed: Unknown user'); return [p.props.Name]; },
+    GetUserIdFromNameAsync(self, name) { const p = self.children.find(c => c.ClassName === 'Player' && String(c.props.Name).toLowerCase() === String(name).toLowerCase()); if (!p) throw new Error('Players:GetUserIdFromNameAsync() failed: Unknown user'); return [p.props.UserId]; },
+    GetUserThumbnailAsync(self, id, type, size) {
+      const t = enumName(type) || 'HeadShot', n = (/(\d+)x\d+/.exec(enumName(size) || '') || [0, 150])[1];
+      return [`rbxthumb://type=${t === 'HeadShot' ? 'AvatarHeadShot' : t === 'AvatarBust' ? 'AvatarBust' : 'Avatar'}&id=${id}&w=${n}&h=${n}`, true];
+    },
     GetPlayers(self) { return [self.children.filter(c => c.ClassName === 'Player')]; },
     GetPlayerFromCharacter(self, m) { return [self.children.find(p => p.ClassName === 'Player' && m && p.props.Character === m) || null]; },
     GetPlayerByUserId(self, id) { return [self.children.find(p => p.ClassName === 'Player' && p.props.UserId === id) || null]; },
@@ -1129,10 +1341,32 @@ defineClass('UserInputService', 'Instance', {
     GetConnectedGamepads() { return [[]]; }, GetNavigationGamepads() { return [[]]; }, GetSupportedGamepadKeyCodes() { return [[]]; }, GetGamepadState() { return [[]]; },
     GetGamepadConnected() { return [false]; }, IsGamepadButtonDown() { return [false]; }, GamepadSupports() { return [false]; }, IsNavigationGamepad() { return [false]; },
     SetNavigationGamepad() { return []; }, RecenterUserHeadCFrame() { return []; },
+    // ContextActionService's (luau/lib_callbacks.h): an input it was handed, after its actions; sunk, a key it took.
+    __FireInput(self, ev, io, processed, sunk) {
+      if (io instanceof Instance && self.dm.hooks.input && enumName(io.props.UserInputType) === 'Keyboard') self.dm.hooks.input.casSink(enumName(io.props.KeyCode), ev, !!sunk);
+      self.dm.fire(self, ev, [io, !!processed]); return [];
+    },
   },
   events: ['InputBegan', 'InputChanged', 'InputEnded', 'JumpRequest', 'LastInputTypeChanged', 'PointerAction', 'TextBoxFocused', 'TextBoxFocusReleased',
     'TouchStarted', 'TouchMoved', 'TouchEnded', 'TouchTap', 'TouchTapInWorld', 'TouchLongPress', 'TouchPan', 'TouchPinch', 'TouchRotate', 'TouchSwipe', 'TouchDrag',
     'WindowFocused', 'WindowFocusReleased', 'GamepadConnected', 'GamepadDisconnected', 'DeviceAccelerationChanged', 'DeviceGravityChanged', 'DeviceRotationChanged'],
+});
+// ContextActionService (classes/ContextActionService.yaml): its methods are written in Luau (luau/lib_callbacks.h), as an
+// action's function can't cross to the engine; these stubs only make them members. The engine keeps which inputs some
+// action is bound to (__SetBound: "K:<KeyCode>" or "T:<UserInputType>"), and runtime/input.js hands those to the Luau
+// side through __Input. __CancelObject: the InputObject a Cancel comes with (KeyCode Unknown, UserInputType None).
+// LocalToolEquipped / LocalToolUnequipped: a Tool entering or leaving the local player's Character (setParent).
+const casStub = () => [];
+defineClass('ContextActionService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    BindAction: casStub, BindActionAtPriority: casStub, BindActionToInputTypes: casStub, UnbindAction: casStub, UnbindAllActions: casStub,
+    GetBoundActionInfo: casStub, GetAllBoundActionInfo: casStub, GetButton: casStub, SetTitle: casStub, SetImage: casStub, SetPosition: casStub,
+    SetDescription: casStub, BindActivate: casStub, UnbindActivate: casStub, GetCurrentLocalToolIcon: casStub,
+    __SetBound(self, list) { self.bound = new Set((list instanceof LuaTable ? list.list() : Array.isArray(list) ? list : []).filter(k => typeof k === 'string')); return []; },
+    __CancelObject(self) { const o = new Instance(self.dm, 'InputObject'); Object.assign(o.props, { UserInputType: 'None', KeyCode: 'Unknown', UserInputState: 'Cancel' }); return [o]; },
+  },
+  events: ['LocalToolEquipped', 'LocalToolUnequipped', '__Input'],
 });
 // UserInputService:GetStringForKeyCode on a US QWERTY layout (OURS: the browser's layout isn't read): a key that types a
 // character gives the character its key types unshifted (Q "Q", Equals "=", At "2", the docs' examples), Space " ";
@@ -1155,6 +1389,10 @@ defineClass('Humanoid', 'Instance', {
     HipHeight: ['number', 2], Jump: ['bool', false], MoveDirection: ['Vector3', [0, 0, 0]], FloorMaterial: ['Enum.Material', 'Air'],
     WalkToPoint: ['Vector3', [0, 0, 0]], WalkToPart: ['Instance', null],
     PlatformStand: ['bool', false], Sit: ['bool', false], SeatPart: ['Instance', null], EvaluateStateMachine: ['bool', true], BreakJointsOnDeath: ['bool', true], RequiresNeck: ['bool', true],
+    // RootPart (read-only): its character's HumanoidRootPart. Kept (OURS: not acted on yet): AutoRotate, CameraOffset,
+    // DisplayName, the name and health display settings, TargetPoint, AutomaticScalingEnabled.
+    RootPart: ['Instance', null], AutoRotate: ['bool', true], CameraOffset: ['Vector3', [0, 0, 0]], DisplayName: ['string', ''], TargetPoint: ['Vector3', [0, 0, 0]], AutomaticScalingEnabled: ['bool', true],
+    DisplayDistanceType: ['Enum.HumanoidDisplayDistanceType', 'Viewer'], NameDisplayDistance: ['number', 100], HealthDisplayDistance: ['number', 100], HealthDisplayType: ['Enum.HumanoidHealthDisplayType', 'DisplayWhenDamaged'], NameOcclusion: ['Enum.NameOcclusion', 'OccludeAll'],
   },
   methods: {
     // States (classes/Humanoid.yaml, Enum.HumanoidStateType; runtime/humevents.js works out each step's): GetState the
@@ -1163,6 +1401,22 @@ defineClass('Humanoid', 'Instance', {
     // follows the body again); SetStateEnabled(state, false) keeps it out: Jumping, Climbing and Swimming disabled stop
     // the controller doing them, Dead disabled keeps a Humanoid at Health 0 alive (StateEnabledChanged fires).
     GetState(self) { return [enumItem('HumanoidStateType', self.humState || 'None')]; },
+    // GetLimb / GetBodyPartR15: which limb or R15 body part a part of its character is, by name (Unknown otherwise).
+    GetLimb(self, part) {
+      if (!(part instanceof Instance)) throw new Error('Unable to cast value to Object');
+      const n = { Head: 'Head', Torso: 'Torso', 'Left Arm': 'LeftArm', 'Right Arm': 'RightArm', 'Left Leg': 'LeftLeg', 'Right Leg': 'RightLeg' }[part.props.Name];
+      return [enumItem('Limb', part.parent === self.parent && n ? n : 'Unknown')];
+    },
+    GetBodyPartR15(self, part) {
+      if (!(part instanceof Instance)) throw new Error('Unable to cast value to Object');
+      const n = part.props.Name === 'HumanoidRootPart' ? 'RootPart' : part.props.Name;
+      return [enumItem('BodyPartR15', part.parent === self.parent && n in ENUMS.BodyPartR15 && n !== 'Unknown' ? n : 'Unknown')];
+    },
+    // GetMoveVelocity: the velocity it's walking at, MoveDirection x WalkSpeed (OURS: Roblox's page doesn't say more).
+    GetMoveVelocity(self) { const d = self.props.MoveDirection, w = self.props.WalkSpeed; return [new V3(d.x * w, d.y * w, d.z * w)]; },
+    // Accessories (OURS: no Accessory class yet, so none to find; RemoveAccessories removes any by that class name).
+    GetAccessories(self) { return [self.parent ? self.parent.children.filter(c => c.ClassName === 'Accessory') : []]; },
+    RemoveAccessories(self) { if (self.parent) for (const c of self.parent.children.slice()) if (c.ClassName === 'Accessory') self.dm.destroy(c); return []; },
     ChangeState(self, st) {
       const name = enumName(st);
       if (!(name in ENUMS.HumanoidStateType)) throw new Error('Unable to cast value to HumanoidStateType');
@@ -1707,8 +1961,8 @@ defineClass('Explosion', 'Instance', {
 });
 // ForceField (classes/ForceField.yaml): its parent model's parts are kept from explosions' kill (Explosion), and
 // Humanoid:TakeDamage does nothing to a character holding one; under a part, it keeps that part's joints only if the
-// part at the joint's other end is guarded too. Visible: its particles (runtime/legacyeffects.js). Spawning doesn't
-// make one yet (SpawnLocation.Duration).
+// part at the joint's other end is guarded too. Visible: its particles (runtime/legacyeffects.js). A character
+// spawning on a SpawnLocation gets one for its Duration (runtime/players.js).
 defineClass('ForceField', 'Instance', { props: { Visible: ['bool', true] } });
 const shielded = inst => { for (let a = inst; a; a = a.parent) if (a.children.some(c => c.ClassName === 'ForceField')) return true; return false; };
 // A part a ForceField guards: one under the part itself, or under a Model it's in.
@@ -1815,6 +2069,7 @@ export class Instance {
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = DEFAULT_NAMES[cls] || cls;
     if (isA(cls, 'BasePart')) defineBrickColor(this.props);
+    if (cls === 'BodyColors') for (const k of BODY_BRICK) Object.defineProperty(this.props, k, { enumerable: true, configurable: true, get() { return brickColorOf(this[k + '3']); }, set(v) { if (v instanceof BrickColor) this[k + '3'] = v.color; } });
     if (cls === 'Terrain') this.voxels = new Voxels();
     this.handle = dm.register(this);
   }
@@ -1829,6 +2084,7 @@ export class DataModel {
     this.pendingImpulses = []; // [part, impulse, at | null, angular]: runtime/world.js applies them before physics
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
+    this.listening = new Map(); // ev -> connections to it anywhere (so tree events skip walks nobody hears)
     this.nextConn = 1;
     this.onFire = null; // (ref, args) -> void, set by the Luau bridge
     // Roblox's own UI is opt-in here (unlike Roblox): a project shows the player
@@ -1918,6 +2174,7 @@ export class DataModel {
     const byEv = this.connsOf.get(inst);
     if (!byEv.has(ev)) byEv.set(ev, new Set());
     byEv.get(ev).add(id);
+    this.listening.set(ev, (this.listening.get(ev) || 0) + 1);
     // A RemoteEvent's messages kept while nothing listened: delivered in order now (one each to a Wait()).
     const q = inst.queued && inst.queued[ev];
     while (q && q.length && byEv.get(ev).size) this.fire(inst, ev, q.shift());
@@ -1928,16 +2185,33 @@ export class DataModel {
     const c = this.conns.get(id);
     if (!c) return;
     this.conns.delete(id);
-    this.connsOf.get(c.inst)?.get(c.ev)?.delete(id);
+    if (this.connsOf.get(c.inst)?.get(c.ev)?.delete(id)) this.listening.set(c.ev, (this.listening.get(c.ev) || 1) - 1);
+  }
+  // Instance.DescendantRemoving / DescendantAdded (classes/Instance.yaml): on each ancestor lost (before the change) or
+  // gained (after), for the instance, then its descendants (OURS: nearest ancestor first). AncestryChanged(child,
+  // parent) on the instance and every descendant. Walked only when something listens.
+  hears(inst, ev) { const ids = this.connsOf.get(inst)?.get(ev); return !!(ids && ids.size); }
+  anyHear(ev) { return (this.listening.get(ev) || 0) > 0; }
+  treeEvent(from, lost, ev, inst) {
+    if (!this.anyHear(ev)) return;
+    const heard = []; for (let a = from; a; a = a.parent) if (lost(a) && this.hears(a, ev)) heard.push(a);
+    if (!heard.length) return;
+    const all = [], walk = i => { all.push(i); for (const c of i.children) walk(c); }; walk(inst);
+    for (const a of heard) for (const d of all) this.fire(a, ev, [d]);
   }
   setParent(inst, p) {
     if (inst.destroyed) throw new Error(`The Parent property of ${inst.Name} is locked, current parent: NULL, new parent ${p ? p.Name : 'NULL'}`);
     if (inst.parent === p) return;
     if (p && (p === inst || isDescendant(p, inst))) throw new Error(`Attempt to set ${inst.Name}.Parent to a descendant`);
     const old = inst.parent, wasIn = this.inGame(inst);
+    const keeps = new Set(); for (let a = p; a; a = a.parent) keeps.add(a); // (p and its ancestors: still ancestors after)
+    if (old) this.treeEvent(old, a => !keeps.has(a), 'DescendantRemoving', inst);
     if (old) { old.children.splice(old.children.indexOf(inst), 1); this.fire(old, 'ChildRemoved', [inst]); }
+    const had = new Set(); for (let a = old; a; a = a.parent) had.add(a);
     inst.parent = p;
     if (p) { p.children.push(inst); this.fire(p, 'ChildAdded', [inst]); }
+    if (p) this.treeEvent(p, a => !had.has(a), 'DescendantAdded', inst);
+    if (this.anyHear('AncestryChanged')) { const walk = i => { if (this.hears(i, 'AncestryChanged')) this.fire(i, 'AncestryChanged', [inst, p]); for (const c of i.children) walk(c); }; walk(inst); }
     const isIn = this.inGame(inst);
     if (isIn !== wasIn) {
       if (this.tagged.size > 0) this.taggedMoved(inst, isIn);
@@ -1945,6 +2219,11 @@ export class DataModel {
     }
     if (inst.ClassName === 'Explosion' && !inst.went && p && isDescendant(inst, this.workspace)) (this.explosions || (this.explosions = [])).push(inst);
     if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
+    if (inst.ClassName === 'Tool' && this.services.ContextActionService) {
+      const lp = this.services.Players && this.services.Players.props.LocalPlayer, ch = lp && lp.props.Character;
+      if (ch && old === ch) this.fire(this.services.ContextActionService, 'LocalToolUnequipped', [inst]);
+      if (ch && p === ch) this.fire(this.services.ContextActionService, 'LocalToolEquipped', [inst]);
+    }
     this.notify(inst, 'Parent');
     this.fire(inst, 'Changed', ['Parent']);
   }
@@ -1957,7 +2236,7 @@ export class DataModel {
     inst.destroyed = true;
     // Its connections end (Roblox: Connected becomes false); their Luau refs are released by the binding.
     const gone = [];
-    for (const ids of (this.connsOf.get(inst) || new Map()).values()) for (const id of ids) { const c = this.conns.get(id); if (c && c.ref > 0) gone.push(c.ref); this.conns.delete(id); }
+    for (const ids of (this.connsOf.get(inst) || new Map()).values()) for (const id of ids) { const c = this.conns.get(id); if (c && c.ref > 0) gone.push(c.ref); if (c) this.listening.set(c.ev, (this.listening.get(c.ev) || 1) - 1); this.conns.delete(id); }
     this.connsOf.delete(inst);
     if (gone.length) this.onRelease && this.onRelease(gone);
     if (inst.callbacksSet) { inst.callbacksSet = null; this.onForget && this.onForget(inst.handle); } // (the Luau side drops its functions)
@@ -1984,6 +2263,8 @@ export class DataModel {
     // A part's BrickColor sets its Color; naming the BrickColor its Color is already nearest changes
     // nothing, so a custom Color survives props copied one by one (scripts always set: host.newindex).
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
+    if (inst.ClassName === 'BodyColors' && BODY_BRICK.includes(key)) { if (!(value instanceof BrickColor)) return; key = key + '3'; value = value.color; }
+    if (inst.ClassName === 'Model' && key === 'WorldPivot') inst.pivotSet = true;
     if (inst.ClassName === 'Attachment' && (key === 'WorldCFrame' || key === 'WorldPosition' || key === 'WorldOrientation')) {
       // A world placement becomes the local one under the part.
       const w = this.attachmentWorld(inst).WorldCFrame;
@@ -2030,6 +2311,12 @@ export class DataModel {
     this.notify(inst, key);
     if (isA(inst.ClassName, 'ValueBase')) { if (key === 'Value') this.fire(inst, 'Changed', [value]); }
     else this.fire(inst, 'Changed', [key]);
+    if ((key === 'Text' || key === 'RichText') && 'ContentText' in inst.props) this.syncContentText(inst);
+  }
+  syncContentText(inst) {
+    const ct = contentText(inst.props.Text, inst.props.RichText);
+    if (inst.props.ContentText === ct) return;
+    inst.props.ContentText = ct; this.notify(inst, 'ContentText'); this.fire(inst, 'Changed', ['ContentText']);
   }
   // A part's placement: CFrame is the truth; Position and Orientation are
   // views of it, and setting any one updates the others (as in Roblox, where
@@ -2065,6 +2352,18 @@ export class DataModel {
     if (inst.ClassName === 'PlayerMouse' && (key === 'Hit' || key === 'Target' || key === 'TargetSurface' || key === 'Origin')) { if (this.hooks.mouseRead) this.hooks.mouseRead(inst); return; }
     if (ASSEMBLY_READS.has(key)) this.assemblies.flush();
     if (inst.ClassName === 'Attachment' && key.startsWith('World')) this.attachmentWorld(inst);
+    if (isA(inst.ClassName, 'BasePart')) {
+      if (key === 'Mass') inst.props.Mass = partMass(inst);
+      else if (key === 'CenterOfMass') inst.props.CenterOfMass = new V3(...centerOfMass(inst));
+      else if (key === 'AssemblyCenterOfMass') inst.props.AssemblyCenterOfMass = new V3(...assemblyCOM(inst));
+      else if (key === 'ExtentsCFrame') inst.props.ExtentsCFrame = inst.props.CFrame;
+      else if (key === 'ExtentsSize') inst.props.ExtentsSize = inst.props.Size;
+    }
+    if (inst.ClassName === 'Model' && key === 'WorldPivot' && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
+    if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
+    if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
+    if (inst.ClassName === 'Workspace' && key === 'DistributedGameTime') inst.props.DistributedGameTime = this.clock || 0;
+    if (inst.ClassName === 'RunService' && key === 'FrameNumber') inst.props.FrameNumber = this.frames || 0;
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (q.props.Massless && q !== a.root ? 0 : partMass(q)), 0) : partMass(inst); }
   }
   // An attachment's frame in the world: its part's CFrame times its own (refreshed on every read).
@@ -2411,7 +2710,7 @@ export class DataModel {
   }
   // The game's clock moves on (runtime/play.js each frame): Debris items whose time has come go.
   stepClock(dt) {
-    this.clock = (this.clock || 0) + dt;
+    this.clock = (this.clock || 0) + dt; this.frames = (this.frames || 0) + 1;
     if (this.explosions && this.explosions.length) for (const e of this.explosions.splice(0)) { if (e.went || e.destroyed || !isDescendant(e, this.workspace)) continue; e.went = this.clock; detonate(this, e); (this.spent || (this.spent = [])).push(e); }
     if (this.spent && this.spent.length) this.spent = this.spent.filter(e => { if (this.clock - e.went < 3) return true; if (!e.destroyed && e.parent) this.setParent(e, null); return false; });
     if (this.playingSounds.size) this.stepSounds(dt);
@@ -2485,12 +2784,20 @@ export const STUDIO_OWN = new Map([
 ]);
 const ASSEMBLY_READS = new Set(['CFrame', 'Position', 'Orientation', 'AssemblyRootPart', 'AssemblyMass', 'Active', 'ChildName']);
 // A part's mass, as World's bodies have it (runtime/world.js): density x the shape's own volume.
+// ContentText (TextLabel's docs): Text as drawn. With RichText its tags go (<br /> a new line), comments too, and its
+// escapes (&lt; &gt; &quot; &apos; &amp;) are read.
+export function contentText(text, rich) {
+  text = String(text);
+  if (!rich) return text;
+  return text.replace(/<!--[\s\S]*?-->/g, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/?(b|i|u|s|font|stroke|mark|uppercase|uc|smallcaps|sc)\b[^>]*>/gi, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
 export function partMass(p) {
   const P = p.props, S = P.Size, density = (PHYSICAL[P.Material] || PHYSICAL.Plastic)[0], wedge = p.ClassName === 'WedgePart' || P.Shape === 'Wedge';
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'Humanoid.RootPart', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

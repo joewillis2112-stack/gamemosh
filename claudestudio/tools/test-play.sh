@@ -73,7 +73,13 @@ run --noshots --scenario test/scenarios/explosions.mjs
 run --noshots --scenario test/scenarios/specialmeshes.mjs
 run --noshots --scenario test/scenarios/ribbons.mjs
 run --noshots --scenario test/scenarios/bodymovers.mjs
-run --noshots --scenario test/scenarios/legacyeffects.mjs
+run --noshots --spawnff --scenario test/scenarios/legacyeffects.mjs
+run --noshots --scenario test/scenarios/contextactions.mjs
+run --noshots --phone --scenario test/scenarios/contextactions.mjs
+run --noshots --scenario test/scenarios/seats.mjs
+run --noshots --scenario test/scenarios/autosize.mjs
+run --noshots --scenario test/scenarios/prompts.mjs
+run --noshots --scenario test/scenarios/gui-extras.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs

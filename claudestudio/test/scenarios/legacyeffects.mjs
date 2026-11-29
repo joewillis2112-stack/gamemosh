@@ -2,13 +2,16 @@
 // two (outer flames in Color, an additive inner core in SecondaryColor), rising with positive Heat and falling with
 // negative; Smoke rises at RiseVelocity in its Color; Sparkles.Color sets SparkleColor; under an Attachment they come
 // from its place; Enabled false lets the last particles finish; removing the effect clears them at once; no
-// ParticleEmitter shows up among the part's children. A visible ForceField in a Model glows around its Torso.
+// ParticleEmitter shows up among the part's children. A visible ForceField in a Model glows around its Torso. The
+// character spawned on the SpawnLocation holds a ForceField for its Duration.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
   const run = async src => { await t.eval(s => window.studio.vm.run('fx', s), src); await t.sim(1); };
   const said = tag => (t.logs.filter(l => l.includes(`[luau] ${tag} `)).pop() || '').replace(new RegExp(`^.*\\[luau\\] ${tag} ?`), '');
   await t.sim(10);
+  await run(`local ch = game.Players.LocalPlayer.Character local ff = ch and ch:FindFirstChildOfClass("ForceField") print("spawnff", ff ~= nil, ff and ff.Visible, workspace:FindFirstChildOfClass("SpawnLocation").Duration)`);
+  const spawnFF = said('spawnff');
   await run(`local function part(name, x) local p = Instance.new("Part") p.Name = name p.Anchored = true p.Size = Vector3.new(2, 2, 2) p.CFrame = CFrame.new(x, 6, -20) p.Parent = workspace return p end
     Instance.new("Fire").Parent = part("Up", -12)
     local f = Instance.new("Fire") f.Heat = -9 f.Parent = part("Down", -6)
@@ -51,5 +54,9 @@ export default async function (t) {
   await t.sim(120);
   const s3 = await state();
   check(s3.Up && s3.Up.n === 0, `two seconds later the disabled fire's last flames have finished (${s3.Up && s3.Up.n})`);
+  // The spawn's ForceField: there at first, gone after the SpawnLocation's Duration (10 s).
+  await t.sim(420);
+  await run(`print("spawnff2", game.Players.LocalPlayer.Character:FindFirstChildOfClass("ForceField") == nil)`);
+  check(spawnFF === 'true true 10' && said('spawnff2') === 'true', `spawned on a SpawnLocation: a visible ForceField, gone after its Duration of 10 s (${spawnFF}; ${said('spawnff2')})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }

@@ -38,7 +38,9 @@ page.on('response', r => { if (r.status() >= 400) logs.push('error ' + r.status(
 const quality = opt('quality', phone ? 'phone' : 'high'); // a fidelity tier (web/runtime/quality.js)
 const variant = (phone ? '-phone' : '') + (opt('quality') ? '-' + quality : ''); // goldens/play/<name><variant>.png
 // --quality auto: no tier given, so the page picks it (the player's setting or Automatic).
-const q = new URLSearchParams({ test: '1', ...(quality === 'auto' ? {} : { quality }) });
+// --spawnff: keep the ForceField a SpawnLocation gives (off by default here: its sparkles move from frame to frame, and
+// most scenes and goldens are shot at the spawn in its first 10 s).
+const q = new URLSearchParams({ test: '1', ...(quality === 'auto' ? {} : { quality }), ...(args.includes('--spawnff') ? {} : { spawnff: '0' }) });
 if (opt('place')) q.set('place', '../' + opt('place'));
 if (opt('skin')) q.set('skin', '../' + opt('skin'));
 if (opt('character')) q.set('character', '../' + opt('character'));
@@ -72,6 +74,12 @@ const api = {
     else { console.log(`golden ${name}: ${(r.frac * 100).toFixed(3)}% pixels differ, mean ${r.mean.toFixed(3)}/255`); if (!r.ok) mismatches.push(name); }
   },
   async eval(fn, arg) { return page.evaluate(fn, arg); },
+  // Step until a page log line includes `text` (a place script saying it's loaded; at most 60 x 10 frames), then restart
+  // the player's animations: loading takes a varying number of frames, which would leave the idle sway anywhere.
+  async waitLog(text) {
+    for (let i = 0; i < 60 && !logs.some(l => l.includes(text)); i++) { await api.sim(10); await page.waitForTimeout(100); }
+    await page.evaluate(() => window.studio.restartAnimations && window.studio.restartAnimations());
+  },
   // Load the page again with extra query parameters (e.g. { character: '../x.glb' }).
   reload: load,
 };

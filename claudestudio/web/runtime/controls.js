@@ -10,6 +10,7 @@
 //    20 px (both x2 when the screen's short side > 500 px); a jump button
 //    bottom right; drag elsewhere to turn 1°/px (vertical x0.66), pinch to zoom.
 
+import { KEYCODES } from './input.js';
 const DEG = Math.PI / 180;
 const css = `
 .cs-stick{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
@@ -187,7 +188,7 @@ export class Controls {
     let x = 0, y = 0, jump = false, touch = false;
     if (this.override) { [x, y] = this.override.move || [0, 0]; jump = !!this.override.jump; touch = !!this.override.touch; }
     else {
-      const k = c => this.keys.has(c);
+      const k = c => this.keys.has(c) && !(this.casSunk && this.casSunk.has(KEYCODES[c])); // (not a key a ContextActionService action sank: runtime/input.js)
       // Left/Right arrows turn the camera 120°/s (Roblox); A/D strafe.
       const turn = (k('ArrowLeft') ? 1 : 0) - (k('ArrowRight') ? 1 : 0);
       if (turn) this.camera.turn(turn * 120 * DEG * dt, 0, false);
@@ -198,6 +199,6 @@ export class Controls {
       jump = k('Space') || [...this.touches.values()].some(v => v.kind === 'jump');
     }
     const { forward, right } = this.camera.basis();
-    return { dx: right.x * x + forward.x * y, dz: right.z * x + forward.z * y, jump, touch };
+    return { dx: right.x * x + forward.x * y, dz: right.z * x + forward.z * y, jump, touch, x, y }; // (x, y: the input itself, right and forward: a VehicleSeat's Steer and Throttle)
   }
 }

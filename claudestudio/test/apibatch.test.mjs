@@ -97,6 +97,56 @@ print("misc", inset1.Y, inset2.Y)
 `);
 frame(2);
 check(said('misc')[0] === '58 0', `PreloadAsync yields and comes back; GetGuiInset (0, 58) and (0, 0) (${said('misc')[0]})`);
+{ const P = dm.service('Players'); if (!P.props.LocalPlayer) { const pl = new Instance(dm, 'Player'); pl.props.Name = 'Tester'; pl.props.UserId = 77; dm.setParent(pl, P); P.props.LocalPlayer = pl; } }
+// Core gaps (tools/api-gaps.mjs): BasePart's physics readouts, network ownership, pivots; Model pivot and scale;
+// BodyColors' BrickColor views; Humanoid helpers; Workspace and Players members.
+vm.run('core', `
+local function fmt(v) return string.format("%.3f,%.3f,%.3f", v.X, v.Y, v.Z) end
+local a = Instance.new("Part") a.Size = Vector3.new(4, 1, 2) a.CFrame = CFrame.new(0, 10, 0) a.Parent = workspace
+local w = Instance.new("WedgePart") w.Size = Vector3.new(2, 3, 6) w.CFrame = CFrame.new(10, 0, 0) w.Anchored = true w.Parent = workspace
+local b = Instance.new("Part") b.Size = Vector3.new(4, 1, 2) b.CFrame = CFrame.new(4, 10, 0) b.Parent = workspace
+local wc = Instance.new("WeldConstraint") wc.Part0 = a wc.Part1 = b wc.Parent = a
+print("mass", string.format("%.2f", a.Mass), fmt(a.CenterOfMass), fmt(w.CenterOfMass), fmt(a.AssemblyCenterOfMass), pcall(function() a.Mass = 3 end))
+print("own", pcall(function() a:SetNetworkOwner(nil) end), a:GetNetworkOwner(), (pcall(function() w:SetNetworkOwner(nil) end)), a:IsGrounded(), w:IsGrounded(), w:CanSetNetworkOwnership())
+local nc = Instance.new("NoCollisionConstraint") nc.Part0 = a nc.Part1 = w nc.Parent = workspace
+print("nocol", #a:GetNoCollisionConstraints(), #b:GetNoCollisionConstraints())
+local r = Instance.new("Part") r.Anchored = true r.Size = Vector3.new(2, 2, 2) r.CFrame = CFrame.new(0, 0, 50) r.Parent = workspace
+print("resize", r:Resize(Enum.NormalId.Top, 2), fmt(r.Size), fmt(r.Position), r:Resize(Enum.NormalId.Left, -5))
+r.PivotOffset = CFrame.new(0, 2, 0)
+local pv = r:GetPivot() r:PivotTo(CFrame.new(5, 5, 5))
+print("pivot", fmt(pv.Position), fmt(r.Position))
+local m = Instance.new("Model") m.Parent = workspace
+local p1 = Instance.new("Part") p1.Anchored = true p1.Size = Vector3.new(2, 2, 2) p1.CFrame = CFrame.new(10, 0, 0) p1.Parent = m
+local p2 = Instance.new("Part") p2.Anchored = true p2.Size = Vector3.new(2, 2, 2) p2.CFrame = CFrame.new(20, 0, 0) p2.Parent = m
+local wp0 = m.WorldPivot
+m:TranslateBy(Vector3.new(0, 5, 0))
+m.WorldPivot = CFrame.new(10, 5, 0)
+m:ScaleTo(2)
+print("model", fmt(wp0.Position), fmt(p1.Position), fmt(p2.Position), fmt(p2.Size), m:GetScale(), fmt(m:GetPivot().Position))
+local bc = Instance.new("BodyColors") bc.HeadColor = BrickColor.new("Bright red")
+print("bc", bc.HeadColor3 == BrickColor.new("Bright red").Color, bc.HeadColor.Name)
+local ch = Instance.new("Model") ch.Parent = workspace
+local root = Instance.new("Part") root.Name = "HumanoidRootPart" root.Parent = ch
+local arm = Instance.new("Part") arm.Name = "Left Arm" arm.Parent = ch
+local lua = Instance.new("Part") lua.Name = "LeftUpperArm" lua.Parent = ch
+local hum = Instance.new("Humanoid") hum.Parent = ch
+print("hum", hum.RootPart == root, hum:GetLimb(arm).Name, hum:GetLimb(root).Name, hum:GetBodyPartR15(lua).Name, hum:GetBodyPartR15(root).Name, fmt(hum:GetMoveVelocity()), #hum:GetAccessories())
+local t = workspace:GetServerTimeNow()
+print("ws", math.abs(t - os.time()) < 5, workspace:GetRealPhysicsFPS(), workspace.StreamingEnabled)
+local me = game.Players.LocalPlayer
+print("names", game.Players:GetNameFromUserIdAsync(me.UserId) == me.Name, game.Players:GetUserIdFromNameAsync(me.Name) == me.UserId, (pcall(function() return game.Players:GetNameFromUserIdAsync(987654) end)), (game.Players:GetUserThumbnailAsync(me.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)))
+`);
+frame(2);
+check(/^5\.60 0\.000,0\.000,0\.000 0\.000,-0\.500,1\.000 2\.000,10\.000,0\.000 false .*Unable to assign property Mass\. Property is read only$/.test(said('mass')[0] || ''), `Mass (Plastic 0.7 x 8), CenterOfMass (a block 0, a wedge its centroid), AssemblyCenterOfMass of two welded parts; Mass read-only (${said('mass')[0]})`);
+check(said('own')[0] === 'true nil false false true false Cannot change network ownership of anchored part.', `network ownership: kept for loose parts, refused for anchored ones; IsGrounded (${said('own')[0]})`);
+check(said('nocol')[0] === '1 0', `GetNoCollisionConstraints (${said('nocol')[0]})`);
+check(said('resize')[0] === 'true 2.000,4.000,2.000 0.000,1.000,50.000 false', `Resize(Top, 2) grows it upward, the bottom kept; too small: false (${said('resize')[0]})`);
+check(said('pivot')[0] === '0.000,3.000,50.000 5.000,3.000,5.000', `PivotOffset: GetPivot is CFrame * PivotOffset, PivotTo places the pivot (${said('pivot')[0]})`);
+check(said('model')[0] === '15.000,0.000,0.000 10.000,5.000,0.000 30.000,5.000,0.000 4.000,4.000,4.000 2 10.000,5.000,0.000', `WorldPivot: the box's centre until set; TranslateBy; ScaleTo(2) about the set pivot doubles sizes and offsets; GetScale (${said('model')[0]})`);
+check(said('bc')[0] === 'true Bright red', `BodyColors.HeadColor sets HeadColor3 (${said('bc')[0]})`);
+check(said('hum')[0] === 'true LeftArm Unknown LeftUpperArm RootPart 0.000,0.000,0.000 0', `Humanoid RootPart, GetLimb, GetBodyPartR15, GetMoveVelocity, GetAccessories (${said('hum')[0]})`);
+check(said('ws')[0] === 'true 60 false', `Workspace:GetServerTimeNow is the Unix time; GetRealPhysicsFPS; StreamingEnabled (${said('ws')[0]})`);
+check(/^true true false rbxthumb:\/\/type=AvatarHeadShot&id=\d+&w=420&h=420$/.test(said('names')[0] || ''), `Players: names and ids of players here; an unknown id fails; a thumbnail address (${said('names')[0]})`);
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

@@ -6,9 +6,11 @@
 // (NumberLocalization isn't published), no status icons or player dropdown, and
 // the phone layout (the desktop panel with one stat column, Roblox's small-screen cap).
 
+import { BrickColor } from '../brickcolor.js';
+
 // LayoutValues (CreateLayoutValues.lua, desktop).
 const L = {
-  pad: 4, topBar: 58, rowH: 40, titleH: 20, capH: 4, statW: 66, extra: 16,
+  pad: 4, topBar: 58, rowH: 40, titleH: 20, capH: 4, statW: 66, extra: 16, teamH: 24, teamPad: 15, teamAlpha: 0.5,
   entryBase: 150, entryPerStat: 11, maxStats: 4, maxStatsSmall: 1,
   iconPad: 12, icon: 16, headerPad: 15, statPad: 4, dropDown: 304,
 };
@@ -119,19 +121,41 @@ export class PlayerList {
         cell(entry, 'Players', 'left', MUTED, 500, HEADER_PX, L.headerPad) + cols.map(c => cell(L.statW, c.name, 'center', MUTED, 500, HEADER_PX)).join('') + '</div></div>';
     }
     h += `<div style="background:${PANEL};max-height:${Math.max(0, Math.floor(H / 2) - 2 * L.capH - (n ? L.titleH : 0))}px;overflow-y:auto;scrollbar-width:thin">`;
-    for (const p of rows) {
-      const me = p === local, color = me ? EMPHASIS : DEFAULT, weight = me ? 500 : 400;
-      const nameW = Math.max(0, entry - L.iconPad * 2 - L.icon);
-      h += `<div data-pl="row" data-name="${esc(p.props.Name)}" class="cs-pl-row" style="height:${L.rowH}px;display:flex;align-items:center">` +
-        `<div style="flex:none;width:${entry}px;display:flex;align-items:center;padding-left:${L.iconPad}px;box-sizing:border-box"><div style="flex:none;width:${L.icon}px;height:${L.icon}px;margin-right:${L.iconPad}px"></div>` +
-        cell(nameW, p.props.DisplayName || p.props.Name, 'left', color, weight, NAME_PX) + '</div>' +
-        cols.map(c => cell(L.statW, formatStat(this.statOf(p, c.name)), 'center', color, 500, NAME_PX, L.statPad)).join('') +
-        `<div style="flex:none;width:${L.extra}px"></div></div>`;
+    // Teams (TeamListContainer, TeamListView, TeamEntryView at v0.719): each Team in the Teams service, in its order (OURS:
+    // Roblox's LeaderboardStore, which orders them, isn't published), as a 24 px row in its TeamColor at 0.5
+    // transparency across the panel, its name white (CaptionHeader) 15 px in, its players' stats summed in the columns
+    // (OURS); its players under it in row order, a 1 px Divider (white at 0.8 transparency) between two. Players on no
+    // team go under "Neutral" (White), shown only when a team exists and someone is on it; with no teams, no team row.
+    const teamSvc = this.dm.services.Teams, teams = teamSvc ? teamSvc.children.filter(c => c.ClassName === 'Team') : [];
+    const teamOf = p => !p.props.Neutral && p.props.Team && teams.includes(p.props.Team) ? p.props.Team : null;
+    const groups = teams.length
+      ? [...teams.map(tm => ({ name: tm.props.Name, color: tm.props.TeamColor || NEUTRAL, players: rows.filter(p => teamOf(p) === tm), team: true })), { name: 'Neutral', color: NEUTRAL, players: rows.filter(p => !teamOf(p)), team: false }].filter(g => g.team || g.players.length)
+      : [{ name: null, players: rows }];
+    const sum = (ps, name) => { let t, any = false; for (const p of ps) { const v = +this.statOf(p, name); if (this.statOf(p, name) !== undefined && Number.isFinite(v)) { t = (t || 0) + v; any = true; } } return any ? t : undefined; };
+    const nameW = Math.max(0, entry - L.iconPad * 2 - L.icon);
+    for (const g of groups) {
+      if (g.name !== null) {
+        const bg = `rgba(${Math.round(g.color.r * 255)},${Math.round(g.color.g * 255)},${Math.round(g.color.b * 255)},${1 - L.teamAlpha})`;
+        h += `<div data-pl="team" data-name="${esc(g.name)}" style="height:${L.teamH}px;display:flex;align-items:center;background:${bg}">` +
+          cell(entry, g.name, 'left', EMPHASIS, 500, NAME_PX, L.teamPad) + cols.map(c => cell(L.statW, formatStat(sum(g.players, c.name)), 'center', EMPHASIS, 500, NAME_PX, L.statPad)).join('') +
+          `<div style="flex:none;width:${L.extra}px"></div></div>`;
+      }
+      g.players.forEach((p, i) => {
+        const me = p === local, color = me ? EMPHASIS : DEFAULT, weight = me ? 500 : 400;
+        if (i > 0) h += '<div data-pl="divider" style="height:1px;background:rgba(255,255,255,0.2)"></div>';
+        h += `<div data-pl="row" data-name="${esc(p.props.Name)}" class="cs-pl-row" style="height:${L.rowH}px;display:flex;align-items:center">` +
+          `<div style="flex:none;width:${entry}px;display:flex;align-items:center;padding-left:${L.iconPad}px;box-sizing:border-box"><div style="flex:none;width:${L.icon}px;height:${L.icon}px;margin-right:${L.iconPad}px"></div>` +
+          cell(nameW, p.props.DisplayName || p.props.Name, 'left', color, weight, NAME_PX) + '</div>' +
+          cols.map(c => cell(L.statW, formatStat(this.statOf(p, c.name)), 'center', color, 500, NAME_PX, L.statPad)).join('') +
+          `<div style="flex:none;width:${L.extra}px"></div></div>`;
+      });
     }
     h += `</div><div style="height:${L.capH}px;background:${PANEL};border-radius:0 0 ${L.capH}px ${L.capH}px"></div>`;
     if (h !== this.html) { this.el.innerHTML = h; this.html = h; }
     Object.assign(this.el.style, { display: 'block', width: width + 'px' });
-    this.state = { width, entry, columns: cols.map(c => c.name), rows: rows.map(p => [p.props.Name, ...cols.map(c => formatStat(this.statOf(p, c.name)))]) };
+    this.state = { width, entry, columns: cols.map(c => c.name), rows: rows.map(p => [p.props.Name, ...cols.map(c => formatStat(this.statOf(p, c.name)))]),
+      teams: groups.filter(g => g.name !== null).map(g => ({ name: g.name, players: g.players.map(p => p.props.Name), stats: cols.map(c => formatStat(sum(g.players, c.name))) })) };
   }
 }
 const isNumberValue = c => c.ClassName === 'NumberValue' || c.ClassName === 'IntValue';
+const NEUTRAL = BrickColor.byName('White'); // LayoutValues.NeutralTeamColor, NeutralTeamName "Neutral"

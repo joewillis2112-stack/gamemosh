@@ -10,7 +10,7 @@
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
-  for (let i = 0; i < 60 && !t.logs.some(l => l.includes('atmosphere ready')); i++) { await t.sim(10); await t.page.waitForTimeout(100); }
+  await t.waitLog('atmosphere ready');
   const settle = () => t.eval(() => window.studio.lighting.settled());
   const run = async src => { await t.eval(s => window.studio.vm.run('atmo', s), src); await t.sim(1); await settle(); await t.sim(1); };
   const look = (yawDeg, pitchDeg = 0) => run(`local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable

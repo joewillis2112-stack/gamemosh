@@ -6,7 +6,7 @@
 // Humanoid's properties drive the controller. Health 0 fires Died, plays the
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, Instance, keepDescription, endWalk } from '../datamodel.js';
+import { V3, CF, Instance, keepDescription, endWalk, partMass } from '../datamodel.js';
 import { capsuleHits } from './shapes.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
@@ -25,6 +25,10 @@ export class Players {
     this.respawnAt = null;
     this.time = 0;
     dm.hooks.loadCharacter = player => this.spawn(player);
+    dm.hooks.sit = (seat, hum) => { if (hum === this.humanoid && !this.dead && !seat.props.Occupant && this.world.inWorkspace(seat)) { if (this.seated) this.unseat(false); this.seatOn(seat); } };
+    this.cooldown = new Map(); // seat -> when this character may sit on it again
+    this.seated = null; // { seat, weld }
+    this.driveInput = [0, 0]; // (play.js: the movement input, right and forward)
     dm.watch((inst, key) => this.changed(inst, key));
     // A SpawnLocation with AllowTeamChangeOnTouch (and Enabled) puts the player who touches it on its team.
     dm.onEvent((inst, ev, args) => {
@@ -64,7 +68,7 @@ export class Players {
     if (!s) return { foot: new Vector3(0, 0, 0), yaw: 0 };
     const P = s.props.Position, S = s.props.Size;
     // Roblox faces -Z at Orientation 0; the character's yaw 0 faces +Z.
-    return { foot: new Vector3(P.x, P.y + S.y / 2, P.z), yaw: (s.props.Orientation.y || 0) * DEG + Math.PI };
+    return { foot: new Vector3(P.x, P.y + S.y / 2, P.z), yaw: (s.props.Orientation.y || 0) * DEG + Math.PI, at: s };
   }
 
   get hasCharacter() { return !!this.humanoid && !this.removed; }
@@ -102,13 +106,17 @@ export class Players {
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterCharacterScripts'), model);
     this.model = model; this.humanoid = hum; this.root = root;
     this.dead = false; this.respawnAt = null; this.regenAt = null;
-    const { foot, yaw } = this.spawnPoint(player);
+    const { foot, yaw, at } = this.spawnPoint(player);
     this.char.respawn(foot, yaw);
     this.char.setVisible(true);
     this.syncRoot();
     this.body.update();
     player.props.Character = model;
     this.dm.setParent(model, this.dm.workspace);
+    // Spawned on a SpawnLocation with a Duration: a ForceField for that many seconds ("If Duration is zero, the
+    // ForceField will never be enabled"; classes/SpawnLocation.yaml, ForceField.yaml).
+    this.spawnFF = null;
+    if (at && at.props.Duration > 0 && !this.noSpawnForceField) { const ff = this.dm.create('ForceField'); this.dm.setParent(ff, model); this.spawnFF = { ff, until: (this.time || 0) + at.props.Duration }; }
     const cam = this.dm.workspace.props.CurrentCamera; // Roblox's camera scripts follow the new Humanoid
     if (cam && !cam.destroyed) this.dm.set(cam, 'CameraSubject', hum);
     // Each spawn: PlayerGui is emptied (except ScreenGuis with ResetOnSpawn off)
@@ -208,6 +216,7 @@ export class Players {
   // After the character steps: root part, events, touches, death and respawn.
   postStep(t) {
     this.time = t;
+    if (this.spawnFF && t >= this.spawnFF.until) { const f = this.spawnFF.ff; this.spawnFF = null; if (!f.destroyed && f.parent) this.dm.destroy(f); }
     if (this.pendingSpawn) { this.pendingSpawn = false; this.spawn(this.player); return; }
     if (!this.humanoid) return;
     // A script removed the character (Destroy, or parented it away): no body
@@ -230,6 +239,7 @@ export class Players {
     if (!this.dead) this.events.touches(c, this.humanoid, this.root, this.others());
     if (!this.dead) this.regen(t);
     if (!this.dead && c.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(this.humanoid, 'Health', 0);
+    this.seats(t);
     if (this.dead && this.respawnAt !== null && t >= this.respawnAt && this.service.props.CharacterAutoLoads) this.spawn(this.player);
   }
 
@@ -241,6 +251,88 @@ export class Players {
     if (t >= this.regenAt - 1e-6) {
       this.dm.set(this.humanoid, 'Health', Math.min(h.MaxHealth, h.Health + 0.01 * h.MaxHealth));
       this.regenAt += 1; // from the last mark, so the steps don't drift a frame late each time
+    }
+  }
+
+  // Seats (web/datamodel.js Seat, VehicleSeat): sitting down on touch, getting up, and driving a VehicleSeat's hinges.
+  seats(t) {
+    const H = this.humanoid.props, c = this.char;
+    if (this.seated) {
+      const { seat, weld } = this.seated;
+      if (c.wantsUp || this.dead || weld.destroyed || weld.parent !== seat || seat.destroyed || !this.world.inWorkspace(seat) || seat.props.Disabled || !H.Sit) this.unseat(c.wantsUp && !this.dead);
+      else if (seat.ClassName === 'VehicleSeat') this.drive(seat, this.driveInput);
+      return;
+    }
+    if (this.floorSit) { if (c.wantsUp || !H.Sit || this.dead) { this.floorSit = false; if (H.Sit) this.dm.set(this.humanoid, 'Sit', false); c.stand(c.wantsUp && !this.dead); } return; }
+    if (this.dead) return;
+    for (const part of this.events.touching) if ((part.ClassName === 'Seat' || part.ClassName === 'VehicleSeat') && !part.props.Disabled && !part.props.Occupant && !((this.cooldown.get(part) || 0) > t)) { this.seatOn(part); return; }
+    // Sit set true with no seat: down where it stands until it jumps (OURS: Roblox's "trip over").
+    if (H.Sit) { this.floorSit = true; const cf = this.root.props.CFrame, low = new CF([cf.x, cf.y - 1, cf.z, ...cf.m.slice(3)]); c.sit(() => low); }
+  }
+  seatOn(seat) {
+    const dm = this.dm, w = dm.create('Weld'), C0 = new CF([0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), C1 = new CF([0, -1.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), off = C0.mul(C1.inverse());
+    Object.assign(w.props, { Name: 'SeatWeld', Part0: seat, Part1: this.root, C0, C1 });
+    dm.setParent(w, seat);
+    this.seated = { seat, weld: w };
+    this.char.sit(() => seat.destroyed ? null : seat.props.CFrame.mul(off));
+    dm.set(seat, 'Occupant', this.humanoid); dm.set(this.humanoid, 'SeatPart', seat);
+    if (!this.humanoid.props.Sit) dm.set(this.humanoid, 'Sit', true);
+    dm.fire(this.humanoid, 'Seated', [true, seat]);
+  }
+  unseat(jump) {
+    const dm = this.dm, { seat, weld } = this.seated;
+    this.seated = null;
+    if (!weld.destroyed) dm.destroy(weld);
+    if (seat.props.Occupant === this.humanoid) dm.set(seat, 'Occupant', null);
+    if (seat.ClassName === 'VehicleSeat') this.drive(seat, [0, 0]);
+    dm.set(this.humanoid, 'SeatPart', null);
+    if (this.humanoid.props.Sit) dm.set(this.humanoid, 'Sit', false);
+    this.cooldown.set(seat, (this.time || 0) + 3);
+    // Up onto the seat's top, then the jump (the body sat inside the seat's box).
+    const cf = seat.props.CFrame, top = seat.destroyed ? null : cf.y + seat.props.Size.y / 2, foot = this.char.holder.position;
+    if (top !== null) this.char.teleport(new Vector3(foot.x, Math.max(foot.y, top), foot.z));
+    this.char.stand(jump);
+    dm.fire(this.humanoid, 'Seated', [false, null]);
+  }
+  // A VehicleSeat's inputs, and the hinges it drives.
+  drive(seat, [x, y]) {
+    const dm = this.dm, P = seat.props, sx = Math.max(-1, Math.min(1, x || 0)), ty = Math.max(-1, Math.min(1, y || 0));
+    const set = (k, v) => { if (P[k] !== v) dm.set(seat, k, v); };
+    set('ThrottleFloat', ty); set('SteerFloat', sx); set('Throttle', Math.abs(ty) > 0.1 ? Math.sign(ty) : 0); set('Steer', Math.abs(sx) > 0.1 ? Math.sign(sx) : 0);
+    const asm = dm.assemblies.assemblyOf(seat), mine = new Set(asm ? asm.parts : [seat]), hinges = [];
+    const walk = i => { for (const ch of i.children) { if (ch.ClassName === 'HingeConstraint' && ch.props.Enabled) hinges.push(ch); walk(ch); } };
+    walk(dm.workspace);
+    let n = 0, mass = 0;
+    for (const p of mine) if (!p.isCharacter && !p.props.Massless) mass += partMass(p);
+    const drv = [];
+    for (const h of hinges) {
+      const a0 = h.props.Attachment0, a1 = h.props.Attachment1, p0 = a0 && a0.parent, p1 = a1 && a1.parent;
+      if (!p0 || !p1) continue;
+      const in0 = mine.has(p0), in1 = mine.has(p1);
+      if (in0 === in1) continue; // (the hinge must join the seat's assembly to a part outside it)
+      const act = h.props.ActuatorType && (h.props.ActuatorType.name || h.props.ActuatorType);
+      if (act !== 'Motor' && act !== 'Servo') continue;
+      n++; drv.push([h, act, in0 ? p1 : p0, in0 ? 1 : -1, a0]);
+    }
+    if (P.AreHingesDetected !== n) { P.AreHingesDetected = n; dm.fire(seat, 'Changed', ['AreHingesDetected']); }
+    const m = seat.props.CFrame.m, look = [-m[5], -m[8], -m[11]], up = [0, 1, 0], roll = [up[1] * look[2] - up[2] * look[1], up[2] * look[0] - up[0] * look[2], up[0] * look[1] - up[1] * look[0]];
+    const motors = drv.filter(d => d[1] === 'Motor').length || 1;
+    for (const d of drv) if (!d[2].props.Massless) mass += partMass(d[2]); // (the vehicle's mass: its assembly and the driven parts)
+    for (const [h, act, wheel, sign, a0] of drv) {
+      const ax = dm.attachmentWorld(a0).WorldCFrame.m, axis = [ax[3], ax[6], ax[9]]; // (the hinge turns about Attachment0's X)
+      if (act === 'Motor') {
+        // Its radius: a Cylinder's round face (Y and Z), a Ball's; any other shape, its two sides across the hinge's axis.
+        const S = wheel.props.Size, sh = wheel.props.Shape && (wheel.props.Shape.name || wheel.props.Shape), wm = wheel.props.CFrame.m;
+        const along = [0, 1, 2].map(i => Math.abs(axis[0] * wm[3 + i] + axis[1] * wm[6 + i] + axis[2] * wm[9 + i])), k = along.indexOf(Math.max(...along)), dims = [S.x, S.y, S.z];
+        const r = Math.max(0.1, (sh === 'Cylinder' ? Math.min(S.y, S.z) : sh === 'Ball' ? Math.min(S.x, S.y, S.z) : Math.min(...dims.filter((_, i) => i !== k))) / 2);
+        const w = ty * P.MaxSpeed / r * sign * (axis[0] * roll[0] + axis[1] * roll[1] + axis[2] * roll[2]);
+        if (h.props.AngularVelocity !== w) dm.set(h, 'AngularVelocity', w);
+        const tq = Math.max(1, mass * Math.max(0, P.Torque) * 2 * r / motors * 1.5);
+        if (h.props.MotorMaxTorque !== tq) dm.set(h, 'MotorMaxTorque', tq);
+      } else {
+        const ang = -sx * Math.min(45, 30 * Math.max(0, P.TurnSpeed)) * Math.sign(axis[1] || 1) * sign;
+        if (h.props.TargetAngle !== ang) dm.set(h, 'TargetAngle', ang);
+      }
     }
   }
 

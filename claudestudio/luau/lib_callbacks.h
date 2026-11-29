@@ -114,6 +114,168 @@ function lib.methods.UpdateAsync(self, key, transform)
   return self:GetAsync(key)
 end
 
+-- ContextActionService (classes/ContextActionService.yaml): actions live here, as their functions can't cross to the
+-- engine. The engine hands an input some action is bound to to __Input (runtime/input.js); after the actions run,
+-- UserInputService's event fires (UserInputService.__FireInput), gameProcessedEvent true if one sank the input.
+-- - The stack: higher priorityLevel first (BindAction: Default, 2000), then the most recently bound; a handler returning
+--   Enum.ContextActionResult.Pass passes the input on; anything else, nil included, sinks it, and so does a handler
+--   that yields ("It will also sink if the callback is yielded"). The action that sank an input's Begin hears its
+--   Change and End (OURS: the docs don't say); a Change with no Begin (mouse movement) goes down the stack.
+-- - Cancel, with an InputObject of KeyCode Unknown and UserInputType None, reaches an action handling an input in
+--   progress when it's unbound or another action is bound over that input.
+-- - Inputs: Enum.KeyCode, Enum.UserInputType, Enum.PlayerActions (OURS: CharacterForward W / Up, CharacterBackward
+--   S / Down, CharacterLeft A, CharacterRight D, CharacterJump Space, the default keys).
+-- - Touch buttons (createTouchButton, on TouchEnabled devices): an ImageButton per action, at most 7, in
+--   PlayerGui.ContextActionGui.ContextButtonFrame; SetTitle / SetImage / SetPosition change it, GetButton returns it.
+--   OURS: its look (a dark round button ringed in white, titled in white) and its places beside the jump button.
+-- - OURS: inputs the page's own UI took (typing, the menu) reach no action; BindActivate is kept but does nothing.
+local cas = { actions = {}, active = {}, seq = 0, hooked = false, activate = {} }
+local PLAYER_ACTION_KEYS = {
+  CharacterForward = { "W", "Up" }, CharacterBackward = { "S", "Down" }, CharacterLeft = { "A" }, CharacterRight = { "D" }, CharacterJump = { "Space" },
+}
+-- The engine's names for what an input entry stands for: "K:<KeyCode>" or "T:<UserInputType>".
+local function casKeys(entry)
+  if typeof(entry) ~= "EnumItem" then return {} end
+  local t = tostring(entry.EnumType)
+  if t == "KeyCode" then return { "K:" .. entry.Name } end
+  if t == "UserInputType" then return { "T:" .. entry.Name } end
+  if t == "PlayerActions" then local out = {} for _, k in ipairs(PLAYER_ACTION_KEYS[entry.Name] or {}) do table.insert(out, "K:" .. k) end return out end
+  return {}
+end
+local function casInputKey(io)
+  if io.UserInputType == Enum.UserInputType.Keyboard then return "K:" .. io.KeyCode.Name end
+  return "T:" .. io.UserInputType.Name
+end
+local function casPublish(svc)
+  local set, list = {}, {}
+  for _, a in pairs(cas.actions) do for _, e in ipairs(a.inputs) do for _, k in ipairs(casKeys(e)) do set[k] = true end end end
+  for k in pairs(set) do table.insert(list, k) end
+  svc:__SetBound(list)
+end
+local function casStack(key)
+  local out, seen = {}, {}
+  for _, a in pairs(cas.actions) do
+    for _, e in ipairs(a.inputs) do for _, k in ipairs(casKeys(e)) do if k == key and not seen[a] then seen[a] = true table.insert(out, a) end end end
+  end
+  table.sort(out, function(x, y) if x.priority ~= y.priority then return x.priority > y.priority end return x.seq > y.seq end)
+  return out
+end
+-- A handler run: true when it sinks the input.
+local function casCall(a, state, io)
+  local co = coroutine.create(a.fn)
+  local ok, res = coroutine.resume(co, a.name, state, io)
+  if not ok then task.spawn(error, res, 0) return true end
+  if coroutine.status(co) ~= "dead" then return true end
+  return res ~= Enum.ContextActionResult.Pass
+end
+local function casCancelInputs(svc, name)
+  local a = cas.actions[name]
+  if not a then return end
+  for key, n in pairs(cas.active) do
+    if n == name then cas.active[key] = nil casCall(a, Enum.UserInputState.Cancel, svc:__CancelObject()) end
+  end
+end
+local function casDispatch(svc, ev, io, processed)
+  local key, sunk = casInputKey(io), false
+  if not processed then
+    local state, owner = io.UserInputState, cas.active[key] and cas.actions[cas.active[key]]
+    if owner then
+      sunk = true
+      casCall(owner, state, io)
+      if state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then cas.active[key] = nil end
+    elseif state == Enum.UserInputState.Begin or state == Enum.UserInputState.Change then
+      for _, a in ipairs(casStack(key)) do
+        if casCall(a, state, io) then sunk = true if state == Enum.UserInputState.Begin then cas.active[key] = a.name end break end
+      end
+    end
+  end
+  game:GetService("UserInputService"):__FireInput(ev, io, processed or sunk, sunk)
+end
+local CAS_SLOTS = { UDim2.new(1, -170, 1, -95), UDim2.new(1, -165, 1, -165), UDim2.new(1, -100, 1, -195), UDim2.new(1, -235, 1, -85), UDim2.new(1, -230, 1, -155), UDim2.new(1, -175, 1, -230), UDim2.new(1, -105, 1, -260) }
+local function casButton(a)
+  local used, count = {}, 0
+  for _, b in pairs(cas.actions) do if b.button then used[b.slot] = true count += 1 end end
+  if count >= 7 then return end
+  local lp = game:GetService("Players").LocalPlayer
+  local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
+  if not pg then return end
+  local gui = pg:FindFirstChild("ContextActionGui")
+  if not gui then gui = Instance.new("ScreenGui") gui.Name = "ContextActionGui" gui.ResetOnSpawn = false gui.Parent = pg end
+  local frame = gui:FindFirstChild("ContextButtonFrame")
+  if not frame then frame = Instance.new("Frame") frame.Name = "ContextButtonFrame" frame.Size = UDim2.fromScale(1, 1) frame.BackgroundTransparency = 1 frame.Parent = gui end
+  local slot = 1
+  while used[slot] do slot += 1 end
+  local btn = Instance.new("ImageButton")
+  btn.Name = "ContextActionButton" btn.Size = UDim2.fromOffset(60, 60) btn.AnchorPoint = Vector2.new(0.5, 0.5) btn.Position = CAS_SLOTS[slot]
+  btn.BackgroundColor3 = Color3.new(0, 0, 0) btn.BackgroundTransparency = 0.5 btn.Image = "" btn.AutoButtonColor = false
+  local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0.5, 0) corner.Parent = btn
+  local ring = Instance.new("UIStroke") ring.Color = Color3.new(1, 1, 1) ring.Thickness = 2 ring.Transparency = 0.3 ring.Parent = btn
+  local icon = Instance.new("ImageLabel") icon.Name = "ActionIcon" icon.BackgroundTransparency = 1 icon.Size = UDim2.fromScale(0.7, 0.7) icon.AnchorPoint = Vector2.new(0.5, 0.5) icon.Position = UDim2.fromScale(0.5, 0.5) icon.Image = a.image or "" icon.Parent = btn
+  local title = Instance.new("TextLabel") title.Name = "ActionTitle" title.BackgroundTransparency = 1 title.Size = UDim2.fromScale(0.9, 0.9) title.AnchorPoint = Vector2.new(0.5, 0.5) title.Position = UDim2.fromScale(0.5, 0.5)
+  title.Text = a.title or "" title.TextColor3 = Color3.new(1, 1, 1) title.TextScaled = true title.Font = Enum.Font.SourceSansBold title.Parent = btn
+  local function press(state) return function(io)
+    if io.UserInputType ~= Enum.UserInputType.Touch and io.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    if cas.actions[a.name] == a then casCall(a, state, io) end
+  end end
+  btn.InputBegan:Connect(press(Enum.UserInputState.Begin))
+  btn.InputEnded:Connect(press(Enum.UserInputState.End))
+  btn.Parent = frame
+  a.button, a.slot = btn, slot
+end
+local function casUnbind(svc, name)
+  local a = cas.actions[name]
+  if not a then return end
+  casCancelInputs(svc, name)
+  cas.actions[name] = nil
+  if a.button then a.button:Destroy() a.button = nil end
+  casPublish(svc)
+end
+local function casBind(svc, name, fn, touch, priority, ...)
+  if type(name) ~= "string" then error("Argument 1 missing or nil", 3) end
+  if type(fn) ~= "function" then error("Argument 2 missing or nil", 3) end
+  if not cas.hooked then cas.hooked = true svc.__Input:Connect(function(ev, io, processed) casDispatch(svc, ev, io, processed) end) end
+  local old = cas.actions[name]
+  if old then casUnbind(svc, name) end
+  local inputs = { ... }
+  cas.seq += 1
+  local a = { name = name, fn = fn, touch = touch and true or false, priority = tonumber(priority) or 2000, inputs = inputs, seq = cas.seq,
+    title = old and old.title, image = old and old.image, description = old and old.description }
+  -- An input in progress that this action now comes first for: its old handler hears Cancel.
+  for _, e in ipairs(inputs) do for _, k in ipairs(casKeys(e)) do
+    local was = cas.active[k] and cas.actions[cas.active[k]]
+    if was and a.priority >= was.priority then cas.active[k] = nil casCall(was, Enum.UserInputState.Cancel, svc:__CancelObject()) end
+  end end
+  cas.actions[name] = a
+  if a.touch and game:GetService("UserInputService").TouchEnabled then casButton(a) end
+  casPublish(svc)
+end
+local function casInfo(a)
+  local order = 0
+  for _, b in pairs(cas.actions) do if b.seq <= a.seq then order += 1 end end
+  return { stackOrder = order, priorityLevel = a.priority, createTouchButton = a.touch, inputTypes = table.clone(a.inputs), description = a.description, title = a.title, image = a.image }
+end
+local function casMember(self, name) member(self, "ContextActionService", name) end
+function lib.methods.BindAction(self, name, fn, touch, ...) casMember(self, "BindAction") casBind(self, name, fn, touch, 2000, ...) end
+function lib.methods.BindActionToInputTypes(self, name, fn, touch, ...) casMember(self, "BindActionToInputTypes") casBind(self, name, fn, touch, 2000, ...) end
+function lib.methods.BindActionAtPriority(self, name, fn, touch, priority, ...) casMember(self, "BindActionAtPriority") casBind(self, name, fn, touch, priority, ...) end
+function lib.methods.UnbindAction(self, name) casMember(self, "UnbindAction") casUnbind(self, name) end
+function lib.methods.UnbindAllActions(self) casMember(self, "UnbindAllActions") for name in pairs(table.clone(cas.actions)) do casUnbind(self, name) end end
+function lib.methods.GetBoundActionInfo(self, name) casMember(self, "GetBoundActionInfo") local a = cas.actions[name] return a and casInfo(a) or {} end
+function lib.methods.GetAllBoundActionInfo(self) casMember(self, "GetAllBoundActionInfo") local out = {} for n, a in pairs(cas.actions) do out[n] = casInfo(a) end return out end
+function lib.methods.GetButton(self, name) casMember(self, "GetButton") local a = cas.actions[name] return a and a.button or nil end
+function lib.methods.SetTitle(self, name, text) casMember(self, "SetTitle") local a = cas.actions[name] if not a then return end a.title = text if a.button then a.button.ActionTitle.Text = tostring(text) end end
+function lib.methods.SetImage(self, name, image) casMember(self, "SetImage") local a = cas.actions[name] if not a then return end a.image = image if a.button then a.button.ActionIcon.Image = tostring(image) end end
+function lib.methods.SetPosition(self, name, pos) casMember(self, "SetPosition") local a = cas.actions[name] if a and a.button and typeof(pos) == "UDim2" then a.button.Position = pos end end
+function lib.methods.SetDescription(self, name, text) casMember(self, "SetDescription") local a = cas.actions[name] if a then a.description = text end end
+function lib.methods.BindActivate(self, inputType, ...) casMember(self, "BindActivate") cas.activate[tostring(inputType)] = { ... } end
+function lib.methods.UnbindActivate(self, inputType) casMember(self, "UnbindActivate") cas.activate[tostring(inputType)] = nil end
+function lib.methods.GetCurrentLocalToolIcon(self)
+  casMember(self, "GetCurrentLocalToolIcon")
+  local lp = game:GetService("Players").LocalPlayer
+  local tool = lp and lp.Character and lp.Character:FindFirstChildOfClass("Tool")
+  return tool and tool.TextureId or nil
+end
+
 function lib.Invoke(self, ...)
   member(self, "BindableFunction", "Invoke")
   local fn = await(self, "OnInvoke")

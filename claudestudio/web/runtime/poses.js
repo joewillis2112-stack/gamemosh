@@ -18,6 +18,8 @@ export const POSES = {
     'arm-left': { x: -145, z: 38, sx: 6, sz: 5, hz: 1.6, ph: 0 }, 'arm-right': { x: -145, z: -38, sx: 6, sz: -5, hz: 1.6, ph: 0.5 },
     'leg-left': { x: -10, z: 10, sx: 9, hz: 1.6, ph: 0.25 }, 'leg-right': { x: 14, z: -10, sx: 9, hz: 1.6, ph: 0.75 },
   },
+  // Seated: Roblox's R6 Animate (moveSit) sets both shoulders and both hips to pi / 2: arms and legs straight forward.
+  sit: { 'arm-left': { x: -90 }, 'arm-right': { x: -90 }, 'leg-left': { x: -90 }, 'leg-right': { x: -90 } },
 };
 /** Seconds after which a pose's sway repeats exactly (0 if it doesn't sway). */
 export function posePeriod(name) {

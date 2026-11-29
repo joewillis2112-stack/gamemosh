@@ -20,7 +20,7 @@
 // - an Active GuiObject takes the pointer (it "will sink input to 3D space"); every GuiObject under the pointer hears
 //   InputBegan/Changed/Ended and MouseEnter/Leave/Moved (runtime/input.js, through hitTest).
 // Where Roblox leaves a choice open (hover tint amounts), the value is ours.
-import { V2, EnumItem, isA } from '../datamodel.js';
+import { V2, EnumItem, isA, contentText } from '../datamodel.js';
 
 import { PlayerList } from './playerlist.js';
 import { BackpackHotbar } from './backpackgui.js';
@@ -161,13 +161,14 @@ export class Gui {
   }
 
   // ---- BillboardGuis
-  // Every billboard that may draw: in the Workspace (not inside another billboard), and in the local PlayerGui.
+  // Every billboard that may draw: in the Workspace (not inside another billboard), and anywhere in the local PlayerGui
+  // (in a ScreenGui or a Folder too, as Roblox's own ProximityPrompt UI puts them; OURS: not under a disabled ScreenGui).
   billboards() {
     if (this.bbList) return this.bbList;
-    const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'BillboardGui') out.push(c); else walk(c); } };
+    const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'BillboardGui') out.push(c); else if (!(c.ClassName === 'ScreenGui' && !c.props.Enabled)) walk(c); } };
     walk(this.dm.workspace);
     const pg = this.players.player && child(this.players.player, 'PlayerGui');
-    if (pg) for (const c of pg.children) if (c.ClassName === 'BillboardGui') out.push(c);
+    if (pg) walk(pg);
     return (this.bbList = out);
   }
   // Where a billboard draws now: { x, y, w, h (page px), dist }, or null when it doesn't.
@@ -388,10 +389,23 @@ export class Gui {
     }
     const ox = l, oy = t, cw = Math.max(0, w - l - rt), ch = Math.max(0, h - t - b);
     const kids = parent.children.filter(c => isA(c.ClassName, 'GuiObject'));
-    const rects = new Map();
+    const rects = new Map(), autoParent = en(parent.props.AutomaticSize) || 'None';
     for (const c of kids) {
       const P = c.props, S = P.Size;
-      const [sw, sh] = this.constrain(c, cw * S.xs + S.xo, ch * S.ys + S.yo);
+      // SizeConstraint: Size's Scales both against the parent's width (RelativeXX) or height (RelativeYY).
+      const scn = en(P.SizeConstraint), sx = scn === 'RelativeYY' ? ch : cw, sy = scn === 'RelativeXX' ? cw : ch;
+      let bw = sx * S.xs + S.xo, bh = sy * S.ys + S.yo;
+      // AutomaticSize: grown to its content, never below Size ("cannot resize smaller than its core size"), and
+      // no bigger than its parent's content box allows ("up to maximum size allowed by the parent"; OURS: an
+      // automatically sized parent doesn't cap it along that axis, nor does a BillboardGui, which Roblox's own
+      // ProximityPrompt UI needs: its frame outgrows the billboard, which then takes its width); then its constraints.
+      const auto = en(P.AutomaticSize) || 'None', free = parent.ClassName === 'BillboardGui';
+      if (auto !== 'None') {
+        const [aw, ah] = this.contentSize(c, bw, bh);
+        if (auto !== 'Y') bw = Math.max(bw, free || /X/.test(autoParent) ? aw : Math.min(aw, cw));
+        if (auto !== 'X') bh = Math.max(bh, free || /Y/.test(autoParent) ? ah : Math.min(ah, ch));
+      }
+      const [sw, sh] = this.constrain(c, bw, bh);
       const Pp = P.Position, A = P.AnchorPoint;
       rects.set(c, { x: ox + cw * Pp.xs + Pp.xo - A.x * sw, y: oy + ch * Pp.ys + Pp.yo - A.y * sh, w: sw, h: sh });
     }
@@ -402,6 +416,43 @@ export class Gui {
     if (content) { ex = l + content.x + rt; ey = t + content.y + b; }
     else for (const c of shown) { const q = rects.get(c); ex = Math.max(ex, q.x + q.w + rt); ey = Math.max(ey, q.y + q.h + b); }
     return { kids, rects, layout, content, extent: { x: ex, y: ey } };
+  }
+
+  // What an automatically sized object's content needs at w x h (OURS where Roblox's page doesn't say): its visible
+  // GuiObject children's reach (or its layout's content size), its UIPadding included; a text object's text too
+  // (TextBounds: one line per line on X; on Y wrapped at its width when TextWrapped, the docs' rule for Y).
+  contentSize(c, w, h) {
+    const m = this.measureKids(c, w, h);
+    let x = m.extent.x, y = m.extent.y;
+    if ('Text' in c.props && !c.props.TextScaled) {
+      const pd = child(c, 'UIPadding'), Q = pd && pd.props, ph = Q ? Q.PaddingLeft.s * w + Q.PaddingLeft.o + Q.PaddingRight.s * w + Q.PaddingRight.o : 0, pv = Q ? Q.PaddingTop.s * h + Q.PaddingTop.o + Q.PaddingBottom.s * h + Q.PaddingBottom.o : 0;
+      const [tw, th] = this.textBounds(c.props, c.props.TextWrapped ? Math.max(1, w - ph) : Infinity);
+      x = Math.max(x, tw + ph); y = Math.max(y, th + pv);
+    }
+    return [x, y];
+  }
+  // A text object's text, measured in its font: [width, height] in pixels, wrapped at maxW (OURS: by words, then
+  // characters); height lines x TextSize x LineHeight. RichText tags aren't measured.
+  textBounds(P, maxW = Infinity) {
+    const [family, weight, style] = P.FontFace ? cssFont(P.FontFace) : FONT_MAP[P.Font] || FONT_MAP.Legacy;
+    const size = P.TextSize, g = this.measureCtx || (this.measureCtx = document.createElement('canvas').getContext('2d'));
+    g.font = `${style || 'normal'} ${weight} ${size}px '${family}', Arimo, sans-serif`;
+    let text = String(P.Text === '' && P.PlaceholderText !== undefined ? '' : P.Text);
+    if (P.RichText) text = text.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    if (text === '') return [0, 0];
+    const lines = [];
+    for (const para of text.split('\n')) {
+      if (!Number.isFinite(maxW) || g.measureText(para).width <= maxW) { lines.push(g.measureText(para).width); continue; }
+      let cur = '';
+      for (const word of para.split(/(\s+)/)) {
+        const next = cur + word;
+        if (g.measureText(next).width <= maxW || cur === '') cur = next;
+        else { lines.push(g.measureText(cur.trimEnd()).width); cur = word.trimStart(); }
+        while (g.measureText(cur).width > maxW && cur.length > 1) { let i = cur.length - 1; while (i > 1 && g.measureText(cur.slice(0, i)).width > maxW) i--; lines.push(g.measureText(cur.slice(0, i)).width); cur = cur.slice(i); }
+      }
+      lines.push(g.measureText(cur).width);
+    }
+    return [Math.ceil(Math.max(...lines)), lines.length * size * (P.LineHeight || 1)];
   }
 
   // Children of a container whose content box is w x h, with its origin at absolute (ax, ay); k: screen
@@ -676,7 +727,10 @@ export class Gui {
     }
     set('overflow', P.ClipsDescendants ? 'hidden' : 'visible');
     const bgA = 1 - P.BackgroundTransparency;
-    const hover = e.hover && P.AutoButtonColor ? (e.down ? 0.7 : 0.85) : 1; // ours: Roblox's tint amounts are undocumented
+    const hover = e.hover && P.AutoButtonColor && P.Interactable !== false ? (e.down ? 0.7 : 0.85) : 1; // ours: Roblox's tint amounts are undocumented
+    // GuiState (read-only): a button's Hover and Press; NonInteractable while Interactable is false.
+    const gs = P.Interactable === false ? 'NonInteractable' : isA(inst.ClassName, 'GuiButton') && e.down ? 'Press' : isA(inst.ClassName, 'GuiButton') && e.hover ? 'Hover' : 'Idle';
+    if (en(P.GuiState) !== gs) { P.GuiState = gs; this.dm.fire(inst, 'Changed', ['GuiState']); }
     const bg = P.BackgroundColor3, bgc = { r: bg.r * hover, g: bg.g * hover, b: bg.b * hover };
     // A UIGradient blends into the background, the text and the image (not the children): the background
     // becomes the gradient itself.
@@ -690,11 +744,17 @@ export class Gui {
     set('borderRadius', rad + 'px');
     const isText = 'Text' in P;
     const shadows = [];
-    if (P.BorderSizePixel > 0 && bgA > 0 && !corner) shadows.push(`0 0 0 ${P.BorderSizePixel}px ${css(P.BorderColor3, bgA)}`);
+    // BorderMode: the border outside the box (Outline), half across its edge (Middle) or inside it (Inset).
+    if (P.BorderSizePixel > 0 && bgA > 0 && !corner) {
+      const bm = en(P.BorderMode), n = P.BorderSizePixel, bc = css(P.BorderColor3, bgA);
+      if (bm === 'Inset') shadows.push(`inset 0 0 0 ${n}px ${bc}`);
+      else if (bm === 'Middle') shadows.push(`0 0 0 ${n / 2}px ${bc}`, `inset 0 0 0 ${n / 2}px ${bc}`);
+      else shadows.push(`0 0 0 ${n}px ${bc}`);
+    }
     const sp = stroke && stroke.props.Enabled ? stroke.props : null;
     if (sp && (sp.ApplyStrokeMode === 'Border' || !isText)) shadows.push(`0 0 0 ${sp.Thickness}px ${css(sp.Color, 1 - sp.Transparency)}`);
     set('boxShadow', shadows.join(','));
-    if ('Image' in P) bgImage = this.drawImage(P, e, set, r, bgImage);
+    if ('Image' in P) bgImage = this.drawImage(inst, P, e, set, r, bgImage);
     set('backgroundImage', bgImage);
     if (isText) this.drawText(inst, P, e, r, set, sp && sp.ApplyStrokeMode === 'Contextual' ? sp : null);
     if (isA(inst.ClassName, 'GuiButton')) set('pointerEvents', P.Active && P.Visible ? 'auto' : 'none');
@@ -706,29 +766,59 @@ export class Gui {
     if (inst.ClassName === 'ScrollingFrame') { set('pointerEvents', P.Visible && (P.ScrollingEnabled || P.Active) ? 'auto' : 'none'); set('touchAction', 'none'); }
   }
 
-  // Returns the element's background image: the image, or (under a UIGradient) the background's
-  // gradient, with the image in a layer of its own that the gradient tints and fades.
-  drawImage(P, e, set, r, bgImage) {
+  // The image (ImageLabel, ImageButton) is drawn in a layer of its own over the background and under the children:
+  // ImageTransparency fades it alone. ImageColor3 multiplies it (the image's own alpha kept); under a UIGradient the
+  // gradient's colours multiply it too and its transparency fades it. An ImageButton shows HoverImage while hovered and
+  // PressedImage while pressed (when set). ImageRectOffset / ImageRectSize show that part of it (in its own pixels),
+  // stretched, fitted or cropped into the box as ScaleType says (OURS: Tile and Slice with a rect stretch it); Tile
+  // repeats it at TileSize; ResampleMode Pixelated keeps its pixels sharp. IsLoaded once the image has loaded.
+  // Returns the element's own background image (the gradient's, or none).
+  drawImage(inst, P, e, set, r, bgImage) {
     // Images by URL (a path in the game, https or data:). Roblox asset ids can't be fetched here.
-    const url = P.Image && !/^rbxasset/.test(P.Image) ? P.Image : '';
-    const size = { Stretch: '100% 100%', Fit: 'contain', Crop: 'cover', Tile: 'auto', Slice: '100% 100%' }[P.ScaleType] || '100% 100%', repeat = P.ScaleType === 'Tile' ? 'repeat' : 'no-repeat';
-    if (!e.grad) {
-      if (e.img) { e.img.remove(); e.img = null; }
-      set('backgroundSize', size); set('backgroundRepeat', repeat); set('backgroundPosition', 'center');
-      set('opacity', String(1 - P.ImageTransparency));
-      return url ? `url("${url}")` : '';
+    const ok = u => u && !/^rbxasset/.test(u) ? u : '';
+    let url = ok(P.Image);
+    if (inst.ClassName === 'ImageButton') { if (e.down && ok(P.PressedImage)) url = ok(P.PressedImage); else if (e.hover && ok(P.HoverImage)) url = ok(P.HoverImage); }
+    set('opacity', '1');
+    if (!url) { if (e.img) e.img.style.display = 'none'; if (P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
+    const info = this.imageInfo(url);
+    if (P.IsLoaded !== !!info) this.dm.set(inst, 'IsLoaded', !!info);
+    if (!e.img) { e.img = document.createElement('div'); Object.assign(e.img.style, { position: 'absolute', pointerEvents: 'none', borderRadius: 'inherit' }); e.el.insertBefore(e.img, e.el.firstChild); }
+    const st = e.img.style, mode = en(P.ScaleType), rs = P.ImageRectSize, ro = P.ImageRectOffset;
+    let box = [0, 0, r.w, r.h], size, pos = 'center', repeat = 'no-repeat';
+    if (rs && rs.x > 0 && rs.y > 0 && info) {
+      // The rect: the image scaled so the rect fills the box (Stretch), fits inside it (Fit, the layer just the rect's
+      // part) or covers it (Crop); placed so the rect's corner lands where it should.
+      let sx = r.w / rs.x, sy = r.h / rs.y, ox = 0, oy = 0;
+      if (mode === 'Fit' || mode === 'Crop') { const k = mode === 'Fit' ? Math.min(sx, sy) : Math.max(sx, sy); sx = sy = k; ox = (r.w - rs.x * k) / 2; oy = (r.h - rs.y * k) / 2; }
+      if (mode === 'Fit') { box = [ox, oy, rs.x * sx, rs.y * sy]; ox = oy = 0; }
+      size = `${info.w * sx}px ${info.h * sy}px`; pos = `${ox - ro.x * sx}px ${oy - ro.y * sy}px`;
+    } else if (mode === 'Tile') {
+      const T = P.TileSize; size = `calc(${T.xs * 100}% + ${T.xo}px) calc(${T.ys * 100}% + ${T.yo}px)`; repeat = 'repeat'; pos = '0 0';
+    } else size = { Fit: 'contain', Crop: 'cover' }[mode] || '100% 100%';
+    const c = P.ImageColor3, tinted = c && (c.r < 1 || c.g < 1 || c.b < 1), img = `url("${url}")`;
+    Object.assign(st, { display: 'block', left: box[0] + 'px', top: box[1] + 'px', width: box[2] + 'px', height: box[3] + 'px', opacity: String(1 - P.ImageTransparency), imageRendering: en(P.ResampleMode) === 'Pixelated' ? 'pixelated' : '' });
+    if (e.grad) {
+      // The gradient's colours (times ImageColor3) multiply the image; its transparency and the image's own alpha mask it.
+      const tint = gradientCss(e.grad, box[2], box[3], c || { r: 1, g: 1, b: 1 }, 1, true), alpha = gradientCss(e.grad, box[2], box[3], { r: 0, g: 0, b: 0 }, 1);
+      Object.assign(st, { backgroundColor: '', backgroundImage: `${tint}, ${img}`, backgroundSize: `100% 100%, ${size}`, backgroundRepeat: `no-repeat, ${repeat}`, backgroundPosition: `0 0, ${pos}`, backgroundBlendMode: 'multiply, normal',
+        maskImage: `${img}, ${alpha}`, maskSize: `${size}, 100% 100%`, maskRepeat: `${repeat}, no-repeat`, maskPosition: `${pos}, 0 0`, maskComposite: 'intersect' });
+    } else {
+      Object.assign(st, { backgroundImage: img, backgroundSize: size, backgroundRepeat: repeat, backgroundPosition: pos,
+        // A tint: the colour under the image, multiplied, cut to the image's own alpha.
+        backgroundColor: tinted ? css(c, 1) : '', backgroundBlendMode: tinted ? 'multiply' : '',
+        maskImage: tinted ? img : 'none', maskSize: tinted ? size : '', maskRepeat: tinted ? repeat : '', maskPosition: tinted ? pos : '', maskComposite: '' });
     }
-    set('backgroundSize', '100% 100%'); set('backgroundRepeat', 'no-repeat'); set('opacity', '1');
-    if (!e.img) { e.img = document.createElement('div'); Object.assign(e.img.style, { position: 'absolute', inset: '0', pointerEvents: 'none', borderRadius: 'inherit' }); e.el.insertBefore(e.img, e.el.firstChild); }
-    const tint = gradientCss(e.grad, r.w, r.h, { r: 1, g: 1, b: 1 }, 1, true), alpha = gradientCss(e.grad, r.w, r.h, { r: 0, g: 0, b: 0 }, 1);
-    const img = url ? `url("${url}")` : 'none';
-    Object.assign(e.img.style, {
-      // The gradient's colours multiply the image; its transparency and the image's own alpha mask it.
-      backgroundImage: url ? `${tint}, ${img}` : 'none', backgroundSize: `100% 100%, ${size}`, backgroundRepeat: `no-repeat, ${repeat}`, backgroundPosition: 'center', backgroundBlendMode: 'multiply, normal',
-      maskImage: url ? `${img}, ${alpha}` : 'none', maskSize: `${size}, 100% 100%`, maskRepeat: `${repeat}, no-repeat`, maskPosition: 'center', maskComposite: 'intersect',
-      opacity: String(1 - P.ImageTransparency),
-    });
     return bgImage;
+  }
+  // An image's size once loaded ({ w, h }), or null while it loads (a redraw follows) or if it can't.
+  imageInfo(url) {
+    const m = this.images || (this.images = new Map());
+    if (m.has(url)) return m.get(url);
+    m.set(url, null);
+    const im = new Image();
+    im.onload = () => { m.set(url, { w: im.naturalWidth, h: im.naturalHeight }); this.dirty = true; };
+    im.src = url;
+    return null;
   }
 
   drawText(inst, P, e, r, set, stroke) {
@@ -763,10 +853,12 @@ export class Gui {
     set('textShadow', ts > 0 && !stroke ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => `${x}px ${y}px 0 ${css(P.TextStrokeColor3, ts)}`).join(',') : '');
     // The text is one span, the element's first child (its GUI children and a TextBox's field follow it).
     if (!e.span) { e.span = document.createElement('span'); e.el.insertBefore(e.span, e.el.firstChild); }
-    const rich = P.RichText && !placeholder;
-    if (e.cache.text !== text || e.cache.rich !== rich) {
-      e.cache.text = text; e.cache.rich = rich;
+    if (P.ContentText !== undefined && P.ContentText !== contentText(P.Text, P.RichText)) this.dm.syncContentText(inst); // (a place's own Text, not set through the DataModel)
+    const rich = P.RichText && !placeholder, mvg = placeholder ? -1 : Math.trunc(P.MaxVisibleGraphemes);
+    if (e.cache.text !== text || e.cache.rich !== rich || e.cache.mvg !== mvg) {
+      e.cache.text = text; e.cache.rich = rich; e.cache.mvg = mvg;
       if (rich) e.span.innerHTML = richText(text); else e.span.textContent = text;
+      if (mvg >= 0) hideGraphemes(e.span, mvg);
     }
     // Under a UIGradient the text is filled with the gradient laid over the whole box (the span shows its
     // own part of it, clipped to the glyphs).
@@ -777,6 +869,14 @@ export class Gui {
     } else if (e.spanGrad) Object.assign(ss, { backgroundImage: '', backgroundSize: '', backgroundRepeat: '', backgroundPosition: '', webkitBackgroundClip: '', backgroundClip: '', color: '' });
     e.spanGrad = !!g;
     e.font = font.replace('SIZE', size);
+    // TextBounds: the text's own size at the size it's drawn (read-only; wrapped at the box when it wraps).
+    if (!placeholder) {
+      const aw = Math.max(1, r.w - pad[1] - pad[3]), ah = Math.max(0, r.h - pad[0] - pad[2]), tb = this.textBounds({ ...P, TextSize: size }, wrap ? aw : Infinity);
+      this.setV2(inst, 'TextBounds', tb[0], tb[1]);
+      // TextFits: the text's bounds within the box (less its padding).
+      const fits = tb[0] <= aw + 0.5 && tb[1] <= ah + 0.5;
+      if (P.TextFits !== fits) { P.TextFits = fits; this.dm.fire(inst, 'Changed', ['TextFits']); }
+    }
     if (box) this.drawField(inst, P, e, e.font);
   }
 
@@ -877,17 +977,34 @@ export class Gui {
     const own = () => { let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent; return !lc || lc.ClassName !== 'ScreenGui'; };
     el.addEventListener('pointerenter', ev => { e.hover = true; this.dirty = true; if (own()) fire('MouseEnter', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
     el.addEventListener('pointerleave', ev => { e.hover = false; e.down = false; this.dirty = true; if (own()) fire('MouseLeave', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
-    el.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); e.down = true; e.hover = true; fire('MouseButton1Down'); });
+    // Interactable false: no presses or clicks (GuiObject.Interactable). The right button: MouseButton2Down / Up, and
+    // MouseButton2Click and SecondaryActivated for a press and release inside; the page's own menu stays shut.
+    const can = () => inst.props.Interactable !== false;
+    el.addEventListener('contextmenu', ev => ev.preventDefault());
+    el.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (!can()) return;
+      if (ev.button === 2) { e.down2 = true; fire('MouseButton2Down', [Math.round(ev.clientX), Math.round(ev.clientY)]); return; }
+      e.down = true; e.hover = true; fire('MouseButton1Down');
+    });
     el.addEventListener('pointerup', ev => {
       ev.stopPropagation();
-      const was = e.down; e.down = false;
       // A touch stays captured by the button it started on, so check the release
       // point: Roblox fires a click only when the release is inside the button.
       const b = el.getBoundingClientRect(), inside = ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom;
+      if (ev.button === 2) {
+        const was2 = e.down2; e.down2 = false;
+        if (!can()) return;
+        if (inside) fire('MouseButton2Up', [Math.round(ev.clientX), Math.round(ev.clientY)]);
+        if (was2 && inside && inst.props.Active) { fire('MouseButton2Click'); const inp = this.dm.hooks.input; fire('SecondaryActivated', [inp ? inp.obj('MouseButton2') : null]); }
+        return;
+      }
+      const was = e.down; e.down = false;
+      if (ev.pointerType !== 'mouse') e.hover = false;
+      if (!can()) return;
       if (inside) fire('MouseButton1Up');
       // A press that became a ScrollingFrame's drag isn't a click.
       if (was && inside && inst.props.Active && !this.scrolled.has(ev.pointerId)) { fire('MouseButton1Click'); fire('Activated'); }
-      if (ev.pointerType !== 'mouse') e.hover = false;
     });
     for (const t of ['touchstart', 'touchmove', 'touchend']) el.addEventListener(t, ev => ev.stopPropagation(), { passive: true });
   }
@@ -924,6 +1041,23 @@ function gradientCss(G, W, H, base, alpha, opaque = false) {
     return `${css({ r: r * base.r, g: g * base.g, b: b * base.b }, opaque ? 1 : alpha * (1 - tr))} ${at(t).toFixed(4)}%`;
   });
   return `linear-gradient(${deg.toFixed(4)}deg, ${stops.join(', ')})`;
+}
+
+// MaxVisibleGraphemes: the text after the first n graphemes kept in its place but hidden (TextLabel's docs: "the
+// layout will be calculated as if all graphemes are visible").
+const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+function hideGraphemes(span, n) {
+  const nodes = [], walk = el => { for (const c of el.childNodes) { if (c.nodeType === 3) nodes.push(c); else walk(c); } };
+  walk(span);
+  let left = n;
+  for (const t of nodes) {
+    const parts = graphemes ? [...graphemes.segment(t.data)].map(g => g.segment) : [...t.data];
+    if (left >= parts.length) { left -= parts.length; continue; }
+    const shown = parts.slice(0, left).join(''), hidden = parts.slice(left).join('');
+    left = 0;
+    const h = document.createElement('span'); h.style.visibility = 'hidden'; h.textContent = hidden;
+    t.data = shown; t.after(h);
+  }
 }
 
 // RichText: Roblox's tags (b, i, u, s, br, font color/size/face, stroke is not drawn),

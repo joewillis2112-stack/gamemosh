@@ -328,6 +328,7 @@ export class Character {
       for (const k of old.skeletons || []) k.dispose();
       // The capsule the new height, the feet where they were.
       this.ctrl.setShapeOptions({ capsuleHeight: this.capH, capsuleRadius: H.Radius }, false);
+      if (this.seat) { this.capsuleMasks = null; this.capsuleSolid(false); } // (a new shape: off again while seated)
       this.ctrl.setPosition(new Vector3(at.x, at.y + H.StepUp + this.capH / 2, at.z));
       this.applyVisibility();
       this.place();
@@ -578,7 +579,42 @@ export class Character {
     return top > H.StepUp && top <= reach && this.ray.hitNormalWorld.y > 0.5;
   }
 
+  // Seated (runtime/players.js seats): the body rides rootOf() (where its HumanoidRootPart is welded, a CFrame) in the
+  // sit pose, facing the seat's front; a fresh jump asks to get up (wantsUp), and players.js stands it.
+  sit(rootOf) { this.seat = { rootOf }; this.climbing = false; this.wantsUp = false; this.capsuleSolid(false); }
+  stand(jump) {
+    this.seat = null; this.wantsUp = false; this.capsuleSolid(true);
+    if (jump) { this.vy = this.p.JumpPower; this.justJumped = 0.1; this.jumpAnim = 0.31; this.grounded = false; this.on.jump && this.on.jump(); }
+  }
+  // The controller's capsule is an animated Havok body (Babylon's PhysicsCharacterController), which presses on the
+  // parts it overlaps: seated, it sits inside its seat, and would push it (a car into the ground). Off while seated.
+  capsuleSolid(on) {
+    const s = this.ctrl && this.ctrl.shape;
+    if (!s) return;
+    if (!on) { if (!this.capsuleMasks) this.capsuleMasks = [s.filterMembershipMask, s.filterCollideMask]; s.filterMembershipMask = 0; s.filterCollideMask = 0; }
+    else if (this.capsuleMasks) { [s.filterMembershipMask, s.filterCollideMask] = this.capsuleMasks; this.capsuleMasks = null; }
+  }
+  stepSeated(dt) {
+    const cf = this.seat.rootOf();
+    if (cf) {
+      const foot = cf.y - (this.rootHeight || 3);
+      this.ctrl.setPosition(new Vector3(cf.x, foot + this.p.StepUp + this.capH / 2, cf.z));
+      this.ctrl.setVelocity(Vector3.Zero());
+      this.yaw = Math.atan2(-cf.m[5], -cf.m[11]); // facing its LookVector (yaw 0 faces +Z)
+    }
+    this.vy = 0; this.grounded = true; this.airTime = 0; this.justJumped = 0; this.velocity = Vector3.Zero();
+    if (this.jumpHeld && !this.prevJump) this.wantsUp = true;
+    this.prevJump = this.jumpHeld;
+    const clip = this.anim.clips.sit ? 'sit' : 'idle';
+    if (this.anim.current !== clip) this.anim.play(clip, 0.2);
+    this.state = 'sit';
+    this.anim.update(dt);
+    if (this.joints) { const j = this.joints(); if (j.size) { if (this.rig) overlayR15(this.rig, j); else this.anim.overlay(j, this.modelScale); } }
+    this.place();
+  }
+
   step(dt, gravity) {
+    if (this.seat && !this.dead) return this.stepSeated(dt);
     const H = this.p;
     const g = new Vector3(0, -gravity, 0);
     this.justJumped = Math.max(0, (this.justJumped || 0) - dt);

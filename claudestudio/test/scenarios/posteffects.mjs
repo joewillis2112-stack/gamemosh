@@ -12,7 +12,7 @@
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
-  for (let i = 0; i < 60 && !t.logs.some(l => l.includes('lab ready')); i++) { await t.sim(10); await t.page.waitForTimeout(100); }
+  await t.waitLog('lab ready');
   await t.sim(5); await t.eval(() => window.studio.lighting.settled());
   const phone = await t.eval(() => window.studio.lighting.quality === 'phone');
   // After a change: a step applies it; new passes compile asynchronously, so render until they're ready.

@@ -11,7 +11,7 @@
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
-  for (let i = 0; i < 60 && !t.logs.some(l => l.includes('lights ready')); i++) { await t.sim(10); await t.page.waitForTimeout(100); }
+  await t.waitLog('lights ready');
   await t.sim(5); await t.eval(() => window.studio.lighting.settled());
   const run = async src => { await t.eval(s => window.studio.vm.run('lab', s), src); await t.sim(1); };
   const logs = () => t.logs.filter(l => l.includes('[luau]')).map(l => l.replace(/^\w+ \[luau\] /, ''));

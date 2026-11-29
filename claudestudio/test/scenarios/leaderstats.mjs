@@ -81,5 +81,25 @@ export default async function (t) {
   const logs = t.logs.filter(l => l.includes('[luau]')).map(l => l.replace(/^\w+ \[luau\] /, ''));
   check(hidden && await shown() && logs.includes('core false false'), 'SetCoreGuiEnabled(PlayerList, false) hides it; All turns it back on');
   check(logs.includes('leaderstats made') && logs.filter(l => l.startsWith('stage ')).length === 1, 'the server script ran once per player join, and the pad fired once');
+  // Teams: a 24 px row per team in its TeamColor, its players' stats summed, its players under it; Neutral only when
+  // someone is on no team.
+  await t.eval(() => window.studio.vm.run('teams', `local T = game:GetService("Teams")
+    local r = Instance.new("Team") r.Name = "Red" r.TeamColor = BrickColor.new("Bright red") r.AutoAssignable = false r.Parent = T
+    local b = Instance.new("Team") b.Name = "Blue" b.TeamColor = BrickColor.new("Bright blue") b.AutoAssignable = false b.Parent = T
+    game.Players.LocalPlayer.Team = r`));
+  await t.sim(2);
+  s = await state();
+  const teamRow = await t.eval(() => { const e = window.studio.gui.playerList.el.querySelector('[data-pl="team"]'); return e ? [e.getBoundingClientRect().height, getComputedStyle(e).backgroundColor] : null; });
+  const statsOf = n => (s.teams.find(x => x.name === n) || {}).stats;
+  // (The lab's other players are on no team: they're under Neutral, last.)
+  const others = s.rows.map(r => r[0]).filter(n => n !== me).sort().join(), neutralOf = st => ((st.teams.find(x => x.name === 'Neutral') || {}).players || []).slice().sort().join();
+  check(JSON.stringify(s.teams.slice(0, 2).map(x => [x.name, x.players])) === JSON.stringify([['Red', [me]], ['Blue', []]]) && s.teams.length === 3 && s.teams[2].name === 'Neutral' && neutralOf(s) === others
+    && JSON.stringify(statsOf('Red')) === JSON.stringify(s.rows.find(r => r[0] === me).slice(1)) && statsOf('Blue').every(v => v === '-'),
+    `teams in the Teams service's order, the player under Red, its stats summed, Blue empty; the players on no team under Neutral, last (${JSON.stringify(s.teams)})`);
+  check(teamRow && Math.abs(teamRow[0] - 24) < 0.5 && /rgba\(196, 40, 28, 0.5\)/.test(teamRow[1]), `a team row: 24 px, Bright red at 0.5 transparency (${teamRow})`);
+  if (t.shot && !phone) await t.shot('leaderstats-teams');
+  await t.eval(() => window.studio.vm.run('teams2', `game.Players.LocalPlayer.Neutral = true`)); await t.sim(2);
+  s = await state();
+  check(JSON.stringify(s.teams.slice(0, 2).map(x => [x.name, x.players])) === JSON.stringify([['Red', []], ['Blue', []]]) && neutralOf(s) === [others, me].join(',').split(',').filter(Boolean).sort().join(), `Neutral: the player under the Neutral row (${JSON.stringify(s.teams)})`);
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
 }

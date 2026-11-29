@@ -35,6 +35,8 @@ import { SoundPlayer } from './runtime/soundplayer.js';
 import { ExplosionDrawing } from './runtime/explosions.js';
 import { Ribbons } from './runtime/ribbons.js';
 import { LegacyEffects } from './runtime/legacyeffects.js';
+import { Prompts } from './runtime/prompts.js';
+import PROXIMITY_PROMPT_UI from './corescripts/proximityprompt.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -115,6 +117,7 @@ async function main() {
   if (skin === 'session') { try { skin = sessionStorage.getItem('studio.skin'); } catch (e) { skin = null; } }
   if (skin) await player.setSkin(skin);
   const players = new Players(dm, world, player, GRAVITY);
+  if (q.get('spawnff') === '0') players.noSpawnForceField = true; // (the test runner's default: tools/play.mjs --spawnff)
   // A generated body rebuilt where it stands (one at a time): its R15 parts and joints resized
   // (charbody.js reshape), its colours kept.
   let rebuilding = Promise.resolve();
@@ -224,6 +227,8 @@ async function main() {
   const explosions = new ExplosionDrawing(scene, dm, { particles, localLights }); // Explosion fireballs (runtime/explosions.js)
   const ribbons = new Ribbons(scene, dm, { world, particles }); // Beams and Trails (runtime/ribbons.js)
   const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
+  const prompts = new Prompts(dm, players, { isTouch: controls.isTouch }); // ProximityPrompts shown, held, triggered (runtime/prompts.js)
+  vm.run('ProximityPrompt', PROXIMITY_PROMPT_UI); // their default UI: Roblox's own CoreScript (web/corescripts)
   const sounds = new CharacterSounds(audio, player, camera);
   players.onDied = () => sounds.died();
 
@@ -252,6 +257,7 @@ async function main() {
     framePhysics = false;
     input.update(); // the camera's mouse lock, GetMouseDelta's frame
     const c = controls.read(dt);
+    players.driveInput = [c.x, c.y]; // (a VehicleSeat's Steer and Throttle: runtime/players.js)
     const scriptJump = players.preStep();
     // No character (not spawned yet, or a script removed it): nothing to drive.
     if (players.hasCharacter) {
@@ -268,6 +274,7 @@ async function main() {
     npcs.update(t, dt);
     checkPaths(dm, t); // Path.Blocked / Unblocked for paths scripts listen to
     players.postStep(t);
+    prompts.update(dt);
     tools.update(dt); // held tools in their hands, pickups
     mouse.update();
     world.syncFromPhysics();
@@ -319,9 +326,12 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, explosions, ribbons, legacyEffects, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
+    // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames
+    // loading needed, so the idle sway is at the same point in every run).
+    restartAnimations() { for (const l of player.anim.layers) l.time = 0; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.
     sim(n, input) {
       controls.override = input === 'live' ? null : input || { move: [0, 0] };

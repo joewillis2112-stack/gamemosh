@@ -21,6 +21,7 @@ export class HumanoidEvents {
   // Landed for one step; on the floor, Running (standing still too, as Roblox's Running with speed 0).
   robloxState(c, hum) {
     if (c.dead) return 'Dead';
+    if (c.seat) return 'Seated';
     if (hum.props.PlatformStand) return 'PlatformStanding';
     if (c.climbing) return 'Climbing';
     if (c.swimming) return 'Swimming';

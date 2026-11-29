@@ -11,11 +11,7 @@ export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
   // Loading is asynchronous: step until the script says it's done.
-  for (let i = 0; i < 60; i++) {
-    await t.sim(10);
-    if (t.logs.some(l => l.includes('meshes ready'))) break;
-    await t.page.waitForTimeout(100);
-  }
+  await t.waitLog('meshes ready');
   await t.sim(180); // the crate falls and settles (3 s)
   const logs = t.logs.filter(l => l.includes('[luau]')).map(l => l.replace(/^\w+ \[luau\] /, ''));
   console.log(logs.join(' | '));

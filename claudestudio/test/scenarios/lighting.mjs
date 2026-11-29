@@ -11,7 +11,7 @@
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
-  for (let i = 0; i < 60 && !t.logs.some(l => l.includes('lab ready')); i++) { await t.sim(10); await t.page.waitForTimeout(100); }
+  await t.waitLog('lab ready');
   await t.sim(5);
   const settle = () => t.eval(() => window.studio.lighting.settled());
   // After a change: a frame step applies it, then the sky's environment re-renders (async).
