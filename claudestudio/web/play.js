@@ -65,6 +65,12 @@ async function main() {
   // The place: a Luau script that builds it, or a place file (.json, or 'session':
   // the one the editor just handed over for Play).
   const placeSrc = q.get('place') || '../places/baseplate.luau';
+  // DataStoreService's records (web/datamodel.js): this browser's localStorage, one namespace per place (OURS: Roblox's are
+  // the game's, on its servers). A page that can't use localStorage keeps them in memory.
+  try {
+    const ns = 'cs-ds:' + placeSrc + ':', ls = window.localStorage; ls.getItem(ns);
+    dm.hooks.storage = { get: k => ls.getItem(ns + k), set: (k, v) => ls.setItem(ns + k, v), remove: k => ls.removeItem(ns + k), keys: () => Object.keys(ls).filter(k => k.startsWith(ns)).map(k => k.slice(ns.length)) };
+  } catch { /* (no storage: in memory) */ }
   if (placeSrc === 'session' || placeSrc.endsWith('.json')) {
     const file = placeSrc === 'session' ? JSON.parse(sessionStorage.getItem('studio.place') || 'null') : await (await fetch(placeSrc)).json();
     for (const w of loadPlace(dm, file)) console.warn(w); // its Lighting children are in the file

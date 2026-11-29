@@ -100,6 +100,20 @@ function lib.methods.UnbindFromRenderStep(self, name)
   for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
 end
 
+-- GlobalDataStore:UpdateAsync(key, transform): the value and key info (GetAsync), the callback's new value written
+-- (SetAsync), or nothing written when it returns nil ("the write operation is cancelled"). Returns (value, keyInfo).
+function lib.methods.UpdateAsync(self, key, transform)
+  member(self, "GlobalDataStore", "UpdateAsync")
+  if type(transform) ~= "function" then error("UpdateAsync: the transform function is missing", 2) end
+  local old, info = self:GetAsync(key)
+  local new, userIds, metadata = transform(old, info)
+  if new == nil then return nil end
+  local opts = nil
+  if metadata ~= nil then opts = Instance.new("DataStoreSetOptions"); opts:SetMetadata(metadata) end
+  self:SetAsync(key, new, userIds, opts)
+  return self:GetAsync(key)
+end
+
 function lib.Invoke(self, ...)
   member(self, "BindableFunction", "Invoke")
   local fn = await(self, "OnInvoke")

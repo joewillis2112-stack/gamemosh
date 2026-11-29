@@ -1521,6 +1521,123 @@ defineClass('HttpService', 'Instance', {
     RequestAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
   },
 });
+// DataStoreService (classes/DataStoreService.yaml, GlobalDataStore.yaml, DataStore.yaml, OrderedDataStore.yaml,
+// DataStoreKeyInfo.yaml, DataStorePages.yaml, Pages.yaml). Each store is a set of records kept by the page (dm.hooks.storage:
+// localStorage in play, a Map in node tests), per place: a value (as JSON), a version, created and updated times, the
+// UserIds and metadata. GetDataStore(name, scope) "Subsequent calls ... with the same name/scope will return the same
+// object"; GetGlobalDataStore's scope is "u". The Async methods yield (OURS: one frame). GetAsync: (value, keyInfo), or
+// nil, nil; SetAsync: the new version; IncrementAsync: integers, the new value; RemoveAsync: the value and info before
+// it; UpdateAsync (luau/lib_callbacks.h): the callback's nil cancels. Values: nil-free numbers, strings, booleans and
+// tables of them (an array, or a dictionary with string keys; OURS: other keys and Instances, functions and other
+// types refuse with an error); keys and names up to 50 characters. OrderedDataStore: integer values only; GetSortedAsync
+// pages of { key, value } within minValue / maxValue, PageSize at most 100. OURS: no 4-second cache, no throttling
+// (GetRequestBudgetForRequestType says 1000), no version history beyond the latest.
+const STORE_PREFIX = 'cs-datastore|';
+function storeValue(v, path = 'value') {
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') return v;
+  if (typeof v === 'number') { if (!Number.isFinite(v)) throw new Error(`Cannot store ${v} in data store`); return v; }
+  if (v instanceof LuaTable) {
+    const num = v.entries.filter(([k]) => typeof k === 'number'), str = v.entries.filter(([k]) => typeof k === 'string');
+    if (v.entries.some(([k]) => typeof k !== 'number' && typeof k !== 'string')) throw new Error(`Cannot store a table with ${attrTypeName(v.entries.find(([k]) => typeof k !== 'number' && typeof k !== 'string')[0])} keys in data store`);
+    if (num.length && str.length) throw new Error('Cannot store mixed tables in data store');
+    if (num.length) { const m = new Map(num), out = []; for (let i = 1; i <= num.length; i++) { if (!m.has(i)) throw new Error('Cannot store an array with holes in data store'); out.push(storeValue(m.get(i), path)); } return out; }
+    return Object.fromEntries(str.map(([k, x]) => [k, storeValue(x, path + '.' + k)]));
+  }
+  throw new Error(`Cannot store ${attrTypeName(v)} in data store. Data stores can only accept valid UTF-8 characters, numbers, booleans and tables`);
+}
+function checkStoreKey(k, what = 'Key') {
+  if (typeof k !== 'string' && typeof k !== 'number') throw new Error(`Argument 1 missing or nil`);
+  if (String(k).length === 0) throw new Error(`${what} name can't be empty`);
+  if (String(k).length > 50) throw new Error(`${what} name exceeds the 50 character limit`);
+  return String(k);
+}
+function storeOf(dm, cls, name, scope) {
+  const svc = dm.service('DataStoreService'), id = `${cls}|${name}|${scope}`;
+  const cache = svc.stores || (svc.stores = new Map());
+  if (!cache.has(id)) { const s = new Instance(dm, cls); s.props.Name = name; s.storeId = id; cache.set(id, s); }
+  return cache.get(id);
+}
+function storage(dm) {
+  return dm.hooks.storage || (dm.hooks.storage = (() => { const m = new Map(); return { get: k => m.has(k) ? m.get(k) : null, set: (k, v) => m.set(k, v), remove: k => m.delete(k), keys: () => [...m.keys()] }; })());
+}
+const recordOf = (self, key) => { const raw = storage(self.dm).get(STORE_PREFIX + self.storeId + '|' + key); return raw ? JSON.parse(raw) : null; };
+function keyInfo(dm, rec) { const i = new Instance(dm, 'DataStoreKeyInfo'); Object.assign(i.props, { CreatedTime: rec.created, UpdatedTime: rec.updated, Version: rec.version }); i.record = rec; return i; }
+function writeRecord(self, key, value, userIds, metadata) {
+  const old = recordOf(self, key), now = Date.now(), rec = { v: value, version: String((old ? +old.version : 0) + 1), created: old ? old.created : now, updated: now, userIds: userIds || [], metadata: metadata || {} };
+  storage(self.dm).set(STORE_PREFIX + self.storeId + '|' + key, JSON.stringify(rec));
+  return rec;
+}
+defineClass('DataStoreService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetDataStore(self, name, scope) { return [storeOf(self.dm, 'DataStore', checkStoreKey(name, 'DataStore'), scope == null ? 'global' : String(scope))]; },
+    GetGlobalDataStore(self) { return [storeOf(self.dm, 'DataStore', '', 'u')]; },
+    GetOrderedDataStore(self, name, scope) { return [storeOf(self.dm, 'OrderedDataStore', checkStoreKey(name, 'OrderedDataStore'), scope == null ? 'global' : String(scope))]; },
+    GetRequestBudgetForRequestType() { return [1000]; },
+  },
+});
+defineClass('GlobalDataStore', 'Instance', {
+  creatable: false,
+  methods: {
+    GetAsync(self, key) { const k = checkStoreKey(key), rec = recordOf(self, k); return self.dm.defer(self, rec ? [fromJson(rec.v), keyInfo(self.dm, rec)] : [null, null]); },
+    SetAsync(self, key, value, userIds, options) {
+      const k = checkStoreKey(key), v = storeValue(value ?? null);
+      if (v === null) throw new Error('Argument 2 missing or nil');
+      if (self.ClassName === 'OrderedDataStore' && !Number.isInteger(v)) throw new Error('OrderedDataStore can only store integers');
+      const rec = writeRecord(self, k, v, userIds instanceof LuaTable ? userIds.list() : [], options instanceof Instance && options.ClassName === 'DataStoreSetOptions' ? options.meta : null);
+      return self.dm.defer(self, [rec.version]);
+    },
+    IncrementAsync(self, key, delta, userIds) {
+      const k = checkStoreKey(key), d = delta == null ? 1 : delta, old = recordOf(self, k), cur = old ? old.v : 0;
+      if (!Number.isInteger(d) || !Number.isInteger(cur)) throw new Error('IncrementAsync: the value and delta must be integers');
+      const rec = writeRecord(self, k, cur + d, userIds instanceof LuaTable ? userIds.list() : (old ? old.userIds : []), old && old.metadata);
+      return self.dm.defer(self, [rec.v]);
+    },
+    RemoveAsync(self, key) {
+      const k = checkStoreKey(key), rec = recordOf(self, k);
+      storage(self.dm).remove(STORE_PREFIX + self.storeId + '|' + k);
+      return self.dm.defer(self, rec ? [fromJson(rec.v), keyInfo(self.dm, rec)] : [null, null]);
+    },
+    UpdateAsync() { return []; }, // (luau/lib_callbacks.h: GetAsync, the callback, SetAsync)
+  },
+});
+defineClass('DataStore', 'GlobalDataStore', { creatable: false });
+defineClass('OrderedDataStore', 'GlobalDataStore', {
+  creatable: false,
+  methods: {
+    GetSortedAsync(self, ascending, pageSize, min, max) {
+      const n = Math.floor(+pageSize || 0);
+      if (n < 1 || n > 100) throw new Error('PageSize must be within a predefined range (1 to 100)');
+      const pre = STORE_PREFIX + self.storeId + '|', st = storage(self.dm);
+      let rows = st.keys().filter(k => k.startsWith(pre)).map(k => [k.slice(pre.length), JSON.parse(st.get(k)).v]);
+      if (typeof min === 'number') rows = rows.filter(([, v]) => v >= min);
+      if (typeof max === 'number') rows = rows.filter(([, v]) => v <= max);
+      rows.sort((a, b) => (ascending ? a[1] - b[1] : b[1] - a[1]) || (a[0] < b[0] ? -1 : 1));
+      const pages = new Instance(self.dm, 'DataStorePages');
+      pages.rows = rows; pages.size = n; pages.at = 0; pages.props.IsFinished = rows.length <= n;
+      return self.dm.defer(self, [pages]);
+    },
+  },
+});
+defineClass('DataStoreSetOptions', 'Instance', { methods: { SetMetadata(self, t) { self.meta = storeValue(t ?? null) || {}; return []; }, GetMetadata(self) { return [fromJson(self.meta || {})]; } } });
+defineClass('DataStoreGetOptions', 'Instance', { props: { UseCache: ['bool', true] } });
+defineClass('DataStoreKeyInfo', 'Instance', {
+  creatable: false,
+  props: { CreatedTime: ['number', 0], UpdatedTime: ['number', 0], Version: ['string', ''] },
+  methods: { GetMetadata(self) { return [fromJson(self.record ? self.record.metadata : {})]; }, GetUserIds(self) { return [self.record ? self.record.userIds.slice() : []]; } },
+});
+defineClass('Pages', 'Instance', { creatable: false, props: { IsFinished: ['bool', true] } });
+defineClass('DataStorePages', 'Pages', {
+  creatable: false,
+  methods: {
+    GetCurrentPage(self) { return [(self.rows || []).slice(self.at, self.at + self.size).map(([key, value]) => new LuaTable([['key', key], ['value', value]]))]; },
+    AdvanceToNextPageAsync(self) {
+      if (self.props.IsFinished) throw new Error('Cannot advance: no more pages');
+      self.at += self.size; self.props.IsFinished = self.at + self.size >= self.rows.length;
+      return self.dm.defer(self, []);
+    },
+  },
+});
 // ContentProvider:PreloadAsync(list, callback?) "Yields until all of the assets ... have loaded": here it resumes the
 // next frame (OURS: the runtime loads what it can on its own; nothing is fetched from Roblox). RequestQueueSize 0.
 defineClass('ContentProvider', 'Instance', { creatable: false, service: true, props: { RequestQueueSize: ['number', 0] }, methods: { PreloadAsync(self) { return self.dm.defer(self, []); } } });
@@ -2238,7 +2355,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Humanoid.SeatPart', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

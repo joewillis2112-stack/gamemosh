@@ -821,3 +821,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] 2026-11-29: API audit; batch A (HttpService, Value classes, BindToRenderStep, Model box/MoveTo, PreloadAsync, GetGuiInset). Binding fix: table sends after an error.
   - [Studio] 2026-11-29: Humanoid states (GetState, ChangeState, SetStateEnabled, StateChanged). Editor types: a dump parameter named `function` broke the definitions; keywords are escaped.
   - [Studio] 2026-11-29: spatial queries (OverlapParams, GetPartBoundsInBox/InRadius, GetPartsInPart), shapecasts (GJK distance + conservative advancement), impulses.
+  - [Studio] 2026-11-29: DataStoreService (localStorage per place).
