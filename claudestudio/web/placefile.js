@@ -6,15 +6,16 @@
 // (a part's Position and Orientation, from its CFrame; its BrickColor, from its Color) aren't saved. References
 // (a Model's PrimaryPart, Workspace.CurrentCamera) are saved as ids inside the
 // file and come back pointing at the loaded copies; ones pointing outside the
-// saved tree come back nil. Terrain's cells ride on its node as `voxels`.
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, isA, propertiesOf } from './datamodel.js';
+// saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
+// type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
+import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, EnumItem, ENUMS, isA, propertiesOf, attributeType } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
 export const PLACE_FORMAT = 'claudestudio-place';
 export const PLACE_VERSION = 1;
 // Services saved, in Studio's Explorer order.
-const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'SoundService'];
+const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'Teams', 'SoundService'];
 // A text object's Font is a view of its FontFace (saved, as Roblox saves it); a file that has only Font
 // (saved before FontFace) still loads (fontsAfterLoad).
 const DERIVED = new Set(['Position', 'Orientation', 'BrickColor', 'Font']);
@@ -71,6 +72,21 @@ function decode(type, v) {
   }
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// An instance's attributes and tags onto its node, and back.
+function extras(inst, n) {
+  if (inst.attributes && inst.attributes.size) n.attributes = [...inst.attributes].map(([k, v]) => { const ty = attributeType(v); return [k, ty, encode(ty, v, new Map())]; });
+  if (inst.tags && inst.tags.size) n.tags = [...inst.tags];
+  return n;
+}
+function loadExtras(dm, inst, n) {
+  for (const [k, ty, v] of n.attributes || []) {
+    try {
+      const val = ty.startsWith('Enum.') ? (ENUMS[ty.slice(5)] && v in ENUMS[ty.slice(5)] ? new EnumItem(ty.slice(5), v, ENUMS[ty.slice(5)][v]) : null) : decode(ty, v);
+      if (val !== null) dm.setAttribute(inst, k, val);
+    } catch { /* a value the type refuses is left out */ }
+  }
+  for (const t of n.tags || []) dm.addTag(inst, t);
+}
 
 /** The place file (a JSON-ready object) for a DataModel. */
 export function savePlace(dm) {
@@ -91,7 +107,7 @@ export function savePlace(dm) {
     return out;
   };
   const node = (inst, top) => {
-    const n = { class: inst.ClassName, id: ids.get(inst), props: props(inst) };
+    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props: props(inst) });
     if (inst.voxels && inst.voxels.chunks.size) n.voxels = inst.voxels.save(); // Terrain's cells (terrain/voxels.js)
     const kids = top && RUNTIME_CHILDREN.has(inst.ClassName) ? [] : inst.children.filter(c => ids.has(c));
     if (kids.length) n.children = kids.map(c => node(c, false));
@@ -113,7 +129,7 @@ export function saveInstance(root) {
       const dv = p.name === 'Name' ? inst.ClassName : encode(p.type, d[p.name], new Map());
       if (!same(v, dv)) props[p.name] = v;
     }
-    const n = { class: inst.ClassName, id: ids.get(inst), props };
+    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props });
     const kids = inst.children.filter(c => ids.has(c));
     if (kids.length) n.children = kids.map(node);
     return n;
@@ -135,6 +151,7 @@ export function loadInstance(dm, n) {
     }
     if (inst.props.CFrame && isA(inst.ClassName, 'BasePart')) { const cf = inst.props.CFrame; inst.props.Position = new V3(cf.x, cf.y, cf.z); inst.props.Orientation = new V3(...cf.toOrientation()); }
     fontsAfterLoad(inst, n.props);
+    loadExtras(dm, inst, n);
     if (parent) dm.setParent(inst, parent);
     for (const c of n.children || []) build(c, inst);
     return inst;
@@ -175,6 +192,7 @@ export function loadPlace(dm, file) {
     if (!inst) { warnings.push(`can't create a ${n.class} (skipped with its children)`); return; }
     byId.set(n.id, inst);
     apply(inst, n.props);
+    loadExtras(dm, inst, n);
     if (n.voxels && inst.voxels) inst.voxels.load(n.voxels);
     if (inst.parent !== parent) dm.setParent(inst, parent); // parented complete, top-down, so watchers see each one whole
     for (const c of n.children || []) build(c, inst);

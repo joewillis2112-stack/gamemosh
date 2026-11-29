@@ -26,6 +26,12 @@ export class Players {
     this.time = 0;
     dm.hooks.loadCharacter = player => this.spawn(player);
     dm.watch((inst, key) => this.changed(inst, key));
+    // A SpawnLocation with AllowTeamChangeOnTouch (and Enabled) puts the player who touches it on its team.
+    dm.onEvent((inst, ev, args) => {
+      if (ev !== 'Touched' || inst.ClassName !== 'SpawnLocation' || !this.player || args[0] !== this.root) return;
+      const S = inst.props; if (!S.AllowTeamChangeOnTouch || S.Enabled === false) return;
+      this.dm.set(this.player, 'TeamColor', S.TeamColor); this.dm.set(this.player, 'Neutral', S.Neutral);
+    });
   }
 
   // The local player joins (after the place's scripts, so PlayerAdded handlers see it).
@@ -38,6 +44,7 @@ export class Players {
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterPlayerScripts'), p.children.find(c => c.ClassName === 'PlayerScripts'));
     this.dm.setParent(p, this.service);
     this.service.props.LocalPlayer = p;
+    this.dm.autoAssignTeam(p); // (OURS: before PlayerAdded, so its handlers see the team)
     this.dm.fire(this.service, 'PlayerAdded', [p]);
     // The character loads a frame later, as in Roblox, so PlayerAdded handlers
     // have run (and connected CharacterAdded) before it arrives.
@@ -49,8 +56,11 @@ export class Players {
   spawnPoint(player) {
     const loc = player.props.RespawnLocation;
     const valid = s => s && !s.destroyed && s.ClassName === 'SpawnLocation' && this.world.inWorkspace(s);
-    let s = valid(loc) ? loc : null;
-    if (!s) { const all = []; const walk = i => i.children.forEach(c => { if (c.ClassName === 'SpawnLocation') all.push(c); walk(c); }); walk(this.dm.workspace); s = all[0] || null; }
+    // May this player spawn there (SpawnLocation's rules): Enabled, and Neutral or its TeamColor the player's.
+    const P = player.props, mine = s => s.props.Enabled !== false && (s.props.Neutral !== false || (!P.Neutral && s.props.TeamColor && P.TeamColor && s.props.TeamColor.number === P.TeamColor.number));
+    let s = valid(loc) && mine(loc) ? loc : null;
+    // Roblox picks at random among several; OURS: the first found, so a place spawns the same way every run.
+    if (!s) { const all = []; const walk = i => i.children.forEach(c => { if (c.ClassName === 'SpawnLocation' && mine(c)) all.push(c); walk(c); }); walk(this.dm.workspace); s = all[0] || null; }
     if (!s) return { foot: new Vector3(0, 0, 0), yaw: 0 };
     const P = s.props.Position, S = s.props.Size;
     // Roblox faces -Z at Orientation 0; the character's yaw 0 faces +Z.

@@ -228,6 +228,7 @@ async function main() {
     fire('PreAnimation', [dt]);
     dm.stepAnimations(dt); // AnimationTracks advance (their events queue for the scripts)
     fire('PreSimulation', [dt]); fire('Stepped', [t, dt]);
+    dm.stepClock(dt); // Debris
     dm.stepTweens(dt); vm.flush(); // tweens move parts before physics sees them
     world.trackMotion(dt); // how anchored parts moved this frame, so moving floors carry
     world.prePhysics(); // the joint graph current, welded assemblies' bodies built

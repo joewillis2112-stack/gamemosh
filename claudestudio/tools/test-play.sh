@@ -161,6 +161,7 @@ timeout 600 node test/bodygen.test.mjs | tail -1 | grep -q PASS && echo "generat
 timeout 600 node test/pathfinding.test.mjs | tail -1 | grep -q PASS && echo "pathfinding test PASS" || { echo "FAILED: pathfinding test"; fail=1; }
 timeout 600 node test/constraintdraw.test.mjs | tail -1 | grep -q PASS && echo "drawn constraints test PASS" || { echo "FAILED: drawn constraints test"; fail=1; }
 timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events and remotes test PASS" || { echo "FAILED: events and remotes test"; fail=1; }
+timeout 600 node test/tags.test.mjs | tail -1 | grep -q PASS && echo "attributes, tags, Debris and Teams test PASS" || { echo "FAILED: attributes, tags, Debris and Teams test"; fail=1; }
 timeout 600 node test/assembly.test.mjs | tail -1 | grep -q PASS && echo "joints and assemblies test PASS" || { echo "FAILED: joints and assemblies test"; fail=1; }
 timeout 600 node test/library.test.mjs | tail -1 | grep -q PASS && echo "toolbox catalog test PASS" || { echo "FAILED: toolbox catalog test"; fail=1; }
 timeout 600 node test/luau.test.mjs | tail -1 | grep -q PASS && echo "luau test PASS" || { echo "FAILED: luau test"; fail=1; }

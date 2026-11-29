@@ -813,3 +813,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - PlaneConstraint. Tools, part 1: Tool and Humanoid:EquipTool, held in the hand by a RightGrip weld, picked up, dropped, activated.
   - Tools, parts 2 and 3: the Backpack hotbar from Roblox's BackpackScript.lua; the hold pose and toolanim; Player:GetMouse.
   - [Studio] 2026-11-29: suite 29 123/124 (editor-play's Play click timed out while I loaded the machine; passed twice alone on the same snapshot), main at 7a7a0f4. UserInputService, InputObject and Enum.KeyCode, GuiObject input events, Active frames sink input. BindableEvent/Function, RemoteEvent/Function (binding rebuilt: callbacks in Luau).
+  - [Studio] 2026-11-29: attributes, tags and CollectionService, Debris, Teams (with team spawning). Suite 30 running on 16aa51c.

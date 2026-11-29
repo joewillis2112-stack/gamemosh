@@ -231,8 +231,69 @@ defineClass('Instance', null, {
     ClearAllChildren(self) { for (const c of self.children.slice()) self.dm.destroy(c); return []; },
     GetFullName(self) { const n = []; for (let i = self; i && i.parent; i = i.parent) n.unshift(i.Name); return [n.join('.')]; },
     WaitForChild(self, name) { return [self.children.find(c => c.Name === name) || null]; },
+    // Attributes and tags (below): any instance's own named values, and its set of tags.
+    SetAttribute(self, name, value) { checkAttributeName(name); if (value !== null && value !== undefined && !attributeType(value)) throw new Error(`${attrTypeName(value)} is not a supported attribute type`); self.dm.setAttribute(self, name, value ?? null); return []; },
+    GetAttribute(self, name) { const A = self.attributes; return [A && A.has(name) ? A.get(name) : null]; },
+    GetAttributes(self) { return [new LuaTable([...(self.attributes || new Map())])]; },
+    GetAttributeChangedSignal(self, name) { return [new SignalRef(self, 'AttributeChanged:' + name)]; },
+    AddTag(self, tag) { self.dm.addTag(self, String(tag)); return []; },
+    RemoveTag(self, tag) { self.dm.removeTag(self, String(tag)); return []; },
+    HasTag(self, tag) { return [!!(self.tags && self.tags.has(String(tag)))]; },
+    GetTags(self) { return [[...(self.tags || [])]]; },
   },
-  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying'],
+  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying', 'AttributeChanged'],
+});
+// Attributes (classes/Instance.yaml SetAttribute): names "must only use alphanumeric characters" (and periods, hyphens,
+// slashes, underscores), 100 characters at most, not starting with RBX; values of the attribute types (string, boolean,
+// number, UDim, UDim2, BrickColor, Color3, Vector2, Vector3, CFrame, NumberSequence, ColorSequence, NumberRange, Font,
+// EnumItem; Rect isn't a type here); nil removes one. AttributeChanged(name) and GetAttributeChangedSignal(name) fire
+// when one changes. OURS: the error messages' wording.
+export function attributeType(v) {
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'boolean') return 'bool';
+  if (typeof v === 'number') return 'number';
+  for (const [C, t] of [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [BrickColor, 'BrickColor'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [NumberRange, 'NumberRange'], [Font, 'Font']]) if (v instanceof C) return t;
+  if (v instanceof EnumItem) return 'Enum.' + v.type;
+  return null;
+}
+const attrTypeName = v => v instanceof Instance ? 'Instance' : v instanceof LuaTable ? 'table' : v instanceof LuauFunction ? 'function' : typeof v;
+function checkAttributeName(name) {
+  if (typeof name !== 'string') throw new Error('Argument 1 missing or nil');
+  if (!/^[A-Za-z0-9._\-/]+$/.test(name) || name.length > 100) throw new Error(`Attribute name "${name}" isn't valid: letters, digits, '.', '-', '/' and '_' only, 100 at most`);
+  if (/^RBX/.test(name)) throw new Error(`Attribute names starting with RBX are reserved: "${name}"`);
+}
+// CollectionService (classes/CollectionService.yaml): tags are sets of strings on instances ("serialized when places
+// are saved"). GetTagged(tag): the tagged descendants of the DataModel. GetInstanceAddedSignal(tag) fires when the tag
+// is added to an instance in the DataModel or a tagged instance enters it; GetInstanceRemovedSignal(tag) the reverse.
+// TagAdded(tag) when the first instance in the DataModel takes the tag, TagRemoved(tag) when the last one leaves it or
+// loses it. The deprecated-style AddTag/RemoveTag/HasTag/GetTags(instance, tag) are Instance's own.
+defineClass('CollectionService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    AddTag(self, inst, tag) { self.dm.addTag(inst, String(tag)); return []; },
+    RemoveTag(self, inst, tag) { self.dm.removeTag(inst, String(tag)); return []; },
+    HasTag(self, inst, tag) { return [!!(inst && inst.tags && inst.tags.has(String(tag)))]; },
+    GetTags(self, inst) { return [[...(inst && inst.tags || [])]]; },
+    GetTagged(self, tag) { return [[...(self.dm.tagged.get(String(tag)) || [])].filter(i => self.dm.inGame(i))]; },
+    GetAllTags(self) { return [[...self.dm.tagged.keys()].filter(t => self.dm.tagCount(t) > 0)]; },
+    GetInstanceAddedSignal(self, tag) { return [new SignalRef(self, 'InstanceAdded:' + tag)]; },
+    GetInstanceRemovedSignal(self, tag) { return [new SignalRef(self, 'InstanceRemoved:' + tag)]; },
+  },
+  events: ['TagAdded', 'TagRemoved'],
+});
+// Debris (classes/Debris.yaml): AddItem(item, lifetime = 10) destroys it after `lifetime` seconds of game time,
+// "outside the context of the script"; at most 1,000 waiting: past that "the oldest debris will be destroyed instantly".
+defineClass('Debris', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    AddItem(self, item, lifetime) {
+      if (!(item instanceof Instance)) throw new Error('AddItem: an Instance expected');
+      const dm = self.dm, list = dm.debris || (dm.debris = []);
+      list.push({ inst: item, at: (dm.clock || 0) + (typeof lifetime === 'number' ? lifetime : 10) });
+      while (list.length > 1000) { const o = list.shift(); if (!o.inst.destroyed) dm.destroy(o.inst); }
+      return [];
+    },
+  },
 });
 defineClass('DataModel', 'Instance', { creatable: false, methods: { GetService(self, name) { return [self.dm.service(name)]; } } });
 defineClass('Workspace', 'Instance', {
@@ -560,7 +621,10 @@ defineClass('Terrain', 'BasePart', {
   },
 });
 defineClass('Part', 'BasePart', { props: { Shape: ['Enum.PartType', 'Block'] } });
-defineClass('SpawnLocation', 'Part');
+// SpawnLocation (classes/SpawnLocation.yaml): who may spawn on it (runtime/players.js spawnPoint): Enabled, and Neutral
+// or its TeamColor the player's; AllowTeamChangeOnTouch: a touching character's player takes its TeamColor and Neutral.
+// Duration: the spawn ForceField's seconds (there are no ForceFields yet). TeamColor's default: UNSURE (Medium stone grey).
+defineClass('SpawnLocation', 'Part', { props: { AllowTeamChangeOnTouch: ['bool', false], Duration: ['number', 10], Enabled: ['bool', true], Neutral: ['bool', true], TeamColor: ['BrickColor', 194] } });
 // A wedge: its sloped face is the front (-Z), rising to the back (+Z) top edge.
 defineClass('WedgePart', 'BasePart');
 // TrussPart (classes/TrussPart.yaml): a lattice characters climb (runtime/character.js), colliding as its box. Its size
@@ -874,7 +938,7 @@ defineClass('Players', 'Instance', {
 });
 defineClass('Player', 'Instance', {
   creatable: false,
-  props: { UserId: ['number', 1], DisplayName: ['string', ''], Character: ['Instance', null], RespawnLocation: ['Instance', null], AutoJumpEnabled: ['bool', true] },
+  props: { UserId: ['number', 1], DisplayName: ['string', ''], Character: ['Instance', null], RespawnLocation: ['Instance', null], AutoJumpEnabled: ['bool', true], Team: ['Instance', null], TeamColor: ['BrickColor', 1], Neutral: ['bool', true] },
   methods: {
     LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; },
     GetMouse(self) { return [self.dm.mouseOf(self)]; },
@@ -1235,6 +1299,18 @@ function remoteFire(inst, ev, args) {
   (q[ev] || (q[ev] = [])).push(args);
 }
 const localPlayer = dm => dm.service('Players').props.LocalPlayer;
+// Teams (classes/Teams.yaml, Team.yaml, Player.yaml). A player is on a team when its Team is that team and Neutral is
+// false (Team:GetPlayers, PlayerAdded / PlayerRemoved as that changes). Setting Team sets TeamColor to the team's and
+// Neutral false; setting TeamColor finds the team of that colour (none: Team nil, Neutral true); setting Neutral true
+// takes the player off its team without changing Team or TeamColor (the Teams page; Player.Neutral's page says Team
+// becomes nil: they disagree, the Teams page is followed). Joining, a player goes to the AutoAssignable team with the
+// fewest players, or is Neutral (runtime/players.js join). Team.TeamColor's default: UNSURE (White).
+defineClass('Teams', 'Instance', { creatable: false, service: true, methods: { GetTeams(self) { return [self.children.filter(c => c.ClassName === 'Team')]; } } });
+defineClass('Team', 'Instance', {
+  props: { TeamColor: ['BrickColor', 1], AutoAssignable: ['bool', true] },
+  methods: { GetPlayers(self) { return [self.dm.service('Players').children.filter(p => p.ClassName === 'Player' && p.props.Team === self && !p.props.Neutral)]; } },
+  events: ['PlayerAdded', 'PlayerRemoved'],
+});
 defineClass('BindableEvent', 'Instance', { methods: { Fire(self, ...a) { self.dm.fire(self, 'Event', a); return []; } }, events: ['Event'] });
 defineClass('BindableFunction', 'Instance', { methods: { Invoke() { return []; } }, callbacks: ['OnInvoke'] });
 defineClass('BaseRemoteEvent', 'Instance', {
@@ -1277,6 +1353,7 @@ export class Instance {
 export class DataModel {
   constructor() {
     this.byHandle = [null];
+    this.tagged = new Map(); // tag -> Set of instances carrying it (in the DataModel or not)
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
     this.nextConn = 1;
@@ -1384,10 +1461,11 @@ export class DataModel {
     if (inst.destroyed) throw new Error(`The Parent property of ${inst.Name} is locked, current parent: NULL, new parent ${p ? p.Name : 'NULL'}`);
     if (inst.parent === p) return;
     if (p && (p === inst || isDescendant(p, inst))) throw new Error(`Attempt to set ${inst.Name}.Parent to a descendant`);
-    const old = inst.parent;
+    const old = inst.parent, wasIn = this.tagged.size > 0 && this.inGame(inst);
     if (old) { old.children.splice(old.children.indexOf(inst), 1); this.fire(old, 'ChildRemoved', [inst]); }
     inst.parent = p;
     if (p) { p.children.push(inst); this.fire(p, 'ChildAdded', [inst]); }
+    if (this.tagged.size > 0) { const isIn = this.inGame(inst); if (isIn !== wasIn) this.taggedMoved(inst, isIn); }
     if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
     this.notify(inst, 'Parent');
     this.fire(inst, 'Changed', ['Parent']);
@@ -1421,6 +1499,7 @@ export class DataModel {
   }
   set(inst, key, value) {
     if (key === 'Parent') return this.setParent(inst, value);
+    if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
     // A part's BrickColor sets its Color; naming the BrickColor its Color is already nearest changes
     // nothing, so a custom Color survives props copied one by one (scripts always set: host.newindex).
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
@@ -1622,6 +1701,8 @@ export class DataModel {
     const copy = i => {
       const c = new Instance(this, i.ClassName);
       for (const [k, v] of Object.entries(i.props)) c.props[k] = v instanceof V3 ? new V3(v.x, v.y, v.z) : v instanceof C3 ? new C3(v.r, v.g, v.b) : v;
+      if (i.attributes) c.attributes = new Map(i.attributes);
+      if (i.tags) for (const t of i.tags) this.addTag(c, t); // (outside the DataModel: no signals yet)
       map.set(i, c);
       for (const ch of i.children) if (ch.props.Archivable) { const cc = copy(ch); cc.parent = c; c.children.push(cc); }
       return c;
@@ -1682,6 +1763,83 @@ export class DataModel {
     return [hit.inst, new V3(...p), new V3(...hit.normal), enumItem('Material', hit.material || hit.inst.props.Material || 'Plastic'), hit.t];
   }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
+
+  // ---- teams: a player's Team, TeamColor and Neutral move together (Teams, above)
+  teamOf(player) { const P = player.props; return P.Team && !P.Neutral && !P.Team.destroyed ? P.Team : null; }
+  setTeam(player, key, value) {
+    const P = player.props, was = this.teamOf(player), before = { Team: P.Team, TeamColor: P.TeamColor, Neutral: P.Neutral };
+    if (key === 'Team') { P.Team = value; if (value) { P.TeamColor = value.props.TeamColor; P.Neutral = false; } }
+    else if (key === 'TeamColor') {
+      P.TeamColor = value;
+      const teams = this.services.Teams, t = teams && teams.children.find(c => c.ClassName === 'Team' && c.props.TeamColor && value && c.props.TeamColor.number === value.number);
+      P.Team = t || null; P.Neutral = !t;
+    } else P.Neutral = !!value;
+    for (const k of ['Team', 'TeamColor', 'Neutral']) if (!sameValue(before[k], P[k])) { this.notify(player, k); this.fire(player, 'Changed', [k]); }
+    const now = this.teamOf(player);
+    if (was !== now) { if (was) this.fire(was, 'PlayerRemoved', [player]); if (now) this.fire(now, 'PlayerAdded', [player]); }
+  }
+  // A joining player: the AutoAssignable team with the fewest players, or Neutral.
+  autoAssignTeam(player) {
+    const teams = this.services.Teams, list = teams ? teams.children.filter(c => c.ClassName === 'Team' && c.props.AutoAssignable) : [];
+    if (!list.length) return this.setTeam(player, 'Neutral', true);
+    const count = t => this.service('Players').children.filter(p => p !== player && this.teamOf(p) === t).length;
+    let best = list[0]; for (const t of list) if (count(t) < count(best)) best = t;
+    this.setTeam(player, 'Team', best);
+  }
+
+  // ---- attributes and tags (Instance:SetAttribute, AddTag; CollectionService)
+  setAttribute(inst, name, value) {
+    const A = inst.attributes || (inst.attributes = new Map());
+    if (value === null) { if (!A.has(name)) return; A.delete(name); }
+    else { if (A.has(name) && sameValue(A.get(name), value)) return; A.set(name, value); }
+    this.fire(inst, 'AttributeChanged', [name]);
+    this.fire(inst, 'AttributeChanged:' + name, []);
+    this.notify(inst, 'Attributes');
+  }
+  inGame(inst) { for (let i = inst; i; i = i.parent) if (i === this.game) return true; return false; }
+  // How many instances in the DataModel carry the tag.
+  tagCount(tag) { let n = 0; for (const i of this.tagged.get(tag) || []) if (this.inGame(i)) n++; return n; }
+  cs() { return this.services.CollectionService || null; }
+  addTag(inst, tag) {
+    if (inst.tags && inst.tags.has(tag)) return;
+    (inst.tags || (inst.tags = new Set())).add(tag);
+    if (!this.tagged.has(tag)) this.tagged.set(tag, new Set());
+    this.tagged.get(tag).add(inst);
+    this.notify(inst, 'Tags');
+    if (!this.inGame(inst)) return;
+    const cs = this.service('CollectionService');
+    if (this.tagCount(tag) === 1) this.fire(cs, 'TagAdded', [tag]);
+    this.fire(cs, 'InstanceAdded:' + tag, [inst]);
+  }
+  removeTag(inst, tag) {
+    if (!inst.tags || !inst.tags.has(tag)) return;
+    inst.tags.delete(tag);
+    const set = this.tagged.get(tag); if (set) { set.delete(inst); if (!set.size) this.tagged.delete(tag); }
+    this.notify(inst, 'Tags');
+    if (!this.inGame(inst)) return;
+    const cs = this.service('CollectionService');
+    this.fire(cs, 'InstanceRemoved:' + tag, [inst]);
+    if (this.tagCount(tag) === 0) this.fire(cs, 'TagRemoved', [tag]);
+  }
+  // A subtree entered (isIn) or left the DataModel: its tagged instances' signals, and tags coming or going.
+  taggedMoved(root, isIn) {
+    const hits = [], walk = i => { if (i.tags && i.tags.size) hits.push(i); i.children.forEach(walk); };
+    walk(root);
+    if (!hits.length) return;
+    const cs = this.service('CollectionService');
+    for (const i of hits) for (const tag of i.tags) {
+      const n = this.tagCount(tag), inSub = hits.filter(h => h.tags.has(tag)).length;
+      if (isIn) { if (n === inSub && i === hits.find(h => h.tags.has(tag))) this.fire(cs, 'TagAdded', [tag]); this.fire(cs, 'InstanceAdded:' + tag, [i]); }
+      else { this.fire(cs, 'InstanceRemoved:' + tag, [i]); if (n === 0 && i === hits.find(h => h.tags.has(tag))) this.fire(cs, 'TagRemoved', [tag]); }
+    }
+  }
+  // The game's clock moves on (runtime/play.js each frame): Debris items whose time has come go.
+  stepClock(dt) {
+    this.clock = (this.clock || 0) + dt;
+    const d = this.debris;
+    if (!d || !d.length) return;
+    for (let i = 0; i < d.length;) { if (d[i].at <= this.clock) { const { inst } = d.splice(i, 1)[0]; if (!inst.destroyed) this.destroy(inst); } else i++; }
+  }
 }
 function sameValue(a, b) {
   if (a === b) return true;
@@ -1694,6 +1852,8 @@ function sameValue(a, b) {
   if (a instanceof Font) return a.equals(b);
   if (a instanceof NumberRange && b instanceof NumberRange) return a.min === b.min && a.max === b.max;
   if ((a instanceof NumberSequence && b instanceof NumberSequence) || (a instanceof ColorSequence && b instanceof ColorSequence)) return a.toString() === b.toString();
+  if (a instanceof EnumItem && b instanceof EnumItem) return a.type === b.type && a.name === b.name;
+  if (a instanceof BrickColor && b instanceof BrickColor) return a.number === b.number;
   return false;
 }
 function isDescendant(a, b) { for (let p = a.parent; p; p = p.parent) if (p === b) return true; return false; }
