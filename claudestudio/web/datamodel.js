@@ -88,6 +88,8 @@ export const ENUMS = {
     ClayRoofTiles: 2307, RoofShingles: 2308, Leather: 2309, Plaster: 2310, Rubber: 2311,
   },
   PartType: { Ball: 0, Block: 1, Cylinder: 2, Wedge: 3, CornerWedge: 4 },
+  TextureMode: { Stretch: 0, Wrap: 1, Static: 2 },
+  MeshType: { Head: 0, Torso: 1, Wedge: 2, Sphere: 3, Cylinder: 4, FileMesh: 5, Brick: 6, Prism: 7, Pyramid: 8, ParallelRamp: 9, RightAngleRamp: 10, CornerWedge: 11 },
   NormalId: { Right: 0, Top: 1, Back: 2, Left: 3, Bottom: 4, Front: 5 },
   Axis: { X: 0, Y: 1, Z: 2 }, // Vector3.FromAxis
   RotationOrder: { XYZ: 0, XZY: 1, YZX: 2, YXZ: 3, ZXY: 4, ZYX: 5 }, // CFrame.fromEulerAngles, :ToEulerAngles (values: Roblox's API dump)
@@ -173,6 +175,7 @@ export const ENUMS = {
   ContextActionPriority: { Low: 1000, Medium: 2000, Default: 2000, High: 3000 },
   ContextActionResult: { Sink: 0, Pass: 1 },
   RenderPriority: { First: 0, Input: 100, Camera: 200, Character: 300, Last: 2000 },
+  ExplosionType: { NoCraters: 0, Craters: 1, CratersAndDebris: 1 },
   HumanoidStateType: { FallingDown: 0, Ragdoll: 1, GettingUp: 2, Jumping: 3, Swimming: 4, Freefall: 5, Flying: 6, Landed: 7, Running: 8, RunningNoPhysics: 10, StrafingNoPhysics: 11, Climbing: 12, Seated: 13, PlatformStanding: 14, Dead: 15, Physics: 16, None: 18 },
   RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
@@ -193,8 +196,8 @@ const CLASSES = {};
 export class SignalRef { constructor(inst, ev) { this.inst = inst; this.ev = ev; } }
 // defaults: a class's own default for a property an ancestor defines (a ScrollingFrame clips), so the
 // property is listed once, under the class that has it.
-function defineClass(name, base, { props = {}, methods = {}, events = [], callbacks = [], creatable = true, service = false, defaults = {} } = {}) {
-  CLASSES[name] = { name, base, props, methods, events, callbacks, creatable, service, defaults };
+function defineClass(name, base, { props = {}, methods = {}, events = [], callbacks = [], creatable = true, service = false, defaults = {}, aliases = {} } = {}) {
+  CLASSES[name] = { name, base, props, methods, events, callbacks, creatable, service, defaults, aliases };
 }
 function hasCallback(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (c.callbacks.includes(key)) return true; return false; }
 function lookup(cls, field, key) {
@@ -230,7 +233,7 @@ defineClass('Instance', null, {
     FindFirstDescendant(self, name) { const q = [...self.children]; while (q.length) { const c = q.shift(); if (c.Name === name) return [c]; q.push(...c.children); } return [null]; },
     // A signal fired (with no arguments) when that one property changes, as Changed fires with its name.
     GetPropertyChangedSignal(self, prop) {
-      const name = ALIASES[prop] && ALIASES[prop] in self.props ? ALIASES[prop] : prop;
+      const name = realKey(self, prop);
       if (typeof prop !== 'string' || !(name in self.props) && prop !== 'Parent' && prop !== 'Name') throw new Error(`${prop} is not a valid property name.`);
       return [new SignalRef(self, 'Changed:' + name)];
     },
@@ -718,9 +721,22 @@ defineClass('Terrain', 'BasePart', {
   },
 });
 defineClass('Part', 'BasePart', { props: { Shape: ['Enum.PartType', 'Block'] } });
+// A new instance's Name is its ClassName, but for these (Roblox names a new SpecialMesh "Mesh", as in every
+// character's head; the others: UNSURE, as Studio is commonly seen to show them).
+const DEFAULT_NAMES = { SpecialMesh: 'Mesh', BlockMesh: 'Mesh', CylinderMesh: 'Mesh', FileMesh: 'Mesh' };
+// Meshes (classes/DataModelMesh.yaml, BevelMesh, BlockMesh, CylinderMesh, FileMesh, SpecialMesh): under a BasePart
+// the first one changes how the part looks, never its collisions (runtime/world.js special). Offset moves the look from
+// the part's centre, Scale sizes it (by MeshType, DataModelMesh.Scale's rules), VertexColor tints a FileMesh's
+// texture. MeshContent and TextureContent (Content values) aren't here; MeshId and TextureId are.
+defineClass('DataModelMesh', 'Instance', { creatable: false, props: { Offset: ['Vector3', [0, 0, 0]], Scale: ['Vector3', [1, 1, 1]], VertexColor: ['Vector3', [1, 1, 1]] } });
+defineClass('BevelMesh', 'DataModelMesh', { creatable: false });
+defineClass('BlockMesh', 'BevelMesh');
+defineClass('CylinderMesh', 'BevelMesh');
+defineClass('FileMesh', 'DataModelMesh', { props: { MeshId: ['string', ''], TextureId: ['string', ''] } });
+defineClass('SpecialMesh', 'FileMesh', { props: { MeshType: ['Enum.MeshType', 'Head'] } });
 // SpawnLocation (classes/SpawnLocation.yaml): who may spawn on it (runtime/players.js spawnPoint): Enabled, and Neutral
 // or its TeamColor the player's; AllowTeamChangeOnTouch: a touching character's player takes its TeamColor and Neutral.
-// Duration: the spawn ForceField's seconds (there are no ForceFields yet). TeamColor's default: UNSURE (Medium stone grey).
+// Duration: the spawn ForceField's seconds (not made yet). TeamColor's default: UNSURE (Medium stone grey).
 defineClass('SpawnLocation', 'Part', { props: { AllowTeamChangeOnTouch: ['bool', false], Duration: ['number', 10], Enabled: ['bool', true], Neutral: ['bool', true], TeamColor: ['BrickColor', 194] } });
 // A wedge: its sloped face is the front (-Z), rising to the back (+Z) top edge.
 defineClass('WedgePart', 'BasePart');
@@ -927,6 +943,33 @@ defineClass('WeldConstraint', 'Instance', { props: { Part0: ['Instance', null], 
 defineClass('Light', 'Instance', { creatable: false, props: { Brightness: ['number', 1], Color: ['Color3', [1, 1, 1]], Enabled: ['bool', true], Shadows: ['bool', false] } });
 defineClass('PointLight', 'Light', { props: { Range: ['number', 8] } });
 // ParticleEmitter: Roblox's properties and defaults, from the API dump (as its serialised strings);
+// Fire, Smoke, Sparkles (classes/Fire.yaml, Smoke.yaml, Sparkles.yaml): preset particle effects under a BasePart or an
+// Attachment, drawn by runtime/legacyeffects.js as particle emitters of its own (no script can reach them).
+defineClass('Fire', 'Instance', {
+  props: { Color: ['Color3', [0.92549, 0.545098, 0.27451]], Enabled: ['bool', true], Heat: ['number', 9], LocalTransparencyModifier: ['number', 0], SecondaryColor: ['Color3', [0.545098, 0.313726, 0.215686]], Size: ['number', 5], TimeScale: ['number', 1] },
+  aliases: { size: 'Size' },
+});
+defineClass('Smoke', 'Instance', { props: { Color: ['Color3', [1, 1, 1]], Enabled: ['bool', true], LocalTransparencyModifier: ['number', 0], Opacity: ['number', 0.5], RiseVelocity: ['number', 1], Size: ['number', 1], TimeScale: ['number', 1] } });
+// Sparkles.Color: hidden, "functions identically" to SparkleColor (an alias here).
+defineClass('Sparkles', 'Instance', { props: { Enabled: ['bool', true], LocalTransparencyModifier: ['number', 0], SparkleColor: ['Color3', [0.564706, 0.0980392, 1]], TimeScale: ['number', 1] }, aliases: { Color: 'SparkleColor' } });
+// Beam and Trail (classes/Beam.yaml, Trail.yaml): ribbons between two Attachments, drawn by runtime/ribbons.js with
+// the particles' shading (LightEmission, LightInfluence, Brightness). Beam:SetTextureOffset and Trail:Clear reach the
+// renderer as hidden events (__TextureOffset: ours; OnClearRequested: Roblox's).
+const RIBBON = {
+  Attachment0: ['Attachment', null], Attachment1: ['Attachment', null], Brightness: ['number', 1], Color: ['ColorSequence', '0 1 1 1 0 1 1 1 1 0 '],
+  Enabled: ['bool', true], FaceCamera: ['bool', false], LightEmission: ['number', 0], LightInfluence: ['number', 0], LocalTransparencyModifier: ['number', 0],
+  Texture: ['string', ''], TextureLength: ['number', 1], TextureMode: ['Enum.TextureMode', 'Stretch'], Transparency: ['NumberSequence', '0 0.5 0 1 0.5 0 '],
+};
+defineClass('Beam', 'Instance', {
+  props: { ...RIBBON, CurveSize0: ['number', 0], CurveSize1: ['number', 0], Segments: ['number', 10], TextureSpeed: ['number', 1], Width0: ['number', 1], Width1: ['number', 1], ZOffset: ['number', 0] },
+  methods: { SetTextureOffset(self, offset = 0) { self.dm.fire(self, '__TextureOffset', [+offset || 0]); return []; } },
+  events: ['__TextureOffset'],
+});
+defineClass('Trail', 'Instance', {
+  props: { ...RIBBON, Lifetime: ['number', 2], MaxLength: ['number', 0], MinLength: ['number', 0.1], WidthScale: ['NumberSequence', '0 1 0 1 1 0 '] },
+  methods: { Clear(self) { self.dm.fire(self, 'OnClearRequested', []); return []; } },
+  events: ['OnClearRequested'],
+});
 // behaviour in mashup-research/ROBLOX_PARTICLES_2026-11-13.md. Emit and Clear fire the hidden events
 // Roblox has for them (OnEmitRequested, OnClearRequested); the renderer (runtime/particles.js) does
 // the rest. LightInfluence is 0 from Instance.new, 1 when inserted with the editor's tools.
@@ -1138,7 +1181,8 @@ defineClass('Humanoid', 'Instance', {
       return [];
     },
     GetStateEnabled(self, st) { return [!(self.stateDisabled && self.stateDisabled.has(enumName(st)))]; },
-    TakeDamage(self, amount) { self.dm.set(self, 'Health', Math.max(0, self.props.Health - (+amount || 0))); return []; },
+    // TakeDamage: nothing while the character holds a ForceField (classes/Humanoid.yaml TakeDamage).
+    TakeDamage(self, amount) { if (self.parent && self.parent.children.some(c => c.ClassName === 'ForceField')) return []; self.dm.set(self, 'Health', Math.max(0, self.props.Health - (+amount || 0))); return []; },
     // Deprecated in Roblox but still common: loads through the Humanoid's Animator (made if missing).
     LoadAnimation(self, anim) { return [self.dm.loadAnimation(self.dm.animatorOf(self), anim)]; },
     // Bodies (see HumanoidDescription below): yields while the body is rebuilt (dm.hooks.applyDescription,
@@ -1644,6 +1688,88 @@ defineClass('ContentProvider', 'Instance', { creatable: false, service: true, pr
 // GuiService:GetGuiInset(): the top bar's inset (runtime/gui.js GUI_INSET, 58 px) from the top left, none at the bottom
 // right; IsTenFootInterface false.
 defineClass('GuiService', 'Instance', { creatable: false, service: true, props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false] }, methods: { GetGuiInset() { return [new V2(0, 58), new V2(0, 0)]; }, IsTenFootInterface() { return [false]; } } });
+// Explosion (classes/Explosion.yaml). Parented into the Workspace while the game runs, it goes off at the next step
+// (dm.stepClock: detonate) and "within a few seconds, it becomes unparented" (OURS: 3 s; not destroyed). Every BasePart
+// "even if they are only partially in range" of BlastRadius (0 to 100) fires Hit(part, distance) (distance to the part's
+// centre: OURS), with BlastPressure 0 too, "not disrupted by obstacles"; within BlastRadius x DestroyJointRadiusPercent
+// its joints (JointInstances and WeldConstraints, not Constraints) break, and a character there not under a ForceField
+// dies ("the explosion breaks the character Model neck joint": OURS, Health 0, its rig's joints kept); with BlastPressure
+// above 0 loose parts are pushed straight away from it, equally at any distance ("accelerate equally away from the
+// origin regardless of distance": OURS, an impulse of BlastPressure / 2000 per square stud the part shows it, as
+// Roblox's strength isn't given); ExplosionType Craters (or CratersAndDebris) empties a ball of BlastRadius from the
+// Terrain, water aside. Visible: the fireball (runtime/explosions.js; OURS, its look).
+defineClass('Explosion', 'Instance', {
+  props: {
+    BlastPressure: ['number', 500000], BlastRadius: ['number', 4], DestroyJointRadiusPercent: ['number', 1], ExplosionType: ['Enum.ExplosionType', 'Craters'],
+    LocalTransparencyModifier: ['number', 0], Position: ['Vector3', [0, 0, 0]], TimeScale: ['number', 1], Visible: ['bool', true],
+  },
+  events: ['Hit'],
+});
+// ForceField (classes/ForceField.yaml): its parent model's parts are kept from explosions' kill (Explosion), and
+// Humanoid:TakeDamage does nothing to a character holding one; under a part, it keeps that part's joints only if the
+// part at the joint's other end is guarded too. Visible: its particles (runtime/legacyeffects.js). Spawning doesn't
+// make one yet (SpawnLocation.Duration).
+defineClass('ForceField', 'Instance', { props: { Visible: ['bool', true] } });
+const shielded = inst => { for (let a = inst; a; a = a.parent) if (a.children.some(c => c.ClassName === 'ForceField')) return true; return false; };
+// A part a ForceField guards: one under the part itself, or under a Model it's in.
+const guarded = p => p.children.some(c => c.ClassName === 'ForceField') || (() => { for (let a = p.parent; a; a = a.parent) if (a.ClassName === 'Model' && a.children.some(c => c.ClassName === 'ForceField')) return true; return false; })();
+function detonate(dm, e) {
+  const P = e.props, c = P.Position, R = Math.max(0, Math.min(100, P.BlastRadius)), jr = R * Math.max(0, Math.min(1, P.DestroyJointRadiusPercent));
+  const parts = [], walk = i => i.children.forEach(ch => { if (isA(ch.ClassName, 'BasePart') && ch.ClassName !== 'Terrain' && ch.props.CFrame) parts.push(ch); walk(ch); });
+  walk(dm.workspace);
+  const near = p => { const m = p.props.CFrame.m, S = p.props.Size, d = [c.x - m[0], c.y - m[1], c.z - m[2]]; let q = 0; for (let k = 0; k < 3; k++) { const x = d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k], h = [S.x, S.y, S.z][k] / 2, o = Math.max(Math.abs(x) - h, 0); q += o * o; } return Math.sqrt(q); };
+  const killed = new Set();
+  for (const p of parts) {
+    const gap = near(p);
+    if (gap > R) continue;
+    const cf = p.props.CFrame, dist = Math.hypot(cf.x - c.x, cf.y - c.y, cf.z - c.z);
+    dm.fire(e, 'Hit', [p, dist]);
+    if (gap <= jr && P.BlastPressure > 0) {
+      let model = null; for (let a = p.parent; a && a !== dm.workspace; a = a.parent) if (a.ClassName === 'Model' && a.children.some(k => k.ClassName === 'Humanoid')) { model = a; break; }
+      if (model) { const hum = model.children.find(k => k.ClassName === 'Humanoid'); if (hum && !killed.has(hum) && !shielded(p)) { killed.add(hum); dm.set(hum, 'Health', 0); } }
+      else for (const j of new Set([...p.children.filter(j => isJoint(j.ClassName)), ...dm.jointsTouching(p)])) {
+        // A ForceField keeps a joint only when both its parts are guarded ("only protected if both the part and the
+        // part it's connected to also contain a ForceField"; under a Model, all its parts are).
+        const other = j.props.Part0 === p ? j.props.Part1 : j.props.Part0;
+        if (!j.destroyed && !(guarded(p) && (!other || guarded(other)))) dm.destroy(j);
+      }
+    }
+    if (P.BlastPressure > 0 && !p.props.Anchored) {
+      const d = [cf.x - c.x, cf.y - c.y, cf.z - c.z], l = Math.hypot(...d) || 1, u = d.map(x => x / l), S = p.props.Size, m = cf.m;
+      const area = [0, 1, 2].reduce((a, k) => a + Math.abs(u[0] * m[3 + k] + u[1] * m[6 + k] + u[2] * m[9 + k]) * [S.y * S.z, S.x * S.z, S.x * S.y][k], 0);
+      const J = P.BlastPressure / 2000 * area;
+      dm.pendingImpulses.push([p, new V3(u[0] * J, u[1] * J, u[2] * J), null, false]);
+    }
+  }
+  const T = dm.workspace.children.find(k => k.ClassName === 'Terrain');
+  if (T && T.voxels && P.BlastPressure > 0 && enumName(P.ExplosionType) !== 'NoCraters' && R > 0) { T.voxels.crater([c.x, c.y, c.z], R); terrainChanged(T); }
+  if (dm.hooks.explosion) dm.hooks.explosion(e);
+}
+// Legacy body movers (classes/BodyMover.yaml and its subclasses; all deprecated in favour of the constraints): under a
+// BasePart they push its assembly (runtime/constraints.js legacy). Their lower-case names are deprecated aliases.
+// RocketPropulsion moves only between Fire() and Abort() (its hidden Active).
+defineClass('BodyMover', 'Instance', { creatable: false });
+defineClass('BodyForce', 'BodyMover', { props: { Force: ['Vector3', [0, 1, 0]] }, aliases: { force: 'Force' } });
+defineClass('BodyThrust', 'BodyMover', { props: { Force: ['Vector3', [0, 1, 0]], Location: ['Vector3', [0, 0, 0]] }, aliases: { force: 'Force', location: 'Location' } });
+defineClass('BodyVelocity', 'BodyMover', {
+  props: { MaxForce: ['Vector3', [4000, 4000, 4000]], P: ['number', 1250], Velocity: ['Vector3', [0, 2, 0]] }, aliases: { maxForce: 'MaxForce', velocity: 'Velocity' },
+  methods: { GetLastForce() { return [new V3(0, 0, 0)]; }, lastForce() { return [new V3(0, 0, 0)]; } }, // ("not implemented and it will always return the 0 vector")
+});
+defineClass('BodyAngularVelocity', 'BodyMover', { props: { AngularVelocity: ['Vector3', [0, 2, 0]], MaxTorque: ['Vector3', [4000, 4000, 4000]], P: ['number', 1250] }, aliases: { angularvelocity: 'AngularVelocity', maxTorque: 'MaxTorque' } });
+defineClass('BodyPosition', 'BodyMover', {
+  props: { D: ['number', 1250], MaxForce: ['Vector3', [4000, 4000, 4000]], P: ['number', 10000], Position: ['Vector3', [0, 50, 0]] }, aliases: { maxForce: 'MaxForce', position: 'Position' },
+  methods: { GetLastForce(self) { const f = self.lastForce || [0, 0, 0]; return [new V3(f[0], f[1], f[2])]; }, lastForce(self) { const f = self.lastForce || [0, 0, 0]; return [new V3(f[0], f[1], f[2])]; } },
+  events: ['ReachedTarget'],
+});
+defineClass('BodyGyro', 'BodyMover', { props: { CFrame: ['CFrame', null], D: ['number', 500], MaxTorque: ['Vector3', [400000, 0, 400000]], P: ['number', 3000] }, aliases: { cframe: 'CFrame', maxTorque: 'MaxTorque' } });
+defineClass('RocketPropulsion', 'BodyMover', {
+  props: {
+    CartoonFactor: ['number', 0.7], MaxSpeed: ['number', 30], MaxThrust: ['number', 4000], MaxTorque: ['Vector3', [400000, 400000, 0]], Target: ['Instance', null], TargetOffset: ['Vector3', [0, 0, 0]],
+    TargetRadius: ['number', 4], ThrustD: ['number', 0.001], ThrustP: ['number', 5], TurnD: ['number', 500], TurnP: ['number', 3000],
+  },
+  methods: { Fire(self) { self.active = true; self.reached = false; return []; }, fire(self) { self.active = true; self.reached = false; return []; }, Abort(self) { self.active = false; return []; } },
+  events: ['ReachedTarget'],
+});
 // Teams (classes/Teams.yaml, Team.yaml, Player.yaml). A player is on a team when its Team is that team and Neutral is
 // false (Team:GetPlayers, PlayerAdded / PlayerRemoved as that changes). Setting Team sets TeamColor to the team's and
 // Neutral false; setting TeamColor finds the team of that colour (none: Team nil, Neutral true); setting Neutral true
@@ -1687,7 +1813,7 @@ export class Instance {
       for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
-    this.props.Name = cls;
+    this.props.Name = DEFAULT_NAMES[cls] || cls;
     if (isA(cls, 'BasePart')) defineBrickColor(this.props);
     if (cls === 'Terrain') this.voxels = new Voxels();
     this.handle = dm.register(this);
@@ -1817,6 +1943,7 @@ export class DataModel {
       if (this.tagged.size > 0) this.taggedMoved(inst, isIn);
       if (!isIn) this.soundsLeft(inst);
     }
+    if (inst.ClassName === 'Explosion' && !inst.went && p && isDescendant(inst, this.workspace)) (this.explosions || (this.explosions = [])).push(inst);
     if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
     this.notify(inst, 'Parent');
     this.fire(inst, 'Changed', ['Parent']);
@@ -2171,6 +2298,12 @@ export class DataModel {
     return out;
   }
 
+  // Every rigid joint (JointInstances, WeldConstraints) that holds this part, wherever the joint is parented.
+  jointsTouching(p) {
+    const out = [], walk = i => { for (const c of i.children) { if (isJoint(c.ClassName) && (c.props.Part0 === p || c.props.Part1 === p)) out.push(c); walk(c); } };
+    walk(this.workspace);
+    return out;
+  }
   // ---- sounds (Sound, above): their clocks; runtime/soundplayer.js makes them heard
   soundState(s, playing, tp) {
     const P = s.props, before = [P.Playing, P.TimePosition];
@@ -2279,6 +2412,8 @@ export class DataModel {
   // The game's clock moves on (runtime/play.js each frame): Debris items whose time has come go.
   stepClock(dt) {
     this.clock = (this.clock || 0) + dt;
+    if (this.explosions && this.explosions.length) for (const e of this.explosions.splice(0)) { if (e.went || e.destroyed || !isDescendant(e, this.workspace)) continue; e.went = this.clock; detonate(this, e); (this.spent || (this.spent = [])).push(e); }
+    if (this.spent && this.spent.length) this.spent = this.spent.filter(e => { if (this.clock - e.went < 3) return true; if (!e.destroyed && e.parent) this.setParent(e, null); return false; });
     if (this.playingSounds.size) this.stepSounds(dt);
     const d = this.debris;
     if (!d || !d.length) return;
@@ -2395,6 +2530,13 @@ function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base])
 // Converts between JS values and the {t, n, s, v} channel.
 // Deprecated names Roblox still accepts.
 const ALIASES = { Velocity: 'AssemblyLinearVelocity', RotVelocity: 'AssemblyAngularVelocity', hit: 'Hit', target: 'Target' }; // (Mouse.hit and .target: deprecated lower-case names)
+// A member's own name: a class's deprecated alias (defineClass aliases: BodyVelocity.velocity), or one of ALIASES.
+function realKey(inst, key) {
+  if (typeof key !== 'string') return key;
+  const a = lookup(inst.ClassName, 'aliases', key);
+  if (a) return a;
+  return ALIASES[key] && ALIASES[key] in inst.props ? ALIASES[key] : key;
+}
 function typeOf(cls, key) {
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c.props) return c.props[key][0];
   return undefined;
@@ -2482,7 +2624,7 @@ export function makeHost(dm, log = console.log) {
     newInstance(cls) { const i = dm.create(cls); return i ? i.handle : 0; },
     index(h, key) {
       const inst = dm.byHandle[h];
-      if (ALIASES[key] && ALIASES[key] in inst.props) key = ALIASES[key];
+      key = realKey(inst, key);
       if (key === 'Parent') { host.ret = host.put([], inst.parent); return 1; }
       if (key === 'ClassName') { host.ret = host.put([], inst.ClassName); return 1; }
       // A layout's AbsoluteContentSize is current when read (Roblox: 'updates as soon as it's read'): lay out now.
@@ -2505,7 +2647,7 @@ export function makeHost(dm, log = console.log) {
     },
     newindex(h, key) {
       const inst = dm.byHandle[h];
-      if (ALIASES[key] && ALIASES[key] in inst.props) key = ALIASES[key];
+      key = realKey(inst, key);
       const v = host.readArgs(host.args)[0];
       host.ret = [];
       if (key === 'Size') inst.userSized = true; // a MeshPart keeps a script's Size over its mesh's own

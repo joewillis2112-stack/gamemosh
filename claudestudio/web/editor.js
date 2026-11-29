@@ -19,6 +19,8 @@ import createLuau from './luau.mjs';
 import { World } from './runtime/world.js';
 import { LocalLights } from './runtime/locallights.js';
 import { Particles } from './runtime/particles.js';
+import { Ribbons } from './runtime/ribbons.js';
+import { LegacyEffects } from './runtime/legacyeffects.js';
 import { Highlights } from './runtime/highlights.js';
 import { Styles } from './runtime/styles.js';
 import { LightingController } from './runtime/lighting.js';
@@ -85,6 +87,8 @@ async function main() {
   const localLights = new LocalLights(scene, dm, world, { quality, sunShadows: R.shadows });
   localLights.update();
   const particles = new Particles(scene, dm, world, { quality, localLights }); // Studio runs emitters while editing too
+  const ribbons = new Ribbons(scene, dm, { world, particles }); // and draws Beams (and Trails behind anything moving)
+  const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles
   graphics.add(lighting, localLights, particles, world, rigs);
   const highlights = new Highlights(scene, dm, world, { rigs }); // and shows Highlights
   const styles = new Styles(scene, dm, camera.cam, { sun: R.sun }); // and the place's look (ToonEffect, OutlineEffect, PixelEffect)
@@ -287,12 +291,12 @@ async function main() {
   explorer.onOpen = inst => { if (ScriptEditor.isScript(inst)) scriptEditor.open(inst); };
   properties.onEdit = inst => scriptEditor.open(inst);
   const fixed = !!q.get('test');
-  const step = dt => { camera.update(dt); anim.update(dt); rigs.update(dt); anim.afterPose(); lighting.update(); localLights.update(); particles.update(dt); styles.update(); highlights.update(); explorer.update(); properties.update(); };
+  const step = dt => { camera.update(dt); anim.update(dt); rigs.update(dt); anim.afterPose(); lighting.update(); localLights.update(); legacyEffects.update(); particles.update(dt); ribbons.update(dt); styles.update(); highlights.update(); explorer.update(); properties.update(); };
   scene.onBeforeRenderObservable.add(() => { step(fixed ? 1 / 60 : Math.min(engine.getDeltaTime() / 1000, 0.05)); if (!fixed) graphics.frame(); });
   await scene.whenReadyAsync();
   setTool('select');
   window.editor = {
-    dm, vm, world, scene, R, graphics, camera, commands, gizmos, explorer, properties, lighting, particles, highlights, styles, setTool, instanceAt, actions, modal, edit, anim, rigs, terrainTools, paintTools, solid, imageEditor, vectorEditor, scriptEditor, toolbox, V3, C3, CF, ready: true,
+    dm, vm, world, scene, R, graphics, camera, commands, gizmos, explorer, properties, lighting, particles, ribbons, highlights, styles, setTool, instanceAt, actions, modal, edit, anim, rigs, terrainTools, paintTools, solid, imageEditor, vectorEditor, scriptEditor, toolbox, V3, C3, CF, ready: true,
     frames(n) { for (let i = 0; i < n; i++) scene.render(); },
   };
   // Back from Play by an Output link (?open=Service.Path.Script&line=N): open that script at that line.

@@ -69,13 +69,17 @@ run --noshots --scenario test/scenarios/sounds.mjs
 run --noshots --scenario test/scenarios/renderstep.mjs
 run --noshots --scenario test/scenarios/humstates.mjs
 run --noshots --scenario test/scenarios/impulses.mjs
+run --noshots --scenario test/scenarios/explosions.mjs
+run --noshots --scenario test/scenarios/specialmeshes.mjs
+run --noshots --scenario test/scenarios/ribbons.mjs
+run --noshots --scenario test/scenarios/bodymovers.mjs
+run --noshots --scenario test/scenarios/legacyeffects.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
 run --place places/materials-lab.luau --scenario test/scenarios/materials.mjs
 run --noshots --scenario test/scenarios/defaults.mjs
 run --noshots --phone --scenario test/scenarios/defaults.mjs
-run --noshots --scenario test/scenarios/sounds.mjs
 run --noshots --place places/obby.luau --scenario test/scenarios/obby.mjs
 run --place places/obby.luau --scenario test/scenarios/obby-look.mjs
 run --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
@@ -171,6 +175,7 @@ timeout 600 node test/apibatch.test.mjs | tail -1 | grep -q PASS && echo "HttpSe
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }
+timeout 600 node test/explosion.test.mjs | tail -1 | grep -q PASS && echo "explosion test PASS" || { echo "FAILED: explosion test"; fail=1; }
 timeout 600 node test/assembly.test.mjs | tail -1 | grep -q PASS && echo "joints and assemblies test PASS" || { echo "FAILED: joints and assemblies test"; fail=1; }
 timeout 600 node test/library.test.mjs | tail -1 | grep -q PASS && echo "toolbox catalog test PASS" || { echo "FAILED: toolbox catalog test"; fail=1; }
 timeout 600 node test/luau.test.mjs | tail -1 | grep -q PASS && echo "luau test PASS" || { echo "FAILED: luau test"; fail=1; }

@@ -71,14 +71,14 @@ function rng(seed) {
 const hash = (a, b) => { let h = Math.imul(a ^ 0x9E3779B9, 0x85EBCA6B) ^ Math.imul(b + 0x632BE5AB, 0xC2B2AE35); h ^= h >>> 13; h = Math.imul(h, 0x27D4EB2F); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // A NumberSequence at time t, with this particle's own keypoint values.
-function seqAt(k, vals, t) {
+export function seqAt(k, vals, t) {
   if (t <= k[0][0]) return vals[0];
   for (let i = 1; i < k.length; i++) {
     if (t <= k[i][0]) { const t0 = k[i - 1][0], t1 = k[i][0], f = t1 > t0 ? (t - t0) / (t1 - t0) : 1; return vals[i - 1] + (vals[i] - vals[i - 1]) * f; }
   }
   return vals[vals.length - 1];
 }
-function colorAt(k, t, out) {
+export function colorAt(k, t, out) {
   let i = 1; while (i < k.length - 1 && t > k[i][0]) i++;
   const t0 = k[i - 1][0], t1 = k[i][0], f = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 1;
   const a = k[i - 1][1], b = k[i][1];
@@ -91,6 +91,12 @@ const draw = (k, r) => k.map(([, v, e]) => e > 0 ? v + (r() * 2 - 1) * e : v);
 // the default four-point sparkle (its path from the API dump), a soft smoke puff and a flame (paths
 // as Roblox's content folder is commonly cited; not checked against a client).
 const BUILTIN = {
+  // Claude Studio's own: a soft round glow (an explosion's flash, runtime/explosions.js).
+  'studio://textures/particles/glow': g => {
+    const N = 128, h = N / 2, glow = g.createRadialGradient(h, h, 0, h, h, h);
+    glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.35, 'rgba(255,255,255,0.85)'); glow.addColorStop(0.7, 'rgba(255,255,255,0.25)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, N, N);
+  },
   'rbxasset://textures/particles/sparkles_main.dds': g => {
     const N = 128, h = N / 2, glow = g.createRadialGradient(h, h, 0, h, h, h);
     glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.18, 'rgba(255,255,255,0.75)'); glow.addColorStop(0.5, 'rgba(255,255,255,0.12)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
@@ -114,7 +120,8 @@ const BUILTIN = {
     g.fillStyle = b; g.beginPath(); g.arc(0, 0, 64, 0, Math.PI * 2); g.fill(); g.restore();
   },
 };
-function builtinTexture(id) {
+export const isBuiltinTexture = id => !!BUILTIN[id];
+export function builtinTexture(id) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   BUILTIN[id](c.getContext('2d'));
   return c.toDataURL('image/png');
@@ -161,6 +168,41 @@ void main() {
   gl_FragColor = vec4(rgb * a * f + fc * (1.0 - f) * cover, cover);
 }`;
 
+// The particles' material (also Beams' and Trails', runtime/ribbons.js): textured quads in premultiplied alpha,
+// LightEmission blending normal to additive, the scene's fog; soft edges against the depth pass where asked.
+export function effectMaterial(scene, soft) {
+  const mat = new ShaderMaterial('particles', scene, { vertexSource: VERTEX, fragmentSource: FRAGMENT }, {
+    attributes: ['position', 'uv', 'uv2', 'color', 'blend'], uniforms: ['viewProjection', 'lightEmission', 'eye', 'fog', 'fogColor', 'depthValues', 'screen', 'afogParams', 'afogMore', 'afogMatrix'], samplers: ['tex', 'depthTex', 'afogSky'], needAlphaBlending: true,
+    // The Atmosphere's sky sampler only where there is a sky cube to bind (an unbound cube sampler fails the draw).
+    defines: [...(soft ? ['#define SOFT'] : []), ...(scene.environmentTexture ? ['#define AFOG'] : [])],
+  });
+  mat.backFaceCulling = false;
+  mat.disableDepthWrite = true;
+  mat.alphaMode = Constants.ALPHA_PREMULTIPLIED; // ONE, ONE_MINUS_SRC_ALPHA: LightEmission 0 normal, 1 additive
+  return mat;
+}
+// This frame's camera, fog and sky, for bindEffect.
+export function effectFrame(sc, cam) {
+  const eng = sc.getEngine(), sky = sc.environmentTexture;
+  return {
+    eye: cam.globalPosition, sky, skyM: sky && sky.getReflectionTextureMatrix(), fogColor: (sc.fogColor || Color3.Black()).toLinearSpace(), // as Babylon's PBR does: the scene's fog colour is sRGB
+    fog: atmo.on ? [2, 0, 0, atmo.invL] : sc.fogMode === 3 ? [1, sc.fogStart, sc.fogEnd, 0] : [0, 0, 0, 0],
+    screen: { x: eng.getRenderWidth(), y: eng.getRenderHeight() }, dv: { x: cam.minZ, y: cam.minZ + cam.maxZ },
+  };
+}
+export function bindEffect(m, ctx, lightEmission) {
+  const fog = ctx.fog;
+  m.setVector2('depthValues', ctx.dv); m.setVector2('screen', ctx.screen);
+  m.setFloat('lightEmission', Math.min(1, Math.max(0, lightEmission)));
+  m.setVector3('eye', ctx.eye);
+  m.setVector4('fog', { x: fog[0], y: fog[1], z: fog[2], w: fog[3] });
+  m.setColor3('fogColor', ctx.fogColor);
+  if (ctx.sky && m.options.defines.includes('#define AFOG')) {
+    m.setTexture('afogSky', ctx.sky); m.setMatrix('afogMatrix', ctx.skyM);
+    m.setVector4('afogParams', { x: atmo.invL, y: atmo.offset, z: atmo.lod, w: atmo.zSign }); m.setVector4('afogMore', { x: atmo.cap, y: 0, z: 0, w: 0 });
+  }
+}
+
 export class Particles {
   constructor(scene, dm, world, { quality = 'high', lighting = null, localLights = null, seed = 1 } = {}) {
     Object.assign(this, { scene, dm, world, quality, lighting, localLights });
@@ -169,6 +211,7 @@ export class Particles {
     this.used = { rays: 0, lights: 0 }; // this frame's extras (tests read it)
     this.depth = null; this.depthCam = null; // the camera's depth pass, held for soft particles
     this.emitters = new Map(); // ParticleEmitter -> state
+    this.owned = new Set(); // the runtime's own emitters, outside the DataModel (own(); explosions.js)
     this.random = rng(seed);
     this.textures = new Map();
     this.dirty = true;
@@ -182,7 +225,7 @@ export class Particles {
       if (this.dirty) this.sync();
       const e = this.emitters.get(inst);
       if (!e) return;
-      if (ev === 'OnEmitRequested') { const n = Math.min(args[0], MAX_PER_EMITTER - e.ps.length); for (let i = 0; i < n; i++) this.spawn(e, 0); } // a huge count stops at the cap
+      if (ev === 'OnEmitRequested') this.burst(inst, args[0]); // a huge count stops at the cap
       else if (ev === 'OnClearRequested') e.ps.length = 0;
       else if (ev === 'OnFastForwardRequested') { const n = Math.min(args[0], MAX_FAST_FORWARD); for (let i = 0; i < n; i++) this.simulate(e, FRAME); }
     });
@@ -193,7 +236,22 @@ export class Particles {
     const out = [];
     const walk = inst => { for (const c of inst.children) { if (c.ClassName === 'ParticleEmitter' && (isA(inst.ClassName, 'BasePart') || inst.ClassName === 'Attachment')) out.push(c); walk(c); } };
     walk(this.dm.workspace);
+    for (const o of this.owned) out.push(o);
     return out;
+  }
+
+  // An emitter the runtime draws itself (a ParticleEmitter no script can reach, under a part outside the game; its
+  // properties set directly): drawn like any other until disown().
+  own(inst) { this.owned.add(inst); this.dirty = true; }
+  disown(inst) { this.owned.delete(inst); this.dirty = true; }
+  // How many of an emitter's particles are alive.
+  alive(inst) { const e = this.emitters.get(inst); return e ? e.ps.length : 0; }
+  // n particles now, as Emit(n).
+  burst(inst, n) {
+    if (this.dirty) this.sync();
+    const e = this.emitters.get(inst); if (!e) return;
+    n = Math.min(n, MAX_PER_EMITTER - e.ps.length);
+    for (let i = 0; i < n; i++) this.spawn(e, 0);
   }
 
   sync() {
@@ -220,17 +278,7 @@ export class Particles {
   }
 
   // An emitter's material: soft edges if the tier has them; the Atmosphere's sky where there is one.
-  material() {
-    const mat = new ShaderMaterial('particles', this.scene, { vertexSource: VERTEX, fragmentSource: FRAGMENT }, {
-      attributes: ['position', 'uv', 'uv2', 'color', 'blend'], uniforms: ['viewProjection', 'lightEmission', 'eye', 'fog', 'fogColor', 'depthValues', 'screen', 'afogParams', 'afogMore', 'afogMatrix'], samplers: ['tex', 'depthTex', 'afogSky'], needAlphaBlending: true,
-      // The Atmosphere's sky sampler only where there is a sky cube to bind (an unbound cube sampler fails the draw).
-      defines: [...(this.Q.softParticles ? ['#define SOFT'] : []), ...(this.scene.environmentTexture ? ['#define AFOG'] : [])],
-    });
-    mat.backFaceCulling = false;
-    mat.disableDepthWrite = true;
-    mat.alphaMode = Constants.ALPHA_PREMULTIPLIED; // ONE, ONE_MINUS_SRC_ALPHA: LightEmission 0 normal, 1 additive
-    return mat;
-  }
+  material() { return effectMaterial(this.scene, this.Q.softParticles); }
 
   /** A new fidelity tier while running: its budgets (emitted lights, collision rays) from the next
    *  frame, and every emitter's material remade if soft edges came or went. */
@@ -487,13 +535,10 @@ export class Particles {
     const eye = cam.globalPosition, view = cam.getViewMatrix(), vm = view.m;
     // Camera axes in world space (rows of the view matrix's rotation).
     const R = [vm[0], vm[4], vm[8]], U = [vm[1], vm[5], vm[9]];
-    const base = this.lightLevel(), sc = this.scene;
-    const fog = atmo.on ? [2, 0, 0, atmo.invL] : sc.fogMode === 3 ? [1, sc.fogStart, sc.fogEnd, 0] : [0, 0, 0, 0];
-    const sky = sc.environmentTexture, skyM = sky && sky.getReflectionTextureMatrix();
+    const base = this.lightLevel(), sc = this.scene, ctx = effectFrame(sc, cam);
     // Soft particles: the camera's depth (shared with the post effects), held once there are emitters.
     let depth = null;
     if (this.Q.softParticles) { if (!this.depth || this.depthCam !== cam) { this.dropDepth(); this.depth = useDepth(sc, cam, this); this.depthCam = cam; } depth = this.depth.getDepthMap(); }
-    const eng = sc.getEngine(), screen = { x: eng.getRenderWidth(), y: eng.getRenderHeight() }, dv = { x: cam.minZ, y: cam.minZ + cam.maxZ };
     this.used.rays = 0;
     for (const e of this.emitters.values()) {
       this.simulate(e, dt);
@@ -502,16 +547,8 @@ export class Particles {
       const light = P.LightInfluence > 0 ? this.localLevel(base, F.o, e.light) : base;
       this.build(e, eye, R, U, light);
       const m = e.mat;
-      m.setVector2('depthValues', dv); m.setVector2('screen', screen);
+      bindEffect(m, ctx, P.LightEmission);
       if (depth) m.setTexture('depthTex', depth);
-      m.setFloat('lightEmission', Math.min(1, Math.max(0, P.LightEmission)));
-      m.setVector3('eye', eye);
-      m.setVector4('fog', { x: fog[0], y: fog[1], z: fog[2], w: fog[3] });
-      m.setColor3('fogColor', (sc.fogColor || Color3.Black()).toLinearSpace()); // as Babylon's PBR does: the scene's fog colour is sRGB
-      if (sky && m.options.defines.includes('#define AFOG')) {
-        m.setTexture('afogSky', sky); m.setMatrix('afogMatrix', skyM);
-        m.setVector4('afogParams', { x: atmo.invL, y: atmo.offset, z: atmo.lod, w: atmo.zSign }); m.setVector4('afogMore', { x: atmo.cap, y: 0, z: 0, w: 0 });
-      }
       if (e.texFor !== P.Texture) { e.texFor = P.Texture; m.setTexture('tex', this.texture(P.Texture)); this.evictTextures(); }
     }
     this.castLights(eye);

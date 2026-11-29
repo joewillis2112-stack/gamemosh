@@ -32,6 +32,9 @@ import { Tools } from './runtime/tools.js';
 import { PlayerMouse } from './runtime/mouse.js';
 import { Input } from './runtime/input.js';
 import { SoundPlayer } from './runtime/soundplayer.js';
+import { ExplosionDrawing } from './runtime/explosions.js';
+import { Ribbons } from './runtime/ribbons.js';
+import { LegacyEffects } from './runtime/legacyeffects.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -218,6 +221,9 @@ async function main() {
   const audio = new Audio();
   await audio.load();
   const soundPlayer = new SoundPlayer(dm, audio); // Sound instances heard (runtime/soundplayer.js)
+  const explosions = new ExplosionDrawing(scene, dm, { particles, localLights }); // Explosion fireballs (runtime/explosions.js)
+  const ribbons = new Ribbons(scene, dm, { world, particles }); // Beams and Trails (runtime/ribbons.js)
+  const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
   const sounds = new CharacterSounds(audio, player, camera);
   players.onDied = () => sounds.died();
 
@@ -277,11 +283,14 @@ async function main() {
     constraintDrawing.update();
     lighting.update();
     localLights.update();
+    legacyEffects.update();
     particles.update(dt);
     styles.update();
     highlights.update();
     sounds.update(dt);
     soundPlayer.update();
+    explosions.update(dt);
+    ribbons.update(dt);
   };
   if (fixed) scene.getPhysicsEngine().setTimeStep(1 / 60);
   let simulating = false;
@@ -310,7 +319,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, explosions, ribbons, legacyEffects, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // Same steps without drawing (physics, then the tick, as scene.render orders them), for measuring.

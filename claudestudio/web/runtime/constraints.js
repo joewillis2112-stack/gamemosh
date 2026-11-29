@@ -58,7 +58,7 @@ export class Constraints {
     this.queue = []; // this substep's impulses: [body, linear impulse at the centre of mass, angular impulse]
     this.response = new WeakMap(); // body -> { lin, ang: [k0, k1, k2] } (measured dv per nominal dv)
     this.gravity = () => -dm.workspace.props.Gravity;
-    dm.watch((inst, key) => { if (key === 'Parent' || isA(inst.ClassName, 'Constraint') || inst.ClassName === 'NoCollisionConstraint') this.list = null; if (key === 'Parent' || inst.ClassName === 'BuoyancySensor') this.sensors = null; });
+    dm.watch((inst, key) => { if (key === 'Parent' || isA(inst.ClassName, 'Constraint') || inst.ClassName === 'NoCollisionConstraint') this.list = null; if (key === 'Parent') this.legacyList = null; if (key === 'Parent' || inst.ClassName === 'BuoyancySensor') this.sensors = null; });
   }
 
   constraints() {
@@ -104,6 +104,7 @@ export class Constraints {
       if ('Active' in c.props && c.props.Active !== ok) { c.props.Active = ok; this.dm.fire(c, 'Changed', ['Active']); }
     }
     for (const c of [...this.live.keys()]) if (!seen.has(c)) this.drop(c);
+    this.legacy(dt);
     this.water(dt);
     this.apply(0.625);
     for (const [p, a] of this.anchors) if (p.destroyed || !this.world.parts.has(p)) { a.body.dispose(); a.node.dispose(); this.anchors.delete(p); }
@@ -249,6 +250,83 @@ export class Constraints {
       this.mechanical(c, P, A, B, a0, a1, w0, w1, dt);
     } else this.mover(c, P, A, B, w0, w1, dt, this.stateOf(c));
     return true;
+  }
+
+  // ---- legacy body movers (classes/BodyMover.yaml and its subclasses): each pushes the assembly of the part it's
+  // under. The reference pages give the laws in words; the numbers are OURS (Roblox doesn't publish its solver):
+  // - BodyForce: Force (world) through the centre of mass ("cannot apply a torque"); BodyThrust: Force in the part's
+  //   axes at Location (in the part's space).
+  // - BodyVelocity: toward Velocity by P x the difference ("multiplied by P"), as a rate of P / mass per second,
+  //   holding against gravity, within MaxForce on each world axis (so MaxForce (0, big, 0) floats a part, and a rocket
+  //   flies straight).
+  // - BodyAngularVelocity: the same for AngularVelocity, at P / (the mean moment of inertia), within MaxTorque.
+  // - BodyPosition: P x the distance to Position (from the part's centre), damped by D x the velocity, integrated
+  //   implicitly (stiff settings stay stable), holding against gravity, within MaxForce per world axis; ReachedTarget
+  //   within 0.1 studs, once until Position changes; GetLastForce, the last force.
+  // - BodyGyro: the same turning toward CFrame's rotation, with P and D, within MaxTorque per world axis (by default
+  //   none about Y).
+  // - RocketPropulsion, between Fire and Abort: toward Target's position plus TargetOffset (or TargetOffset alone),
+  //   wanting ThrustP x the distance in studs/s, at most MaxSpeed, reached in about 0.1 s, its thrust (gravity's share
+  //   included) at most MaxThrust; its front (-Z) turned toward the target as a BodyGyro with TurnP and TurnD, times
+  //   CartoonFactor, within MaxTorque; ReachedTarget once within TargetRadius. ThrustD isn't applied (UNSURE of its
+  //   scale).
+  movers() {
+    if (this.legacyList) return this.legacyList;
+    const out = [], walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BodyMover')) out.push(c); walk(c); } };
+    walk(this.dm.workspace);
+    return (this.legacyList = out);
+  }
+  legacy(dt) {
+    for (const b of this.movers()) {
+      const part = b.parent;
+      if (b.destroyed || !part || !isA(part.ClassName, 'BasePart') || !this.world.parts.has(part)) continue;
+      const A = this.bodyOf(part);
+      if (!A || !A.dynamic) continue;
+      try { this.legacyStep(b, b.props, part, A, dt); } catch (err) { console.warn('body mover', b.props.Name, err); }
+    }
+  }
+  legacyStep(b, P, part, A, dt) {
+    const cls = b.ClassName, M = this.mass(A), m = M.m, X = axes(part.props.CFrame), hold = [0, -this.gravity() * m, 0];
+    const vec = v => [v.x, v.y, v.z], perAxis = (f, lim) => f.map((x, i) => Math.max(-Math.abs(lim[i]), Math.min(Math.abs(lim[i]), x)));
+    // Implicit spring-damper, per axis: the force that takes velocity v toward rest at error e (stiffness k, damping d, mass mm).
+    const pd = (mm, v, e, k, d) => { mm = Math.max(mm, 1e-9); const v1 = (mm * v + dt * k * e) / (mm + dt * d + dt * dt * k); return mm * (v1 - v) / dt; };
+    // The same turning by the world vector e (axis x angle), on the principal axes.
+    const turn = (e, k, d) => { const T = M.toPrincipal, el = T.to(e), wl = T.to(arr(A.body.getAngularVelocity())); return T.from([0, 1, 2].map(i => pd(M.moments[i], wl[i], el[i], k, d))); };
+    if (cls === 'BodyForce') this.push(A, vec(P.Force), M.com, dt);
+    else if (cls === 'BodyThrust') { const L = this.inFrame(X, vec(P.Location)); this.push(A, this.inFrame(X, vec(P.Force)), [X.p[0] + L[0], X.p[1] + L[1], X.p[2] + L[2]], dt); }
+    else if (cls === 'BodyVelocity') {
+      const k = 1 - Math.exp(-Math.max(0, P.P) * dt / Math.max(m, 1e-9));
+      const f = sub(vec(P.Velocity), arr(A.body.getLinearVelocity())).map((x, i) => x * k * m / dt + hold[i]);
+      this.push(A, perAxis(f, vec(P.MaxForce)), M.com, dt);
+    } else if (cls === 'BodyAngularVelocity') {
+      const I = (M.moments[0] + M.moments[1] + M.moments[2]) / 3, k = 1 - Math.exp(-Math.max(0, P.P) * dt / Math.max(I, 1e-9));
+      const t = scale(M.inertia(sub(vec(P.AngularVelocity), arr(A.body.getAngularVelocity()))), k / dt);
+      this.twist(A, perAxis(t, vec(P.MaxTorque)), dt);
+    } else if (cls === 'BodyPosition') {
+      const e = sub(vec(P.Position), X.p), v = arr(A.body.getLinearVelocity());
+      const f = perAxis([0, 1, 2].map(i => pd(m, v[i], e[i], Math.max(0, P.P), Math.max(0, P.D)) + hold[i]), vec(P.MaxForce));
+      b.lastForce = f;
+      this.push(A, f, M.com, dt);
+      const key = `${P.Position.x},${P.Position.y},${P.Position.z}`;
+      if (len(e) <= 0.1 && b.reachedFor !== key) { b.reachedFor = key; this.dm.fire(b, 'ReachedTarget', []); }
+    } else if (cls === 'BodyGyro') {
+      const r = part.props.CFrame.inverse().mul(P.CFrame), [qx, qy, qz, qw] = r.toQuat(), sn = Math.hypot(qx, qy, qz), ang = 2 * Math.atan2(sn, qw);
+      const e = this.inFrame(X, sn > 1e-9 ? scale([qx, qy, qz], (ang > Math.PI ? ang - 2 * Math.PI : ang) / sn) : [0, 0, 0]);
+      this.twist(A, perAxis(turn(e, Math.max(0, P.P), Math.max(0, P.D)), vec(P.MaxTorque)), dt);
+    } else if (cls === 'RocketPropulsion') {
+      if (!b.active) return;
+      const T = P.Target, tc = T && !T.destroyed && T.props && T.props.CFrame, off = vec(P.TargetOffset);
+      const goal = tc ? [tc.x + off[0], tc.y + off[1], tc.z + off[2]] : off, e = sub(goal, X.p), d = len(e);
+      const want = clampLen(scale(e, Math.max(0, P.ThrustP)), Math.max(0, P.MaxSpeed));
+      const f = clampLen(sub(want, arr(A.body.getLinearVelocity())).map((x, i) => x * m / 0.1 + hold[i]), Math.max(0, P.MaxThrust));
+      this.push(A, f, M.com, dt);
+      if (d > 1e-6 && P.CartoonFactor > 0) {
+        const front = scale(X.z, -1), dir = scale(e, 1 / d), cx = cross(front, dir), sn = len(cx), ang = Math.atan2(sn, dot(front, dir));
+        const err = sn > 1e-9 ? scale(cx, ang / sn) : ang > 1 ? scale(X.y, Math.PI) : [0, 0, 0]; // (facing straight away: turn about its Y)
+        this.twist(A, perAxis(scale(turn(err, Math.max(0, P.TurnP), Math.max(0, P.TurnD)), Math.min(1, P.CartoonFactor)), vec(P.MaxTorque)), dt);
+      }
+      if (!b.reached && d <= P.TargetRadius) { b.reached = true; this.dm.fire(b, 'ReachedTarget', []); }
+    }
   }
 
   // ---- mechanical constraints

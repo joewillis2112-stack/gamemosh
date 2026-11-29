@@ -597,6 +597,11 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] Node tests don't load the runtime. My Teams commit passed its node test while players.js had a duplicate `const`, so the play page wouldn't even build. After touching anything under web/runtime, run `node tools/build.mjs` (esbuild catches it in a second) and one browser scenario before committing.
   - [Studio] State kept in a C static across a recursive send must survive an error unwinding through it. send_arg's depth counter was only decremented on the way out, so one cyclic table (luaL_error mid-send) left it high and every later table argument failed "nested too deeply". Reset such state at each top-level entry.
   - [Studio] A sampling oracle can prove overlap (a sample point inside the other shape) but not separation: two boxes crossing edge to edge hide between grid points. To prove "apart", find a separating direction (support functions along many directions). And give a geometric oracle an explicit tolerance: growing a wedge's box to add slack moves its slope plane.
+  - [Studio] A Terrain probe cell can straddle a block's face: a 4-stud cell at y -56..-52 over water filled to -54 is half full, so "untouched" read 0.50 and failed. Compare a cell before and after the change instead of asserting a fill level.
+  - [Studio] Check a test file's name is free before writing it. I wrote test/scenarios/meshes.mjs for SpecialMesh over an existing scenario of that name (the generated meshes' normals check, run twice in the suite) and only saw it when git showed the file as modified. `ls` first, or name new files after the feature (specialmeshes.mjs).
+  - [Studio] A test scene at the origin shares it with the player's character. An explosion there killed the character, so a pixel "as before" afterwards read the background where the body had been, and a BlastPressure-0 explosion's only Hit was the character. Build test scenes away from the spawn.
+  - [Studio] `t.sim` steps without drawing, so `t.shot` right after it captures the last drawn frame: three explosion shots 0.4 s apart were identical. Draw a frame (`t.frames(1)`) before each shot.
+  - [Studio] Particles with LockedToPart keep their positions in their host's space (p.local). A test averaging p.y read the ForceField's glow at y 0.4 instead of the torso's 6.
 
 ## 5. Ways to work that held up
 
@@ -822,3 +827,5 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] 2026-11-29: Humanoid states (GetState, ChangeState, SetStateEnabled, StateChanged). Editor types: a dump parameter named `function` broke the definitions; keywords are escaped.
   - [Studio] 2026-11-29: spatial queries (OverlapParams, GetPartBoundsInBox/InRadius, GetPartsInPart), shapecasts (GJK distance + conservative advancement), impulses.
   - [Studio] 2026-11-29: DataStoreService (localStorage per place).
+  - [Studio] 2026-11-29: Explosion (Hit, joints, kill unless ForceField, impulses, craters, fireball).
+  - [Studio] 2026-11-29: SpecialMesh/BlockMesh/CylinderMesh/FileMesh, Beam and Trail, legacy BodyMovers, Fire/Smoke/Sparkles, ForceField's glow; explosions as particle bursts. Overwrote an existing test by name (restored).

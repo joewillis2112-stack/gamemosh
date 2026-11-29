@@ -357,6 +357,18 @@ export class Voxels {
       if (occ !== cur.occ || mat !== cur.mat) this.set(x, y, z, occ, mat);
     }
   }
+  // An explosion's crater (Explosion, web/datamodel.js): the ball emptied as FillBall with Air would, but water stays
+  // ("Craters are created in all Terrain materials other than water").
+  crater(c, r) {
+    const lo = [c[0] - r, c[1] - r, c[2] - r].map(v => Math.floor(v / CELL) - 1), hi = [c[0] + r, c[1] + r, c[2] + r].map(v => Math.floor(v / CELL) + 1);
+    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+      const d = Math.hypot((x + 0.5) * CELL - c[0], (y + 0.5) * CELL - c[1], (z + 0.5) * CELL - c[2]) - r, o = Math.min(1, Math.max(0, 0.5 - d / CELL));
+      if (o <= 0) continue;
+      const cur = this.get(x, y, z);
+      if (cur.mat === WATER || cur.occ === 0) continue;
+      const left = Math.min(cur.occ, 1 - o); if (left < cur.occ) this.set(x, y, z, left, cur.mat);
+    }
+  }
   clear() { for (const k of this.chunks.keys()) this.dirty.add(k); this.chunks.clear(); this.version++; this.rayMeshed.clear(); this.rayCells.clear(); this.rayOwned.clear(); this.rayReady.clear(); this.raySpans.clear(); }
   /** The world box [[min], [max]] holding every water cell (and a cell's reach beyond), or null when there's none. */
   waterBounds() {

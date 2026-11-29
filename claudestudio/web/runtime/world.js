@@ -23,6 +23,9 @@ import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
+// A DataModelMesh's look (World.special): BlockMesh a Brick, CylinderMesh a cylinder along Y, else by MeshType.
+const meshKind = m => m.ClassName === 'BlockMesh' ? 'Brick' : m.ClassName === 'CylinderMesh' ? 'CylY' : m.ClassName === 'FileMesh' ? 'File'
+  : { Head: 'Head', Torso: 'Torso', Wedge: 'Wedge', Sphere: 'Sphere', Cylinder: 'CylX', FileMesh: 'File' }[(m.props.MeshType && m.props.MeshType.name) || m.props.MeshType] || 'Brick';
 // Poly Haven's models come at several texture resolutions, each its own file (/gltf/1k/ID/ID_1k.gltf).
 // A MeshPart naming one loads it at the fidelity tier's: 1k on low and phone, 2k on high, 4k on ultra.
 const POLYHAVEN = /^(https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Models\/gltf\/)(\d+k)\/([^/]+)\/\3_\2\.gltf$/;
@@ -100,7 +103,8 @@ export class World {
     this.texRes = TEXTURE_RES[quality] || '1k';
     this.dm = dm;
     this.shadows = shadows;
-    this.parts = new Map(); // Instance -> { mesh, mat, agg, shape, decals, meshPart }
+    this.parts = new Map(); // Instance -> { mesh, mat, agg, shape, decals, meshPart, special }
+    this.specialOf = new Map(); // DataModelMesh -> the part it draws (special)
     this.meshCache = new Map(); // URL -> Promise of { container, size, center } (metres)
     dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
     dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
@@ -302,7 +306,7 @@ export class World {
       mp.inst && mp.inst.dispose(); mp.fit && mp.fit.dispose(); (mp.textures || []).forEach(t => t.dispose());
       for (const m of own) m.dispose(false, true, true);
     }
-    if (p) { p.agg && p.agg.dispose(); (p.decals || []).forEach(d => { d.material && d.material.dispose(true, true); d.dispose(); }); p.mat && p.mat.dispose(); p.mesh.dispose(); this.parts.delete(inst); }
+    if (p) { this.dropSpecial(p); p.agg && p.agg.dispose(); (p.decals || []).forEach(d => { d.material && d.material.dispose(true, true); d.dispose(); }); p.mat && p.mat.dispose(); p.mesh.dispose(); this.parts.delete(inst); }
     if (this.compounds.has(inst)) this.compound(inst); // a loose assembly's root left: its body goes
     for (const c of inst.children) this.removed(c);
   }
@@ -325,6 +329,122 @@ export class World {
     const entry = { mesh, mat: null, agg: null, shape: {} };
     this.parts.set(inst, entry);
     this.apply(inst, entry);
+  }
+
+  // ---- Meshes under a part (DataModelMesh: classes/DataModelMesh.yaml, SpecialMesh, BlockMesh, CylinderMesh, FileMesh).
+  // The first one under a Part changes how it looks, never its collider: the part's own mesh hides (still the collider's
+  // source) and the look hangs under it in its unit space, at Offset (in the part's own axes: OURS, the docs say only
+  // "studs above"), sized by DataModelMesh.Scale's rules:
+  // - Brick (and BlockMesh), Wedge, Sphere: the part's Size times Scale ("uniformly relative to the BasePart.Size");
+  // - Cylinder: along the part's X, as a Cylinder Part; CylinderMesh: along its Y; round across the smaller of the
+  //   other two sizes ("maintaining a 1:1 ratio ... using the lowest value"), then times Scale;
+  // - FileMesh: the file's own size times Scale ("relative to the original dimensions"), a place's glTF file (Roblox's
+  //   ids aren't fetched: nothing drawn); coloured by TextureId through its UVs, else the part's Color, times
+  //   VertexColor (OURS without a texture);
+  // - Head (OURS: a cylinder with rounded rims, round across the smaller of X and Z, Y tall) and Torso (OURS: a box
+  //   narrowing to 80% at the bottom, the part's Size), whose Roblox scaling the docs call "non standard";
+  // - Prism, Pyramid, ParallelRamp, RightAngleRamp, CornerWedge: undocumented, drawn as Brick (UNSURE).
+  // Primitives wear the part's material (UNSURE: the docs say only that a FileMesh doesn't). Meshes under a MeshPart
+  // do nothing.
+  special(inst, e) {
+    const m = e.meshPart ? null : inst.children.find(c => isA(c.ClassName, 'DataModelMesh'));
+    const kind = m && meshKind(m), id = kind === 'File' ? m.props.MeshId : '';
+    let sp = e.special;
+    if (sp && (sp.of !== m || sp.kind !== kind || sp.id !== id)) { this.dropSpecial(e); sp = null; }
+    if (!m) return;
+    if (!sp) {
+      sp = e.special = { of: m, kind, id, node: new TransformNode(inst.Name + '/look', this.scene), render: [], mat: null, native: null, dims: '' };
+      sp.node.parent = e.mesh;
+      this.specialOf.set(m, inst);
+      if (kind === 'File') {
+        sp.mat = new PBRMaterial(inst.Name + '/look', this.scene); sp.mat.metallic = 0; sp.mat.roughness = 0.7;
+        const url = id && !/^rbx/i.test(id) ? tierUrl(id, this.texRes) : null;
+        if (url) this.meshAsset(url).then(a => { if (e.special === sp) this.attachFileMesh(inst, e, a); })
+          .catch(err => console.warn(`${m.ClassName} in ${inst.Name}: can't load ${url}: ${err && err.message || err}`));
+      } else { const r = this.lookMesh(kind, inst.Name + '/look'); r.parent = sp.node; this.addLook(inst, sp, r); }
+    }
+    this.placeSpecial(inst, e);
+    this.specialLook(inst, e);
+  }
+  addLook(inst, sp, r) {
+    r.metadata = { instance: inst }; r.receiveShadows = true; this.shadows.addShadowCaster(r);
+    sp.render.push(r);
+  }
+  attachFileMesh(inst, e, a) {
+    const sp = e.special, s = a.size, c = a.center;
+    sp.native = s.map(v => v / STUD);
+    sp.inst = a.container.instantiateModelsToScene(n => inst.Name + '/look/' + n, false);
+    sp.inst.animationGroups.forEach(g => g.stop());
+    const fit = new TransformNode(inst.Name + '/look/fit', this.scene);
+    fit.parent = sp.node; fit.scaling.set(1 / s[0], 1 / s[1], 1 / s[2]); fit.position.set(-c[0] / s[0], -c[1] / s[1], -c[2] / s[2]);
+    for (const r of sp.inst.rootNodes) r.parent = fit;
+    for (const r of sp.inst.rootNodes) for (const m of [r, ...r.getChildMeshes(false)]) if (m.getTotalVertices && m.getTotalVertices() > 0) { m.material = sp.mat; this.addLook(inst, sp, m); }
+    sp.dims = '';
+    this.placeSpecial(inst, e);
+    this.visibility(inst, e);
+  }
+  dropSpecial(e) {
+    const sp = e.special; if (!sp) return;
+    e.special = null;
+    if (this.specialOf.get(sp.of) && this.parts.get(this.specialOf.get(sp.of)) === e) this.specialOf.delete(sp.of);
+    if (sp.inst) sp.inst.dispose();
+    sp.node.dispose();
+    if (sp.mat) { if (sp.mat.albedoTexture) sp.mat.albedoTexture.dispose(); sp.mat.dispose(); }
+  }
+  // A look's unit mesh (its box -0.5..0.5, sized by its node).
+  lookMesh(kind, name) {
+    if (kind === 'Wedge') return this.wedgeMesh(name);
+    if (kind === 'Sphere') return MeshBuilder.CreateSphere(name, { diameter: 1, segments: 24 }, this.scene);
+    if (kind === 'CylX' || kind === 'CylY') { const m = MeshBuilder.CreateCylinder(name, { diameter: 1, height: 1, tessellation: 32 }, this.scene); if (kind === 'CylX') { m.rotation.z = Math.PI / 2; m.bakeCurrentTransformIntoVertices(); } return m; }
+    if (kind === 'Head') {
+      // A round head: a cylinder whose rims round off with a radius of 0.2 (of its unit height).
+      const R = 0.2, pts = [new Vector3(0, -0.5, 0)];
+      for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + i / 6 * Math.PI / 2; pts.push(new Vector3(0.5 - R + R * Math.cos(a), -0.5 + R + R * Math.sin(a), 0)); }
+      for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI / 2; pts.push(new Vector3(0.5 - R + R * Math.cos(a), 0.5 - R + R * Math.sin(a), 0)); }
+      pts.push(new Vector3(0, 0.5, 0));
+      return MeshBuilder.CreateLathe(name, { shape: pts, tessellation: 32, sideOrientation: Mesh.DOUBLESIDE }, this.scene);
+    }
+    const box = MeshBuilder.CreateBox(name, { size: 1, updatable: kind === 'Torso' }, this.scene);
+    if (kind === 'Torso') { // narrower at the bottom
+      const pos = box.getVerticesData('position'), idx = box.getIndices(), nrm = [];
+      for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] < 0) pos[i] *= 0.8;
+      VertexData.ComputeNormals(pos, idx, nrm);
+      box.updateVerticesData('position', pos); box.updateVerticesData('normal', nrm);
+    }
+    return box;
+  }
+  // Where the look sits and its size, from the part's Size and the mesh's Offset and Scale.
+  placeSpecial(inst, e) {
+    const sp = e.special, M = sp.of.props, S = inst.props.Size, k = M.Scale, o = M.Offset;
+    let d;
+    if (sp.kind === 'CylX') { const r = Math.min(S.y, S.z); d = [S.x, r, r]; }
+    else if (sp.kind === 'CylY' || sp.kind === 'Head') { const r = Math.min(S.x, S.z); d = [r, S.y, r]; }
+    else if (sp.kind === 'File') d = sp.native ? sp.native.slice() : [1, 1, 1];
+    else d = [S.x, S.y, S.z];
+    d = [d[0] * k.x, d[1] * k.y, d[2] * k.z];
+    sp.node.scaling.set(d[0] / S.x, d[1] / S.y, d[2] / S.z);
+    sp.node.position.set(o.x / S.x, o.y / S.y, o.z / S.z);
+    const key = d.join(',');
+    if (key !== sp.dims) { sp.dims = key; sp.d = d; this.lookUVs(inst, e); }
+  }
+  // The look's material: the part's own (primitives), or the FileMesh's texture / the part's colour times VertexColor.
+  specialLook(inst, e) {
+    const sp = e.special, P = inst.props, M = sp.of.props;
+    if (sp.kind !== 'File') { for (const r of sp.render) r.material = e.mat; this.lookUVs(inst, e); return; }
+    const tex = M.TextureId, vc = M.VertexColor;
+    if (tex !== sp.texFor) {
+      sp.texFor = tex;
+      if (sp.mat.albedoTexture) sp.mat.albedoTexture.dispose();
+      sp.mat.albedoTexture = tex && !/^rbx/i.test(tex) ? new Texture(this.resolveUrl(tex), this.scene, false, false) : null; // Roblox's ids aren't fetched
+    }
+    const base = sp.mat.albedoTexture ? new Color3(1, 1, 1) : new Color3(P.Color.r, P.Color.g, P.Color.b).toLinearSpace();
+    sp.mat.albedoColor = new Color3(base.r * vc.x, base.g * vc.y, base.b * vc.z);
+  }
+  // A textured material's UVs on a primitive look, in studs of its size (as on a part).
+  lookUVs(inst, e) {
+    const sp = e.special, T = TEXTURED[inst.props.Material];
+    if (sp.kind === 'File' || !T || !sp.d) return;
+    for (const r of sp.render) this.studUVs(r, { x: sp.d[0], y: sp.d[1], z: sp.d[2] }, T.tile);
   }
 
   // ---- MeshParts (glTF files). The part's mesh is an invisible holder that
@@ -554,6 +674,7 @@ export class World {
   apply(inst, e) {
     this.transform(inst, e);
     this.updateMaterial(inst, e);
+    this.special(inst, e);
     this.decals(inst, e);
     this.visibility(inst, e);
     this.body(inst, e);
@@ -570,6 +691,12 @@ export class World {
     if (e.meshPart) {
       e.mesh.isVisible = false;
       for (const m of e.meshPart.render) { m.visibility = 1 - P.Transparency; m.isVisible = P.Transparency < 1 && this.inWorkspace(inst); }
+      return;
+    }
+    if (e.special) {
+      e.mesh.isVisible = false; // the collider's source only; the look is drawn
+      const on = P.Transparency < 1 && this.inWorkspace(inst);
+      for (const m of e.special.render) { m.visibility = 1 - P.Transparency; m.isVisible = on; }
       return;
     }
     e.mesh.visibility = 1 - P.Transparency;
@@ -622,6 +749,10 @@ export class World {
       inst.lastParent = inst.parent;
       return;
     }
+    if (isA(inst.ClassName, 'DataModelMesh')) { // the look of the part it was (or now is) under
+      for (const part of new Set([this.specialOf.get(inst), inst.parent])) { const e = part && this.parts.get(part); if (e) { this.special(part, e); this.visibility(part, e); } }
+      return;
+    }
     if (key === 'Parent') {
       if (this.inWorkspace(inst)) this.added(inst); else this.removed(inst);
       return;
@@ -631,8 +762,8 @@ export class World {
     // Only what the property affects: a colour change must not rebuild the
     // physics body (or stop an unanchored part dead), nor reload decals.
     switch (key) {
-      case 'Color': return this.updateMaterial(inst, e);
-      case 'Material': this.updateMaterial(inst, e); return this.body(inst, e); // looks and physics both change
+      case 'Color': this.updateMaterial(inst, e); return e.special && this.specialLook(inst, e);
+      case 'Material': this.updateMaterial(inst, e); if (e.special) this.specialLook(inst, e); return this.body(inst, e); // looks and physics both change
       case 'Transparency': return this.visibility(inst, e);
       case 'CFrame':
         this.transform(inst, e);
@@ -650,7 +781,7 @@ export class World {
       case 'Size':
         if (e.meshPart) { this.transform(inst, e); return this.body(inst, e); }
         if (inst.ClassName === 'WedgePart' || inst.props.Shape === 'Wedge' || inst.props.Shape === 'Cylinder' || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)
-        this.transform(inst, e); this.decals(inst, e); if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); return this.body(inst, e);
+        this.transform(inst, e); this.decals(inst, e); if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); if (e.special) this.placeSpecial(inst, e); return this.body(inst, e);
       case 'Shape': case 'Style': return this.build(inst);
       case 'CanCollide': case 'Anchored': e.moving = false; return this.body(inst, e);
       // On an unanchored part, setting a velocity sets it for this frame and physics takes over (Roblox).
