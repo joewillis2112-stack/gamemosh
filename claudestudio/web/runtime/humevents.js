@@ -1,6 +1,6 @@
 // A driven character's Humanoid events and touches, written once for the player's character
 // (runtime/players.js) and NPCs (runtime/npcs.js):
-// - after each step: MoveDirection, FloorMaterial; Jumping(true) on takeoff, Climbing(speed), FreeFalling(true/false)
+// - after each step: the state (robloxState: GetState, StateChanged(old, new)); MoveDirection, FloorMaterial; Jumping(true) on takeoff, Climbing(speed), FreeFalling(true/false)
 //   entering and leaving a fall, Running(speed over the floor) whenever it changes (including to 0);
 // - Touched / TouchEnded: the body as a capsule from the soles to the top of the head, radius the collision
 //   capsule's plus a 0.15-stud skin, tested exactly against each part's shape (box, ball, cylinder, wedge);
@@ -8,7 +8,7 @@
 // - Characters touching characters (their parts aren't the World's): two bodies whose capsules meet touch
 //   root part to root part, so `hit.Parent:FindFirstChildOfClass("Humanoid")` finds the other (OURS: Roblox
 //   fires it per limb).
-import { V3 } from '../datamodel.js';
+import { V3, EnumItem, ENUMS } from '../datamodel.js';
 import { capsuleHits } from './shapes.js';
 
 const SKIN = 0.15;
@@ -16,8 +16,24 @@ const SKIN = 0.15;
 export class HumanoidEvents {
   constructor(dm, world) { Object.assign(this, { dm, world }); this.touching = new Set(); this.lastState = undefined; this.lastSpeed = undefined; }
 
+  // Roblox's state for the body as it is now (Enum.HumanoidStateType): Dead; PlatformStanding while PlatformStand;
+  // Climbing; Swimming; in the air Jumping (the jump's first 0.31 s, Animate's jump) then Freefall; touching down,
+  // Landed for one step; on the floor, Running (standing still too, as Roblox's Running with speed 0).
+  robloxState(c, hum) {
+    if (c.dead) return 'Dead';
+    if (hum.props.PlatformStand) return 'PlatformStanding';
+    if (c.climbing) return 'Climbing';
+    if (c.swimming) return 'Swimming';
+    if (!c.grounded) return c.state === 'jump' ? 'Jumping' : 'Freefall';
+    const was = hum.humState;
+    return was === 'Freefall' || was === 'Jumping' ? 'Landed' : 'Running';
+  }
+
   /** After the character `c` stepped: the Humanoid's movement properties and events. */
   step(c, hum) {
+    const st = this.robloxState(c, hum), old = hum.humState || 'None';
+    if (st !== old) { hum.humState = st; this.dm.fire(hum, 'StateChanged', [new EnumItem('HumanoidStateType', old, ENUMS.HumanoidStateType[old]), new EnumItem('HumanoidStateType', st, ENUMS.HumanoidStateType[st])]); }
+    if ((old === 'PlatformStanding') !== (st === 'PlatformStanding')) this.dm.fire(hum, 'PlatformStanding', [st === 'PlatformStanding']);
     const md = c.moveDir, H = hum.props;
     H.MoveDirection = new V3(md.x, 0, md.z);
     H.FloorMaterial = c.swimming ? 'Water' : c.grounded && c.floorPart ? c.floorPart.props.Material : 'Air';

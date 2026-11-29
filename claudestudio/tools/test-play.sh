@@ -67,6 +67,7 @@ run --noshots --scenario test/scenarios/input.mjs
 run --noshots --phone --scenario test/scenarios/input.mjs
 run --noshots --scenario test/scenarios/sounds.mjs
 run --noshots --scenario test/scenarios/renderstep.mjs
+run --noshots --scenario test/scenarios/humstates.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs

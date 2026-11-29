@@ -62,8 +62,9 @@ const IDENTISH = /^[A-Za-z_]\w*$/;
 const paramList = (ps, classes, fnType) => ps.map(([n, t, opt]) => {
   const ty = apiType(t, false, classes), pack = ty.startsWith('...');
   if (n === '...' || pack) return (fnType ? '...' : '...: ') + (pack ? ty.slice(3) : ty);
-  return `${n}: ${ty}${opt ? '?' : ''}`;
+  return `${KEYWORDS.has(n) ? n + '_' : n}: ${ty}${opt ? '?' : ''}`; // (a parameter the dump names `function`: function_)
 });
+const KEYWORDS = new Set(['and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for', 'function', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while']);
 const fnType = ([ps, r], classes, self) => `(${[...(self ? [`self: ${self}`] : []), ...paramList(ps, classes, true)].join(', ')}) -> ${apiType(r, true, classes)}`;
 const overloads = (list, classes, self) => list.length === 1 ? fnType(list[0], classes, self) : list.map(f => `(${fnType(f, classes, self)})`).join(' & ');
 function methodDecl(owner, name, classes) {

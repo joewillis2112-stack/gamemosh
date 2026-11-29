@@ -13,6 +13,7 @@ import { colorGroup, toLinear } from './bodygen.js';
 import { nodeOfJoint, offsetToNode } from '../animation.js';
 import '@babylonjs/loaders/glTF/2.0/index.js';
 
+const NONE = new Set();
 const PUSH_FORCE = 10000;
 
 export const HUMANOID = {
@@ -625,13 +626,15 @@ export class Character {
     // no input the body floats up at 4 studs/s until its chest is out, and rests there; there a fresh jump leaps out
     // (JumpPower); swimming never lifts the chest out of the water on its own.
     const pos0 = this.ctrl.getPosition(), wet = h => this.water && !this.dead ? this.water(pos0.x, foot + h, pos0.z) : 0;
-    const swimming = wet(H.Height * 0.5) >= 0.5;
-    const climb = this.dead || swimming ? null : this.climbProbe();
+    // A Humanoid's disabled states (SetStateEnabled) the controller leaves out: no swimming (water is air), climbing or jumping.
+    const off = this.disabled || NONE, canJump = !off.has('Jumping');
+    const swimming = !off.has('Swimming') && wet(H.Height * 0.5) >= 0.5;
+    const climb = this.dead || swimming || off.has('Climbing') ? null : this.climbProbe();
     this.climbOff = Math.max(0, (this.climbOff || 0) - dt);
     let climbing = false, toward = 0;
     if (climb) {
       toward = this.moveDir.x * climb.dir.x + this.moveDir.z * climb.dir.z;
-      if (this.climbing && fresh) {
+      if (this.climbing && fresh && canJump) {
         this.climbing = false; this.climbOff = 0.3; this.justJumped = 0.1; this.jumpAnim = 0.31;
         horiz = new Vector3(-climb.dir.x * H.WalkSpeed, 0, -climb.dir.z * H.WalkSpeed);
         this.vy = H.JumpPower; this.on.jump && this.on.jump();
@@ -668,7 +671,7 @@ export class Character {
       horiz = new Vector3(v.x, 0, v.z);
       horiz.addInPlace(new Vector3(m3.x, 0, m3.z).scale(sp).subtract(horiz).scale(kk));
       const moving = m3.lengthSquared() > 0.01;
-      if (!chestIn && fresh) { this.vy = H.JumpPower; this.justJumped = 0.1; this.jumpAnim = 0.31; this.on.jump && this.on.jump(); } // out
+      if (!chestIn && fresh && canJump) { this.vy = H.JumpPower; this.justJumped = 0.1; this.jumpAnim = 0.31; this.on.jump && this.on.jump(); } // out
       else {
         // Under water, moving: along the look. At the surface only a look more than 30 degrees down dives (OURS: so a
         // camera looking a little down, as it starts, swims along the surface).
@@ -680,7 +683,8 @@ export class Character {
     }
     this.swimming = swimming;
     if (climbing || swimming) { /* (set above) */ }
-    else if (grounded && (this.jumpHeld || this.wantsAutoJump(dt, new Vector3(v.x - fv.x, 0, v.z - fv.z), gravity))) {
+    else if (grounded && (this.forceJump || (canJump && (this.jumpHeld || this.wantsAutoJump(dt, new Vector3(v.x - fv.x, 0, v.z - fv.z), gravity))))) {
+      this.forceJump = false; // (Humanoid:ChangeState(Jumping))
       // Jump: vertical speed is tracked here and the body moves by the step's
       // mean velocity, so the arc is exact: JumpPower²/2g = 6.37 studs.
       grounded = false;

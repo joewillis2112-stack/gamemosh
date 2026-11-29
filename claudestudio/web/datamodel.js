@@ -172,6 +172,7 @@ export const ENUMS = {
   ContextActionPriority: { Low: 1000, Medium: 2000, Default: 2000, High: 3000 },
   ContextActionResult: { Sink: 0, Pass: 1 },
   RenderPriority: { First: 0, Input: 100, Camera: 200, Character: 300, Last: 2000 },
+  HumanoidStateType: { FallingDown: 0, Ragdoll: 1, GettingUp: 2, Jumping: 3, Swimming: 4, Freefall: 5, Flying: 6, Landed: 7, Running: 8, RunningNoPhysics: 10, StrafingNoPhysics: 11, Climbing: 12, Seated: 13, PlatformStanding: 14, Dead: 15, Physics: 16, None: 18 },
   RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
@@ -1073,8 +1074,33 @@ defineClass('Humanoid', 'Instance', {
     JumpHeight: ['number', 7.2], UseJumpPower: ['bool', true], AutoJumpEnabled: ['bool', true], MaxSlopeAngle: ['number', 89],
     HipHeight: ['number', 2], Jump: ['bool', false], MoveDirection: ['Vector3', [0, 0, 0]], FloorMaterial: ['Enum.Material', 'Air'],
     WalkToPoint: ['Vector3', [0, 0, 0]], WalkToPart: ['Instance', null],
+    PlatformStand: ['bool', false], Sit: ['bool', false], SeatPart: ['Instance', null], EvaluateStateMachine: ['bool', true], BreakJointsOnDeath: ['bool', true], RequiresNeck: ['bool', true],
   },
   methods: {
+    // States (classes/Humanoid.yaml, Enum.HumanoidStateType; runtime/humevents.js works out each step's): GetState the
+    // current one ('None' before its first step); ChangeState(Jumping) jumps, ChangeState(Dead) kills (OURS: other states
+    // are recorded and fire StateChanged, but this engine's controller doesn't model them, so the next step's state
+    // follows the body again); SetStateEnabled(state, false) keeps it out: Jumping, Climbing and Swimming disabled stop
+    // the controller doing them, Dead disabled keeps a Humanoid at Health 0 alive (StateEnabledChanged fires).
+    GetState(self) { return [enumItem('HumanoidStateType', self.humState || 'None')]; },
+    ChangeState(self, st) {
+      const name = enumName(st);
+      if (!(name in ENUMS.HumanoidStateType)) throw new Error('Unable to cast value to HumanoidStateType');
+      if (self.stateDisabled && self.stateDisabled.has(name)) return [];
+      if (name === 'Jumping') self.forceJump = true;
+      else if (name === 'Dead') { self.forceDead = true; self.dm.notify(self, 'ForceDead'); }
+      else { const old = self.humState || 'None'; if (old !== name) { self.humState = name; self.dm.fire(self, 'StateChanged', [enumItem('HumanoidStateType', old), enumItem('HumanoidStateType', name)]); } }
+      return [];
+    },
+    SetStateEnabled(self, st, on) {
+      const name = enumName(st);
+      if (!(name in ENUMS.HumanoidStateType)) throw new Error('Unable to cast value to HumanoidStateType');
+      const D = self.stateDisabled || (self.stateDisabled = new Set()), was = !D.has(name);
+      if (on) D.delete(name); else D.add(name);
+      if (was !== !!on) self.dm.fire(self, 'StateEnabledChanged', [enumItem('HumanoidStateType', name), !!on]);
+      return [];
+    },
+    GetStateEnabled(self, st) { return [!(self.stateDisabled && self.stateDisabled.has(enumName(st)))]; },
     TakeDamage(self, amount) { self.dm.set(self, 'Health', Math.max(0, self.props.Health - (+amount || 0))); return []; },
     // Deprecated in Roblox but still common: loads through the Humanoid's Animator (made if missing).
     LoadAnimation(self, anim) { return [self.dm.loadAnimation(self.dm.animatorOf(self), anim)]; },
@@ -1113,7 +1139,7 @@ defineClass('Humanoid', 'Instance', {
     ApplyDescription(self, desc) { return applyDescription(self, desc); }, // (deprecated in Roblox for ApplyDescriptionAsync)
     GetAppliedDescription(self) { const d = self.children.find(c => c.ClassName === 'HumanoidDescription'); return [(d && self.dm.clone(d)) || new Instance(self.dm, 'HumanoidDescription')]; },
   },
-  events: ['Died', 'HealthChanged', 'Jumping', 'Running', 'FreeFalling', 'Climbing', 'Swimming', 'Touched', 'ApplyDescriptionFinished', 'MoveToFinished'],
+  events: ['Died', 'HealthChanged', 'Jumping', 'Running', 'FreeFalling', 'Climbing', 'Swimming', 'Touched', 'ApplyDescriptionFinished', 'MoveToFinished', 'StateChanged', 'StateEnabledChanged', 'PlatformStanding', 'Seated', 'FallingDown', 'GettingUp', 'Ragdoll', 'Strafing'],
 });
 /** A humanoid's MoveTo ends: reached, or not (the 8 s timer, a new goal or direction, a teleport). */
 export function endWalk(hum, reached) {
@@ -2121,7 +2147,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Humanoid.SeatPart', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

@@ -99,7 +99,7 @@ export class Npcs {
         if (e.hum.walk && e.hum.walk.kind === 'to') { e.hum.walk = null; this.dm.fire(e.hum, 'MoveToFinished', [false]); }
       }
       if (e.body && inst === e.body.bodyColors && /Color3$/.test(key)) { const c = inst.props[key]; e.char.setColors({ [key.slice(0, -6)]: [c.r, c.g, c.b] }); }
-      if (inst === e.hum && key === 'Health' && inst.props.Health <= 0 && !e.dead) { e.dead = true; e.char.dead = true; e.hum.walk = null; e.events.endTouches(e.root); this.dm.fire(e.hum, 'Died', []); }
+      if (inst === e.hum && ((key === 'Health' && inst.props.Health <= 0 && !(inst.stateDisabled && inst.stateDisabled.has('Dead'))) || key === 'ForceDead') && !e.dead) { inst.forceDead = false; e.dead = true; e.char.dead = true; e.hum.walk = null; e.events.endTouches(e.root); this.dm.fire(e.hum, 'Died', []); }
     }
   }
 
@@ -119,6 +119,7 @@ export class Npcs {
       const w = e.dead ? null : walkStep(e.hum, e.char.holder.position, t, fwd), jump = !e.dead && h.Jump;
       if (h.Jump) h.Jump = false; // taken, as for the player
       e.char.setInput(w ? w[0] : 0, w ? w[1] : 0, jump, false, w && w.length > 2 ? w[2] : null);
+      e.char.disabled = e.hum.stateDisabled; if (e.hum.forceJump) { e.char.forceJump = !e.dead; e.hum.forceJump = false; } // (SetStateEnabled, ChangeState(Jumping))
       e.char.step(dt, this.gravity);
       this.sync(e);
       e.body.update(dt);

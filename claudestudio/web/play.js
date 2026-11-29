@@ -250,6 +250,7 @@ async function main() {
       const w = hum.walk ? walkStep(hum, player.holder.position, t) : null;
       if (w) { c.dx = w[0]; c.dz = w[1]; }
       player.setInput(c.dx, c.dz, c.jump || scriptJump, c.touch, w ? w[2] : null);
+      player.disabled = hum.stateDisabled; if (hum.forceJump) { player.forceJump = !players.dead; hum.forceJump = false; } // (SetStateEnabled, ChangeState(Jumping))
       player.step(dt, GRAVITY);
     }
     npcs.update(t, dt);

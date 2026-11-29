@@ -141,8 +141,9 @@ export class Players {
     if (inst !== this.humanoid) return;
     if (key === 'Health') {
       this.dm.fire(inst, 'HealthChanged', [inst.props.Health]);
-      if (inst.props.Health <= 0 && !this.dead) this.die();
+      if (inst.props.Health <= 0 && !this.dead && !(inst.stateDisabled && inst.stateDisabled.has('Dead'))) this.die(); // (SetStateEnabled(Dead, false) keeps it alive)
     }
+    if (key === 'ForceDead' && !this.dead) { inst.forceDead = false; this.die(); } // ChangeState(Dead)
   }
 
   die() {
