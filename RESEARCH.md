@@ -596,6 +596,7 @@ A working log for this repo. It records common themes, what has been learned, mi
   - A suite failure that only happened while I ran other scenarios beside it (a click waiting 30 s for "stable") passed twice alone on the same snapshot. Don't load the machine during the suite, or expect timing failures.
   - [Studio] Node tests don't load the runtime. My Teams commit passed its node test while players.js had a duplicate `const`, so the play page wouldn't even build. After touching anything under web/runtime, run `node tools/build.mjs` (esbuild catches it in a second) and one browser scenario before committing.
   - [Studio] State kept in a C static across a recursive send must survive an error unwinding through it. send_arg's depth counter was only decremented on the way out, so one cyclic table (luaL_error mid-send) left it high and every later table argument failed "nested too deeply". Reset such state at each top-level entry.
+  - [Studio] A sampling oracle can prove overlap (a sample point inside the other shape) but not separation: two boxes crossing edge to edge hide between grid points. To prove "apart", find a separating direction (support functions along many directions). And give a geometric oracle an explicit tolerance: growing a wedge's box to add slack moves its slope plane.
 
 ## 5. Ways to work that held up
 
@@ -819,3 +820,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] 2026-11-29: Sound, SoundGroup, SoundService (DataModel clock + Web Audio). Fixed a duplicate `const` in players.js from the Teams commit before it reached main.
   - [Studio] 2026-11-29: API audit; batch A (HttpService, Value classes, BindToRenderStep, Model box/MoveTo, PreloadAsync, GetGuiInset). Binding fix: table sends after an error.
   - [Studio] 2026-11-29: Humanoid states (GetState, ChangeState, SetStateEnabled, StateChanged). Editor types: a dump parameter named `function` broke the definitions; keywords are escaped.
+  - [Studio] 2026-11-29: spatial queries (OverlapParams, GetPartBoundsInBox/InRadius, GetPartsInPart), shapecasts (GJK distance + conservative advancement), impulses.

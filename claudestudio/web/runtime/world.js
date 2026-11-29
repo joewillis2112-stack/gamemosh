@@ -704,6 +704,24 @@ export class World {
     this.dm.assemblies.flush();
     for (const root of this.pendingCompounds) this.compound(root);
     this.pendingCompounds.clear();
+    // Impulses scripts gave (BasePart:ApplyImpulse and the rest): on the assembly's body, once.
+    const imp = this.dm.pendingImpulses;
+    if (imp.length) { for (const [part, j, at, angular] of imp.splice(0)) this.impulse(part, j, at, angular); }
+  }
+  // The body that moves a part (its assembly's compound, or its own), or null (anchored, held, not simulated).
+  bodyOfPart(inst) {
+    if (inst.destroyed) return null;
+    const a = this.dm.assemblies.assemblyOf(inst);
+    if (!a || a.anchored) return null;
+    const c = this.compounds.get(a.root); if (c) return c.body;
+    const e = this.parts.get(inst); return e && e.agg ? e.agg.body : null;
+  }
+  impulse(inst, j, at, angular) {
+    const b = this.bodyOfPart(inst);
+    if (!b) return;
+    const J = new Vector3(j.x, j.y, j.z);
+    if (angular) b.applyAngularImpulse(J);
+    else b.applyImpulse(J, at ? new Vector3(at.x, at.y, at.z) : b.getObjectCenterWorld());
   }
   // One part's collision shape for a compound, in its own frame, at its size: a box, a ball, or the
   // hull of its mesh (a wedge, a cylinder, a MeshPart; Havok bakes the mesh's scale in), with its

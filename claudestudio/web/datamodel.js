@@ -4,6 +4,7 @@
 // {t, n, s, v} with the tags in binding.cpp.
 import { CF } from './cframe.js';
 import { castRay } from './raycast.js';
+import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid } from './overlap.js';
 import { ease, lerpValue } from './tween.js';
 import { compileSequence, stepTracks, stopTrack } from './animation.js';
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS } from './terrain/voxels.js';
@@ -310,6 +311,27 @@ defineClass('Workspace', 'Instance', {
     // The engine half of WorldRoot:Raycast (the Luau half, with RaycastParams and
     // RaycastResult, is in luau/lib_raycast.h). Returns instance, position, normal,
     // material, distance; or nothing.
+    // Spatial queries (WorldRoot, classes/WorldRoot.yaml; luau/lib_raycast.h checks the arguments, web/overlap.js has
+    // the geometry). GetPartBoundsInBox / InRadius: parts whose boxes meet the box or sphere (Tolerance added to it);
+    // GetPartsInPart: parts whose shapes overlap the part's (not itself). Parts need CanQuery (CanCollide with
+    // RespectCanCollide), the filter as Raycast's; Terrain isn't returned; MaxParts > 0 caps the list (OURS: nearest
+    // first, Roblox's order isn't given). ArePartsTouchingOthers: does any of them overlap a part outside the list by more
+    // than overlapIgnored (default 0.0002).
+    GetPartBoundsInBox() { return [[]]; }, GetPartBoundsInRadius() { return [[]]; }, GetPartsInPart() { return [[]]; },
+    // Shapecasts (Blockcast, Spherecast, Shapecast: luau/lib_raycast.h): the nearest part the moving shape meets, as
+    // Raycast's result (Instance, Position, Normal, Material, Distance). OURS: Terrain isn't hit by them yet.
+    Blockcast() { return [null]; }, Spherecast() { return [null]; }, Shapecast() { return [null]; },
+    __studioCast(self, kind, a, b, dir, filter, filterType, respectCanCollide) {
+      return self.dm.shapecast(kind, a, b, dir, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide });
+    },
+    __studioOverlap(self, kind, a, b, filter, filterType, respectCanCollide, maxParts, tolerance) {
+      return [self.dm.overlap(kind, a, b, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, maxParts: +maxParts || 0, tolerance: +tolerance || 0 })];
+    },
+    ArePartsTouchingOthers(self, list, ignored) {
+      const parts = (list instanceof LuaTable ? list.list() : list || []).filter(p => p instanceof Instance && isA(p.ClassName, 'BasePart'));
+      const mine = new Set(parts), eps = typeof ignored === 'number' ? ignored : 0.0002;
+      return [parts.some(p => self.dm.overlap('part', p, null, { filter: [...mine], include: false, shrink: eps }).length > 0)];
+    },
     __studioRaycast(self, origin, direction, filter, filterType, respectCanCollide, ignoreWater) {
       return self.dm.raycast(origin, direction, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, ignoreWater: !!ignoreWater });
     },
@@ -623,6 +645,21 @@ defineClass('BasePart', 'Instance', {
     AssemblyMass: ['number', 0],
   },
   methods: {
+    // Impulses (classes/BasePart.yaml): on the part's assembly, applied by the physics before its next step (runtime/world.js);
+    // an anchored assembly doesn't move. ApplyImpulse at the centre of mass, ApplyImpulseAtPosition at a world point
+    // (it spins too), ApplyAngularImpulse a spin.
+    ApplyImpulse(self, j) { if (j instanceof V3) self.dm.pendingImpulses.push([self, j, null, false]); return []; },
+    ApplyImpulseAtPosition(self, j, at) { if (j instanceof V3 && at instanceof V3) self.dm.pendingImpulses.push([self, j, at, false]); return []; },
+    ApplyAngularImpulse(self, j) { if (j instanceof V3) self.dm.pendingImpulses.push([self, j, null, true]); return []; },
+    // GetTouchingParts: the parts its shape overlaps ("Parts that are adjacent but not intersecting are not considered
+    // touching"); with CanCollide false, none unless something listens to its Touched (Roblox's TouchInterest).
+    // OURS: the other parts need CanTouch.
+    GetTouchingParts(self) {
+      const touchy = self.props.CanCollide !== false || !!self.dm.connsOf.get(self)?.get('Touched')?.size;
+      return [touchy ? self.dm.overlap('part', self, null, { touching: true }) : []];
+    },
+    // CanCollideWith: "takes into account the collision groups" (there are none yet: OURS, both must have CanCollide).
+    CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false]; },
     // Its mass: its material's density x its shape's volume (as World's bodies have it; OURS: a MeshPart's as its box).
     GetMass(self) { return [partMass(self)]; },
     GetPivot(self) { return [self.props.CFrame]; },
@@ -1546,6 +1583,7 @@ export class DataModel {
     this.byHandle = [null];
     this.tagged = new Map(); // tag -> Set of instances carrying it (in the DataModel or not)
     this.playingSounds = new Set(); // Sounds whose Playing is true (stepSounds)
+    this.pendingImpulses = []; // [part, impulse, at | null, angular]: runtime/world.js applies them before physics
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
     this.nextConn = 1;
@@ -1962,6 +2000,59 @@ export class DataModel {
     return [hit.inst, new V3(...p), new V3(...hit.normal), enumItem('Material', hit.material || hit.inst.props.Material || 'Plastic'), hit.t];
   }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
+  // Shapecasts' engine half: the moving solid, every queryable part whose box its path's box meets, the nearest contact.
+  shapecast(kind, a, b, dir, { filter = [], include = false, respectCanCollide = false } = {}) {
+    const len = Math.min(Math.hypot(dir.x, dir.y, dir.z), 15000);
+    if (!(len > 0)) return [];
+    const u = [dir.x / len, dir.y / len, dir.z / len], I = [1, 0, 0, 0, 1, 0, 0, 0, 1], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
+    let A, self = null;
+    if (kind === 'block') A = solid('Block', a.m, [b.x, b.y, b.z]);
+    else if (kind === 'sphere') A = solid('Ball', [a.x, a.y, a.z, ...I], [2 * b, 2 * b, 2 * b]);
+    else { self = a; const o = b instanceof LuaTable ? new Map(b.entries) : new Map(), cf = o.get(1) instanceof CF ? o.get(1) : a.props.CFrame, sz = o.get(2) instanceof V3 ? o.get(2) : a.props.Size; A = solid(shapeOf(a), cf.m, [sz.x, sz.y, sz.z]); }
+    // The path's box: A's box at the start and at the end.
+    const ext = [0, 1, 2].map(k => { const e = [0, 0, 0]; e[k] = 1; const hi = A.support(e)[k], lo = A.support(e.map(x => -x))[k]; return [lo, hi]; });
+    const lo = ext.map(([l], k) => Math.min(l, l + u[k] * len)), hi = ext.map(([, h], k) => Math.max(h, h + u[k] * len));
+    const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
+    let best = null;
+    const walk = inst => {
+      for (const c of inst.children) {
+        if (c !== self && isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include) {
+          const m = c.props.CFrame.m, S = c.props.Size;
+          const e = [0, 1, 2].map(k => (Math.abs(m[3 + k * 3]) * S.x + Math.abs(m[4 + k * 3]) * S.y + Math.abs(m[5 + k * 3]) * S.z) / 2);
+          if ([0, 1, 2].every(k => m[k] + e[k] >= lo[k] && m[k] - e[k] <= hi[k])) {
+            const h = castSolid(A, u, best ? best.t : len, solid(shapeOf(c), m, [S.x, S.y, S.z]));
+            if (h && h.point && (!best || h.t < best.t)) best = { ...h, inst: c };
+          }
+        }
+        walk(c);
+      }
+    };
+    walk(this.workspace);
+    if (!best) return [];
+    return [best.inst, new V3(...best.point), new V3(...best.normal), enumItem('Material', best.inst.props.Material || 'Plastic'), best.t];
+  }
+  // The spatial queries' engine half (Workspace:GetPartBoundsInBox and the rest, above; web/overlap.js).
+  overlap(kind, a, b, { filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false } = {}) {
+    const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
+    const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
+    let test, centre;
+    if (kind === 'box') { const h = half(b).map(v => v + tolerance); test = p => obbOverlap(m(a), h, m(p.props.CFrame), half(p.props.Size)); centre = [a.x, a.y, a.z]; }
+    else if (kind === 'sphere') { const c = [a.x, a.y, a.z], r = b + tolerance; test = p => sphereObb(c, r, m(p.props.CFrame), half(p.props.Size)); centre = c; }
+    else { const A = solid(shapeOf(a), m(a.props.CFrame), [a.props.Size.x, a.props.Size.y, a.props.Size.z]); test = p => p !== a && solidsOverlap(A, solid(shapeOf(p), m(p.props.CFrame), [p.props.Size.x, p.props.Size.y, p.props.Size.z]), shrink); centre = [a.props.CFrame.x, a.props.CFrame.y, a.props.CFrame.z]; }
+    const out = [];
+    const walk = inst => {
+      for (const c of inst.children) {
+        if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (touching ? c.props.CanTouch !== false : respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include && test(c)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this.workspace);
+    if (maxParts > 0 && out.length > maxParts) {
+      const d = p => Math.hypot(p.props.CFrame.x - centre[0], p.props.CFrame.y - centre[1], p.props.CFrame.z - centre[2]);
+      out.sort((x, y) => d(x) - d(y)); out.length = maxParts;
+    }
+    return out;
+  }
 
   // ---- sounds (Sound, above): their clocks; runtime/soundplayer.js makes them heard
   soundState(s, playing, tp) {

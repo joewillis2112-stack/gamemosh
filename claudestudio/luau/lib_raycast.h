@@ -85,6 +85,74 @@ ParamsMT.__newindex = function(self, k, v)
 end
 ParamsMT.__tostring = function() return "RaycastParams{...}" end
 
+-- OverlapParams (datatypes/OverlapParams.yaml): mutable settings for the spatial queries, checked as they're set.
+local OverlapData = setmetatable({}, { __mode = "k" })
+local OverlapMT = locked({ __type = "OverlapParams" })
+local OverlapParams = {}
+local OVERLAP_TYPES = { FilterDescendantsInstances = "table", FilterType = "EnumItem", MaxParts = "number", CollisionGroup = "string", Tolerance = "number", RespectCanCollide = "boolean", BruteForceAllSlow = "boolean" }
+function OverlapParams.new(props)
+  local p = setmetatable({}, OverlapMT)
+  OverlapData[p] = { FilterDescendantsInstances = {}, FilterType = Enum.RaycastFilterType.Exclude, MaxParts = 0, CollisionGroup = "Default", Tolerance = 0, RespectCanCollide = false, BruteForceAllSlow = false }
+  if props ~= nil then for k, v in pairs(props) do p[k] = v end end
+  return p
+end
+local OverlapMethods = {}
+function OverlapMethods.AddToFilter(self, x)
+  local list = OverlapData[self].FilterDescendantsInstances
+  if typeof(x) == "Instance" then table.insert(list, x)
+  elseif type(x) == "table" then for _, i in ipairs(x) do if typeof(i) == "Instance" then table.insert(list, i) end end
+  else error("invalid argument #1 to 'AddToFilter' (Instance or table expected, got " .. typeof(x) .. ")", 2) end
+end
+OverlapMT.__index = function(self, k)
+  if OVERLAP_TYPES[k] then return OverlapData[self][k] end
+  if OverlapMethods[k] then return OverlapMethods[k] end
+  error(tostring(k) .. " is not a valid member of OverlapParams", 2)
+end
+OverlapMT.__newindex = function(self, k, v)
+  local want = OVERLAP_TYPES[k]
+  if not want then error(tostring(k) .. " is not a valid member of OverlapParams", 2) end
+  if k == "FilterType" and type(v) ~= "userdata" then
+    local ok, item = pcall(function() return Enum.RaycastFilterType[v] end)
+    if not ok then item = nil end
+    if item == nil then for _, e in ipairs(Enum.RaycastFilterType:GetEnumItems()) do if e.Value == v then item = e break end end end
+    if item == nil then error("Invalid value for enum RaycastFilterType", 2) end
+    v = item
+  end
+  if typeof(v) ~= want then error("Unable to assign property " .. k .. ". " .. want .. " expected, got " .. typeof(v), 2) end
+  if k == "FilterDescendantsInstances" then local copy = {} for _, i in ipairs(v) do if typeof(i) == "Instance" then table.insert(copy, i) end end v = copy end
+  OverlapData[self][k] = v
+end
+OverlapMT.__tostring = function() return "OverlapParams{...}" end
+local function overlapData(params, name)
+  if params == nil then return OverlapData[OverlapParams.new()] end
+  if typeof(params) ~= "OverlapParams" then error("Unable to cast " .. typeof(params) .. " to OverlapParams", 3) end
+  return OverlapData[params]
+end
+-- WorldRoot:GetPartBoundsInBox(cframe, size, params?), GetPartBoundsInRadius(position, radius, params?),
+-- GetPartsInPart(part, params?): the engine's geometry (Workspace.__studioOverlap, web/overlap.js).
+local function workspaceOnly(self, name) if typeof(self) ~= "Instance" or not self:IsA("Workspace") then error(name .. " is not a valid member of " .. (typeof(self) == "Instance" and self.ClassName or typeof(self)), 3) end end
+function lib.GetPartBoundsInBox(self, cframe, size, params)
+  workspaceOnly(self, "GetPartBoundsInBox")
+  if typeof(cframe) ~= "CFrame" then error("Unable to cast " .. typeof(cframe) .. " to CFrame", 2) end
+  if typeof(size) ~= "Vector3" then error("Unable to cast " .. typeof(size) .. " to Vector3", 2) end
+  local d = overlapData(params)
+  return self:__studioOverlap("box", cframe, size, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+end
+function lib.GetPartBoundsInRadius(self, position, radius, params)
+  workspaceOnly(self, "GetPartBoundsInRadius")
+  if typeof(position) ~= "Vector3" then error("Unable to cast " .. typeof(position) .. " to Vector3", 2) end
+  if type(radius) ~= "number" then error("Unable to cast " .. typeof(radius) .. " to float", 2) end
+  local d = overlapData(params)
+  return self:__studioOverlap("sphere", position, radius, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+end
+function lib.GetPartsInPart(self, part, params)
+  workspaceOnly(self, "GetPartsInPart")
+  if typeof(part) ~= "Instance" or not part:IsA("BasePart") then error("Unable to cast " .. typeof(part) .. " to BasePart", 2) end
+  local d = overlapData(params)
+  return self:__studioOverlap("part", part, nil, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+end
+lib.OverlapParams = OverlapParams
+
 -- RaycastResult: read-only.
 local ResultData = setmetatable({}, { __mode = "k" })
 local ResultMT = locked({ __type = "RaycastResult" })
@@ -114,6 +182,40 @@ function lib.Raycast(self, origin, direction, params)
   local r = setmetatable({}, ResultMT)
   ResultData[r] = { inst, pos, normal, material, dist }
   return r
+end
+
+-- WorldRoot:Blockcast(cframe, size, direction, params?), Spherecast(position, radius, direction, params?),
+-- Shapecast(part, direction, params?, cframeOverride?, sizeOverride?): the first part the shape meets moving along
+-- direction (as far as its length), as a RaycastResult; parts it starts inside are skipped (Workspace.__studioCast,
+-- web/overlap.js castSolid).
+local function castResult(inst, pos, normal, material, dist)
+  if inst == nil then return nil end
+  local r = setmetatable({}, ResultMT)
+  ResultData[r] = { inst, pos, normal, material, dist }
+  return r
+end
+local function castParams(params)
+  if params == nil then return ParamsData[RaycastParams.new()] end
+  if typeof(params) ~= "RaycastParams" then error("Unable to cast " .. typeof(params) .. " to RaycastParams", 3) end
+  return ParamsData[params]
+end
+local function needs(v, t, name) if typeof(v) ~= t then error("Unable to cast " .. typeof(v) .. " to " .. t .. " (" .. name .. ")", 3) end end
+function lib.Blockcast(self, cframe, size, direction, params)
+  workspaceOnly(self, "Blockcast"); needs(cframe, "CFrame", "cframe"); needs(size, "Vector3", "size"); needs(direction, "Vector3", "direction")
+  local d = castParams(params)
+  return castResult(self:__studioCast("block", cframe, size, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
+end
+function lib.Spherecast(self, position, radius, direction, params)
+  workspaceOnly(self, "Spherecast"); needs(position, "Vector3", "position"); needs(direction, "Vector3", "direction")
+  if type(radius) ~= "number" or radius <= 0 then error("Spherecast: radius must be a positive number", 2) end
+  local d = castParams(params)
+  return castResult(self:__studioCast("sphere", position, radius, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
+end
+function lib.Shapecast(self, part, direction, params, cframeOverride, sizeOverride)
+  workspaceOnly(self, "Shapecast"); needs(direction, "Vector3", "direction")
+  if typeof(part) ~= "Instance" or not part:IsA("BasePart") then error("Unable to cast " .. typeof(part) .. " to BasePart", 2) end
+  local d = castParams(params)
+  return castResult(self:__studioCast("part", part, { cframeOverride, sizeOverride }, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
 end
 
 -- PathWaypoint (datatype): Position, Action (PathWaypointAction), Label; read-only. Path:GetWaypoints builds them

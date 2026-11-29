@@ -74,6 +74,7 @@ static int waitforchild_ref; // Instance:WaitForChild, written in Luau (it yield
 static int raycast_ref;      // WorldRoot:Raycast, written in Luau (lib_raycast.h)
 static int vp2ray_ref, sp2ray_ref; // Camera:ViewportPointToRay / ScreenPointToRay (lib_raycast.h)
 static int getwaypoints_ref;  // Path:GetWaypoints (lib_raycast.h: PathWaypoints are written in Luau)
+static int raycast_lib_ref;  // lib_raycast.h's table
 static int callbacks_ref;     // lib_callbacks.h: callback members (OnInvoke...) and Invoke, InvokeServer, InvokeClient
 
 struct Signal { int h; char ev[56]; };
@@ -1166,6 +1167,8 @@ end)";
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");
         lua_getfield(L0, -1, "GetWaypoints"); getwaypoints_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "PathWaypoint"); lua_setglobal(L0, "PathWaypoint");
+        lua_getfield(L0, -1, "OverlapParams"); lua_setglobal(L0, "OverlapParams");
+        raycast_lib_ref = lua_ref(L0, -1); // (its spatial queries join the Luau-written methods below)
         lua_pop(L0, 1);
     }
     // Callback members and their callers (lib_callbacks.h).
@@ -1178,6 +1181,10 @@ end)";
         if (luau_load(L0, "=CallbackLib", cbc, clen, 0) != 0) js_print(lua_tostring(L0, -1), 2);
         free(cbc);
         if (lua_pcall(L0, 0, 1, 0) != LUA_OK) { js_print(lua_tostring(L0, -1), 2); lua_pop(L0, 1); lua_newtable(L0); }
+        // The raycast lib's spatial queries become methods too (looked up by name in `methods`).
+        lua_getfield(L0, -1, "methods");
+        for (const char* k : { "GetPartBoundsInBox", "GetPartBoundsInRadius", "GetPartsInPart", "Blockcast", "Spherecast", "Shapecast" }) { lua_getref(L0, raycast_lib_ref); lua_getfield(L0, -1, k); lua_remove(L0, -2); lua_setfield(L0, -2, k); }
+        lua_pop(L0, 1);
         callbacks_ref = lua_ref(L0, -1);
         lua_pop(L0, 1);
     }
