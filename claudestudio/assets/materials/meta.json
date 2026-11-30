@@ -82,5 +82,143 @@
   "metal": false,
   "roughness": 0.15,
   "clipped": 0.0503
+ },
+ "Slate": {
+  "source": "Rock022",
+  "metal": false,
+  "roughness": 0.7,
+  "clipped": 0.0059
+ },
+ "Rock": {
+  "source": "Rock030",
+  "metal": false,
+  "roughness": 0.8,
+  "clipped": 0.0152
+ },
+ "Basalt": {
+  "source": "Rock031",
+  "metal": false,
+  "roughness": 0.8,
+  "clipped": 0.0613
+ },
+ "Sandstone": {
+  "source": "Rock056",
+  "metal": false,
+  "roughness": 0.85,
+  "clipped": 0.0021
+ },
+ "Limestone": {
+  "source": "Rock023",
+  "metal": false,
+  "roughness": 0.8,
+  "clipped": 0.0
+ },
+ "CrackedLava": {
+  "source": "generated (tools/gen-materials.py)",
+  "metal": false,
+  "roughness": 0.809,
+  "clipped": 0.1076
+ },
+ "Pavement": {
+  "source": "PavingStones136",
+  "metal": false,
+  "roughness": 0.8,
+  "clipped": 0.0
+ },
+ "Foil": {
+  "source": "Foil003",
+  "metal": true,
+  "roughness": 0.25,
+  "clipped": 0.0
+ },
+ "LeafyGrass": {
+  "source": "Grass001",
+  "metal": false,
+  "roughness": 0.85,
+  "clipped": 0.0001
+ },
+ "Snow": {
+  "source": "Snow014",
+  "metal": false,
+  "roughness": 0.7,
+  "clipped": 0.0
+ },
+ "Mud": {
+  "source": "Ground054",
+  "metal": false,
+  "roughness": 0.6,
+  "clipped": 0.0
+ },
+ "Ground": {
+  "source": "Ground110",
+  "metal": false,
+  "roughness": 0.9,
+  "clipped": 0.0492
+ },
+ "Asphalt": {
+  "source": "Asphalt031",
+  "metal": false,
+  "roughness": 0.85,
+  "clipped": 0.0004
+ },
+ "Salt": {
+  "source": "Gravel041",
+  "metal": false,
+  "roughness": 0.75,
+  "clipped": 0.0021
+ },
+ "Glacier": {
+  "source": "Ice004",
+  "metal": false,
+  "roughness": 0.2,
+  "clipped": 0.0745
+ },
+ "Cardboard": {
+  "source": "Cardboard002",
+  "metal": false,
+  "roughness": 0.9,
+  "clipped": 0.0
+ },
+ "Carpet": {
+  "source": "Carpet016",
+  "metal": false,
+  "roughness": 0.95,
+  "clipped": 0.0
+ },
+ "CeramicTiles": {
+  "source": "Tiles107",
+  "metal": false,
+  "roughness": 0.25,
+  "clipped": 0.0
+ },
+ "ClayRoofTiles": {
+  "source": "RoofingTiles012A",
+  "metal": false,
+  "roughness": 0.7,
+  "clipped": 0.0
+ },
+ "RoofShingles": {
+  "source": "RoofingTiles003",
+  "metal": false,
+  "roughness": 0.85,
+  "clipped": 0.0299
+ },
+ "Leather": {
+  "source": "Leather037",
+  "metal": false,
+  "roughness": 0.55,
+  "clipped": 0.0
+ },
+ "Plaster": {
+  "source": "Plaster001",
+  "metal": false,
+  "roughness": 0.85,
+  "clipped": 0.0
+ },
+ "Rubber": {
+  "source": "Rubber004",
+  "metal": false,
+  "roughness": 0.7,
+  "clipped": 0.0
  }
 }
