@@ -20,6 +20,7 @@ For a new session picking up Claude Studio. Read CLAUDE.md and RESEARCH.md first
 - **Scripts in the editor (2026-11-05):** Insert Object (the Explorer's +) and a script editor with Luau errors as you type. PLAN.md, "Scripts in the editor". Output window in Play from the editor and autocomplete from the engine's own tables (2026-11-05). [Studio] Output errors link back to their script and line. [Studio] Script tabs and hover (2026-11-06); script analysis with Luau's own type checker (2026-11-11; `luau/build-check.sh` builds it after `luau/build.sh`). Open: API prose docs, typed method parameters.
 - [Studio] **Rendering reference (2026-11-11):** `reference/rendering/` (README: 41 games, a feature table against our renderer). Next on rendering, from it: particles, outlines and toon shading, volumetric fog, water, a low-res/pixel mode.
 - [Studio] **Particles (2026-11-13):** step 1 done: the sequence datatypes and ParticleEmitter class (scripts, type checker, autocomplete know them; `test/sequences.test.mjs`). Step 2 done: the renderer (`web/runtime/particles.js`, lab and scenario, Play and editor). [Studio] Step 3 done (2026-11-15): CastLight, Collision, soft particles, local lights in LightInfluence, budgeted by the new fidelity tiers (`web/runtime/quality.js`: low, phone, high, ultra; the particle scenario runs on all four). Next on particles: Attachment (emitters on attachments), wind. Next on rendering range: the style axis (outlines and toon shading, a pixel mode), volumetric fog, water. PLAN.md, "Particles".
+- [Studio] **Own look (2026-11-30):** the user ruled Claude Studio must not look like Roblox (RESEARCH.md §1). Every built-in UI, the editor's theme, the baseplate and the spawn ForceField are ours (`web/runtime/uikit.js`; PLAN.md "Claude Studio's own look"). Start anything visible from the kit. All of Roblox's part materials with a surface now have maps (ambientCG; CrackedLava ours). Open: the default character (Kenney's Blocky Characters) is blocky like Roblox avatars; the user hasn't decided.
 - **Mesh editing (task 57):** done another way, 2026-10-12: 3DOO's open rebuild of Blender's BMesh kernel incorporated (`web/modeling/`), with the editor's Edit Mode. No permission rule needed. PLAN.md, "Mesh editing, done another way".
 
 ## [Studio] Check of finished work (2026-11-15)
@@ -76,6 +77,7 @@ No longer blocked: the compile-Blender plan was dropped for 3DOO's kernel (see P
 
 ## The user, lately
 
+- [Studio] Matches Roblox's APIs and behaviour, never its look (2026-11-30): own fonts, palette, shapes, textures; royalty-free/CC0 libraries for gaps.
 - Wants range, not a Roblox clone. Quality control both graphical and mechanical, proved by tests that are themselves mutation-checked.
 - Decisions about how to build are mine; don't ask for approval of order or approach.
 - No paid services.
