@@ -67,7 +67,8 @@ export class Gui {
       '\n.cs-sg-measure,.cs-sg-measure .cs-gui{transform:none !important}' + // a SurfaceGui measured for its image
       '\n.cs-pl-row:hover{background:rgba(255,255,255,0.1)}' + // the player list's row hover (BackgroundOnHover)
       '\n.cs-tb::placeholder{color:var(--ph);opacity:1}' + // a focused TextBox's PlaceholderText
-      '\n.cs-bb-inert *{pointer-events:none !important}'; // a billboard that takes no input (in the Workspace, or not Active)
+      '\n.cs-bb-inert *{pointer-events:none !important}' + // a billboard that takes no input (in the Workspace, or not Active)
+      '\n.cs-hittest .cs-gui{pointer-events:auto !important}'; // GetGuiObjectsAtPosition: every drawn GuiObject hit-tested
     document.head.appendChild(st);
     this.els = new Map(); // instance -> { el, text, cache }
     // SurfaceGuis lay out in their own layer (below the billboards): drawn over the page by a CSS 3D transform
@@ -94,6 +95,23 @@ export class Gui {
     dm.watch((inst, key) => { if (!this.dirty && guiRelevant(inst, key)) this.dirty = true; });
     dm.watch((inst, key) => { if (key === 'Focus') this.syncFocus(); }); // a TextBox gained or lost focus
     this.onFocus = null; // set by the game: drop held keys when a TextBox takes the keyboard
+    // GetGuiObjectsAtPosition: the browser's own hit test of the drawn GUI (paint order, clipping, rotation), with every
+    // GuiObject's element made hittable for the call; the GuiObjects under (x, y + inset), topmost first, within `within`.
+    dm.hooks.guiObjectsAt = (x, y, within) => {
+      dm.hooks.layoutNow();
+      this.root.classList.add('cs-hittest');
+      let els;
+      try { els = document.elementsFromPoint(x, y + GUI_INSET); } finally { this.root.classList.remove('cs-hittest'); }
+      const out = [];
+      for (const el of els) {
+        let inst = null;
+        for (let n = el; n && n !== this.root && !inst; n = n.parentNode) if (n._inst) inst = n._inst;
+        if (!inst || !isA(inst.ClassName, 'GuiObject') || out.includes(inst)) continue;
+        let a = inst; while (a && a !== within) a = a.parent;
+        if (a) out.push(inst);
+      }
+      return out;
+    };
     dm.hooks.textSize = (text, size, font, maxW) => this.textBounds({ Text: text, TextSize: size, Font: font, LineHeight: 1 }, maxW); // TextService:GetTextSize
     dm.hooks.layoutNow = () => { if (this.dirty || innerWidth !== this.W || innerHeight !== this.H) this.update(); }; // a script reading AbsoluteSize and the like gets the layout as it is now
     this.small = false; // a touch device: the player list shows one stat column
@@ -859,11 +877,30 @@ export class Gui {
     let url = ok(P.Image);
     if (inst.ClassName === 'ImageButton') { if (e.down && ok(P.PressedImage)) url = ok(P.PressedImage); else if (e.hover && ok(P.HoverImage)) url = ok(P.HoverImage); }
     set('opacity', '1');
-    if (!url) { if (e.img) e.img.style.display = 'none'; if (P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
+    if (!url) { if (e.img) e.img.style.display = 'none'; if (e.tint) e.tint.style.display = 'none'; if (P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
     const info = this.imageInfo(url);
     if (P.IsLoaded !== !!info) this.dm.set(inst, 'IsLoaded', !!info);
     if (!e.img) { e.img = document.createElement('div'); Object.assign(e.img.style, { position: 'absolute', pointerEvents: 'none', borderRadius: 'inherit' }); e.el.insertBefore(e.img, e.el.firstChild); }
     const st = e.img.style, mode = en(P.ScaleType), rs = P.ImageRectSize, ro = P.ImageRectOffset;
+    const c = P.ImageColor3, tinted = c && (c.r < 1 || c.g < 1 || c.b < 1), img = `url("${url}")`;
+    // Slice (docs ui/9-slice.md): SliceCenter (the image's pixels) cuts it in nine; corners keep their size, edges stretch
+    // along, the centre both ways; the edges drawn SliceScale times their pixels (a border image). A tint multiplies it
+    // through an overlay cut to the same nine pieces. An empty SliceCenter stretches it whole.
+    const sc = P.SliceCenter, sliced = mode === 'Slice' && info && sc && sc.x1 > 0 && sc.y1 > 0 && !(rs && rs.x > 0 && rs.y > 0) && !e.grad;
+    if (sliced) {
+      const k = P.SliceScale > 0 ? P.SliceScale : 1, cut = [sc.y0, info.w - sc.x1, info.h - sc.y1, sc.x0].map(v => Math.max(0, v)), wide = cut.map(v => v * k + 'px').join(' ');
+      Object.assign(st, { display: 'block', left: '0px', top: '0px', width: r.w + 'px', height: r.h + 'px', boxSizing: 'border-box', opacity: String(1 - P.ImageTransparency), imageRendering: en(P.ResampleMode) === 'Pixelated' ? 'pixelated' : '',
+        backgroundImage: '', backgroundColor: '', backgroundBlendMode: '', maskImage: 'none', borderStyle: 'solid', borderColor: 'transparent', borderWidth: '0px',
+        borderImageSource: img, borderImageSlice: cut.join(' ') + ' fill', borderImageWidth: wide, borderImageRepeat: 'stretch' });
+      if (tinted) {
+        if (!e.tint) { e.tint = document.createElement('div'); Object.assign(e.tint.style, { position: 'absolute', left: '0px', top: '0px', pointerEvents: 'none', mixBlendMode: 'multiply' }); e.img.after(e.tint); }
+        Object.assign(e.tint.style, { display: 'block', width: r.w + 'px', height: r.h + 'px', background: css(c, 1), opacity: st.opacity,
+          webkitMaskBoxImageSource: img, webkitMaskBoxImageSlice: cut.join(' ') + ' fill', webkitMaskBoxImageWidth: wide, webkitMaskBoxImageRepeat: 'stretch' });
+      } else if (e.tint) e.tint.style.display = 'none';
+      return bgImage;
+    }
+    if (e.tint) e.tint.style.display = 'none';
+    if (st.borderImageSource) Object.assign(st, { borderImageSource: '', borderImageSlice: '', borderImageWidth: '', borderStyle: '', borderWidth: '', boxSizing: '' });
     let box = [0, 0, r.w, r.h], size, pos = 'center', repeat = 'no-repeat';
     if (rs && rs.x > 0 && rs.y > 0 && info) {
       // The rect: the image scaled so the rect fills the box (Stretch), fits inside it (Fit, the layer just the rect's
@@ -875,7 +912,6 @@ export class Gui {
     } else if (mode === 'Tile') {
       const T = P.TileSize; size = `calc(${T.xs * 100}% + ${T.xo}px) calc(${T.ys * 100}% + ${T.yo}px)`; repeat = 'repeat'; pos = '0 0';
     } else size = { Fit: 'contain', Crop: 'cover' }[mode] || '100% 100%';
-    const c = P.ImageColor3, tinted = c && (c.r < 1 || c.g < 1 || c.b < 1), img = `url("${url}")`;
     Object.assign(st, { display: 'block', left: box[0] + 'px', top: box[1] + 'px', width: box[2] + 'px', height: box[3] + 'px', opacity: String(1 - P.ImageTransparency), imageRendering: en(P.ResampleMode) === 'Pixelated' ? 'pixelated' : '' });
     if (e.grad) {
       // The gradient's colours (times ImageColor3) multiply the image; its transparency and the image's own alpha mask it.

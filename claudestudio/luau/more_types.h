@@ -4,7 +4,8 @@
 //   colour: the smallest sum of per-channel differences, as the docs say; the first on a tie),
 //   palette(i), random(), White/Gray/DarkGray/Black/Red/Yellow/Green/Blue; Number, Name, r, g, b, Color.
 //   An unknown number or name gives "Medium stone grey" (the docs). Crosses to JS by its Number.
-// - Rect: new(), new(min, max), new(x0, y0, x1, y1) (normalised so Min <= Max); Min, Max, Width, Height.
+// - Rect: new(), new(min, max), new(x0, y0, x1, y1) (normalised so Min <= Max); Min, Max, Width, Height. Crosses to JS
+//   as T_RECT (ImageLabel.SliceCenter).
 // - Region3: new(min, max) (not normalised: a negative volume is allowed); CFrame, Size, ExpandToGrid.
 // - Color3: GetLuminance (WCAG 2.1 relative luminance of the clamped sRGB colour), GetContrastRatio,
 //   GetContrastingColor(...) (black or white by default; the first on a tie).

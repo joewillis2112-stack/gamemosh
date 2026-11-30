@@ -16,7 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -57,6 +57,12 @@ export class PhysicalProperties {
 export function physicalOf(p) {
   const c = p.props.CustomPhysicalProperties;
   return c instanceof PhysicalProperties ? [c.density, c.elasticity, c.elasticityWeight, c.friction, c.frictionWeight] : PHYSICAL[p.props.Material] || PHYSICAL.Plastic;
+}
+// Rect (datatypes/Rect.yaml; the Luau side is luau/more_types.h): Min and Max, normalised so Min <= Max.
+export class Rect {
+  constructor(a = 0, b = 0, c = 0, d = 0) { this.x0 = f32(Math.min(a, c)); this.y0 = f32(Math.min(b, d)); this.x1 = f32(Math.max(a, c)); this.y1 = f32(Math.max(b, d)); }
+  equals(o) { return o instanceof Rect && o.x0 === this.x0 && o.y0 === this.y0 && o.x1 === this.x1 && o.y1 === this.y1; }
+  toString() { return [this.x0, this.y0, this.x1, this.y1].join(', '); }
 }
 export class NumberSequence {
   constructor(k = [[0, 0, 0], [1, 0, 0]]) {
@@ -296,13 +302,13 @@ defineClass('Instance', null, {
 // Attributes (classes/Instance.yaml SetAttribute): names "must only use alphanumeric characters" (and periods, hyphens,
 // slashes, underscores), 100 characters at most, not starting with RBX; values of the attribute types (string, boolean,
 // number, UDim, UDim2, BrickColor, Color3, Vector2, Vector3, CFrame, NumberSequence, ColorSequence, NumberRange, Font,
-// EnumItem; Rect isn't a type here); nil removes one. AttributeChanged(name) and GetAttributeChangedSignal(name) fire
+// EnumItem, Rect); nil removes one. AttributeChanged(name) and GetAttributeChangedSignal(name) fire
 // when one changes. OURS: the error messages' wording.
 export function attributeType(v) {
   if (typeof v === 'string') return 'string';
   if (typeof v === 'boolean') return 'bool';
   if (typeof v === 'number') return 'number';
-  for (const [C, t] of [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [BrickColor, 'BrickColor'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [NumberRange, 'NumberRange'], [Font, 'Font']]) if (v instanceof C) return t;
+  for (const [C, t] of [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [BrickColor, 'BrickColor'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [NumberRange, 'NumberRange'], [Font, 'Font'], [Rect, 'Rect']]) if (v instanceof C) return t;
   if (v instanceof EnumItem) return 'Enum.' + v.type;
   return null;
 }
@@ -551,6 +557,7 @@ defineClass('StarterGui', 'Instance', {
     },
     // SetCore / GetCore and the CoreScripts' RegisterSetCore / RegisterGetCore: written in Luau (luau/lib_callbacks.h).
     SetCore() { return []; }, GetCore() { return []; }, RegisterSetCore() { return []; }, RegisterGetCore() { return []; },
+    GetGuiObjectsAtPosition(self, x, y) { const pl = self.dm.service('Players').props.LocalPlayer, pg = pl && pl.children.find(c => c.ClassName === 'PlayerGui'); return pg ? guiObjectsAt(self, x, y, pg) : [[]]; },
     // The engine's own SetCore entries (web/corescripts/setcore.js registers them): TopbarEnabled shows or hides the top
     // bar's menu button; ResetButtonCallback and ResetEnabled steer the menu's Reset Character (runtime/menu.js).
     __studioSetCore(self, name, v) { self.dm.coreSettings[name] = v; self.dm.notify(self, 'CoreSettings'); return []; },
@@ -584,7 +591,9 @@ defineClass('GuiBase2d', 'Instance', { creatable: false, props: { AbsolutePositi
   // Gamepad selection (kept; OURS: no gamepad navigation, so SelectionChanged never fires).
   SelectionBehaviorDown: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorLeft: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorRight: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorUp: ['Enum.SelectionBehavior', 'Escape'], SelectionGroup: ['bool', false],
 }, events: ['SelectionChanged'] }); // (AutoLocalize, RootLocalizationTable: kept; OURS: nothing is translated)
-defineClass('LayerCollector', 'GuiBase2d', { creatable: false, props: { Enabled: ['bool', true], ResetOnSpawn: ['bool', true], ZIndexBehavior: ['Enum.ZIndexBehavior', 'Sibling'] } });
+// (GetGuiObjectsAtPosition: its own GuiObjects at a screen point; OURS: a SurfaceGui's, drawn as an image, are never hit.)
+defineClass('LayerCollector', 'GuiBase2d', { creatable: false, props: { Enabled: ['bool', true], ResetOnSpawn: ['bool', true], ZIndexBehavior: ['Enum.ZIndexBehavior', 'Sibling'] },
+  methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
 defineClass('ScreenGui', 'LayerCollector', {
   props: {
     IgnoreGuiInset: ['bool', false], DisplayOrder: ['number', 0],
@@ -669,11 +678,12 @@ const TEXT = {
 const TEXT_ALIASES = { TextWrap: 'TextWrapped' };
 // ImageRectOffset / ImageRectSize: the part of the image shown, in its pixels (either size 0: all of it); ResampleMode
 // Pixelated keeps a scaled image's pixels sharp; IsLoaded (read-only) once the image has loaded (runtime/gui.js).
-// TileSize, SliceCenter's partner SliceScale: kept (OURS: Tile repeats at the image's own size; no Slice).
+// TileSize: Tile's size. SliceCenter / SliceScale: ScaleType Slice's centre (in the image's pixels) and how big its edges
+// draw (runtime/gui.js; OURS: a slice inside an ImageRect, or under a UIGradient, is stretched instead).
 const IMAGE = {
   Image: ['string', ''], ImageColor3: ['Color3', [1, 1, 1]], ImageTransparency: ['number', 0], ScaleType: ['Enum.ScaleType', 'Stretch'],
   ImageRectOffset: ['Vector2', [0, 0]], ImageRectSize: ['Vector2', [0, 0]], ResampleMode: ['Enum.ResamplerMode', 'Default'], IsLoaded: ['bool', false],
-  TileSize: ['UDim2', [1, 0, 1, 0]], SliceScale: ['number', 1],
+  TileSize: ['UDim2', [1, 0, 1, 0]], SliceScale: ['number', 1], SliceCenter: ['Rect', [0, 0, 0, 0]],
 };
 defineClass('TextLabel', 'GuiObject', { props: { ...TEXT }, aliases: TEXT_ALIASES });
 defineClass('ImageLabel', 'GuiObject', { props: { ...IMAGE } });
@@ -753,7 +763,15 @@ defineClass('UISizeConstraint', 'UIComponent', { props: { MinSize: ['Vector2', [
 defineClass('UITextSizeConstraint', 'UIComponent', { props: { MinTextSize: ['number', 1], MaxTextSize: ['number', 100] } });
 
 // Per-player containers, and StarterPlayer's two script folders.
-for (const name of ['PlayerGui', 'Backpack', 'PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
+// GetGuiObjectsAtPosition(x, y) (BasePlayerGui, LayerCollector): the GuiObjects at that screen point (below the inset),
+// topmost first (runtime/gui.js hit-tests the drawn GUI; without a page, none). A PlayerGui gives its own, StarterGui the
+// local player's (OURS), a ScreenGui its own.
+function guiObjectsAt(self, x, y, within) {
+  if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Argument 1 missing or nil');
+  return [self.dm.hooks.guiObjectsAt ? self.dm.hooks.guiObjectsAt(x, y, within) : []];
+}
+defineClass('PlayerGui', 'Instance', { creatable: false, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
+for (const name of ['Backpack', 'PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
   defineClass(name, 'Instance', { creatable: false });
 // Pivots: a part's pivot is its CFrame (PivotOffset isn't modelled). A model's
 // is its PrimaryPart's CFrame, else the centre of its parts' bounding box
@@ -944,6 +962,21 @@ defineClass('BasePart', 'Instance', {
       return [touchy ? self.dm.overlap('part', self, null, { touching: true }) : []];
     },
     // CanCollideWith: both CanCollide, and their collision groups collide (PhysicsService).
+    // GetClosestPointOnSurface(position): the point of its surface nearest a world point; a point inside comes back as it
+    // is (the page). Blocks, balls and cylinders by their shapes; wedges and meshes by their boxes (OURS).
+    GetClosestPointOnSurface(self, p) {
+      if (!(p instanceof V3)) throw new Error('Unable to cast value to Vector3');
+      const cf = self.props.CFrame, S = self.props.Size, l = cf.inverse().mul(new CF([p.x, p.y, p.z, 1, 0, 0, 0, 1, 0, 0, 0, 1])), q = [l.x, l.y, l.z], h = [S.x / 2, S.y / 2, S.z / 2];
+      const shape = self.props.Shape, world = v => { const w = cf.mul(new CF([v[0], v[1], v[2], 1, 0, 0, 0, 1, 0, 0, 0, 1])); return [new V3(w.x, w.y, w.z)]; };
+      if (shape === 'Ball') { const r = Math.min(S.x, S.y, S.z) / 2, d = Math.hypot(...q); return d <= r ? [p] : world(q.map(v => v * r / d)); }
+      if (shape === 'Cylinder') { // (along its X)
+        const r = Math.min(S.y, S.z) / 2, d = Math.hypot(q[1], q[2]), x = Math.max(-h[0], Math.min(h[0], q[0]));
+        if (d <= r && Math.abs(q[0]) <= h[0]) return [p];
+        return world(d > r ? [x, q[1] * r / d, q[2] * r / d] : [x, q[1], q[2]]);
+      }
+      if (q.every((v, i) => Math.abs(v) <= h[i])) return [p];
+      return world(q.map((v, i) => Math.max(-h[i], Math.min(h[i], v))));
+    },
     CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false && self.dm.groups.collides(self.props.CollisionGroup, other.props.CollisionGroup)]; },
     // Its mass: its material's density x its shape's volume (as World's bodies have it; OURS: a MeshPart's as its box).
     GetMass(self) { return [partMass(self)]; },
@@ -2360,7 +2393,7 @@ export class Instance {
     this.children = [];
     this.props = {};
     for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
-      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = DEFAULT_NAMES[cls] || cls;
@@ -3038,7 +3071,7 @@ function sameValue(a, b) {
   if (a instanceof V2 && b instanceof V2) return a.x === b.x && a.y === b.y;
   if (a instanceof Font) return a.equals(b);
   if (a instanceof NumberRange && b instanceof NumberRange) return a.min === b.min && a.max === b.max;
-  if (a instanceof PhysicalProperties) return a.equals(b);
+  if (a instanceof PhysicalProperties || a instanceof Rect) return a.equals(b);
   if ((a instanceof NumberSequence && b instanceof NumberSequence) || (a instanceof ColorSequence && b instanceof ColorSequence)) return a.toString() === b.toString();
   if (a instanceof EnumItem && b instanceof EnumItem) return a.type === b.type && a.name === b.name;
   if (a instanceof BrickColor && b instanceof BrickColor) return a.number === b.number;
@@ -3181,6 +3214,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof TweenInfo) o.push({ t: T.TWEENINFO, n: v.time, s: v.style + ',' + v.dir, v: [v.repeat, v.reverses ? 1 : 0, v.delay] });
       else if (v instanceof EnumItem) o.push({ t: T.ENUM, s: v.type + '.' + v.name, n: v.value });
       else if (v instanceof BrickColor) o.push({ t: T.BRICKCOLOR, n: v.number });
+      else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
@@ -3228,6 +3262,7 @@ export function makeHost(dm, log = console.log) {
         case T.INST: return dm.byHandle[a.n];
         case T.BRICKCOLOR: return BrickColor.byNumber(a.n);
         case T.FN: return new LuauFunction();
+        case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
@@ -3299,6 +3334,7 @@ export function makeHost(dm, log = console.log) {
       if (ty === 'CFrame' && !(v instanceof CF)) return host.err(`Unable to assign property ${key}. CFrame expected`);
       if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
       if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
+      if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
       for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.

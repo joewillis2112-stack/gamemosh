@@ -225,6 +225,15 @@ local obs2 = cam:GetPartsObscuringTarget({ Vector3.new(0, 270, 0) }, { wall })
 cam.CFrame = CFrame.new(0, 500, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
 cam:ZoomToExtents(CFrame.new(10, 0, 0), Vector3.new(4, 4, 4))
 print("cam", string.format("%.2f %.2f %.2f", d0, m0, fv), r0, string.format("%.3f %.2f", r1, rc.UpVector.X), #obs, #obs2, obs2[1] and obs2[1].Name, string.format("%.2f %.2f %.2f", cam.CFrame.X, cam.CFrame.Y, cam.CFrame.Z), cam:GetRoll())
+-- GetClosestPointOnSurface: a block's nearest face point, a point inside as it is, a ball's sphere, a cylinder's side.
+local blk2 = Instance.new("Part") blk2.Size = Vector3.new(4, 2, 2) blk2.CFrame = CFrame.new(0, 600, 0) * CFrame.Angles(0, math.pi / 2, 0)
+local ball = Instance.new("Part") ball.Shape = Enum.PartType.Ball ball.Size = Vector3.new(4, 4, 4) ball.CFrame = CFrame.new(0, 600, 0)
+local cyl = Instance.new("Part") cyl.Shape = Enum.PartType.Cylinder cyl.Size = Vector3.new(6, 2, 2) cyl.CFrame = CFrame.new(0, 600, 0)
+local function v(p) return string.format("%.2f,%.2f,%.2f", p.X, p.Y, p.Z) end
+print("closest", v(blk2:GetClosestPointOnSurface(Vector3.new(10, 600, 0.5))), v(blk2:GetClosestPointOnSurface(Vector3.new(0.5, 600, 5))), v(blk2:GetClosestPointOnSurface(Vector3.new(0.2, 600.3, 0))),
+  v(ball:GetClosestPointOnSurface(Vector3.new(0, 610, 0))), v(cyl:GetClosestPointOnSurface(Vector3.new(1, 600, 5))), v(cyl:GetClosestPointOnSurface(Vector3.new(9, 600, 0))))
+local rr = Rect.new(10, 20, 4, 2) local img = Instance.new("ImageLabel") img.SliceCenter = rr
+print("rect", tostring(img.SliceCenter), img.SliceCenter == Rect.new(4, 2, 10, 20), (pcall(function() img.SliceCenter = 3 end)))
 local SP = game:GetService("StarterPlayer")
 print("sp", SP.CharacterWalkSpeed, SP.CameraMaxZoomDistance, SP.CameraMode.Name, game.Players.LocalPlayer.CameraMinZoomDistance, game.Players.LocalPlayer.MembershipType.Name)
 `);
@@ -237,6 +246,8 @@ check(said('pp')[0] === '0.919 0.02 3 PhysicalProperties 2 0 1 2.800 16.000 4 tr
 check(said('pp2')[0] === 'nil 0.35', `CustomPhysicalProperties nil: the Material's again (${said('pp2')[0]})`);
 check(said('rig')[0] === 'true true 3.50 4.50 3', `BuildRigFromAttachments: Root and Neck Motor6Ds from the matching RigAttachments, the parts placed by them (${said('rig')[0]})`);
 check(/^89\.44 70\.00 \d+\.\d\d 0 1\.571 -1\.00 2 1 Wall2 10\.00 \d+\.\d\d 0\.00 0$/.test(said('cam')[0] || ''), `Camera: DiagonalFieldOfView 89.44 at 1x1; MaxAxis sets FieldOfView; SetRoll only Scriptable, GetRenderCFrame turned, lost on leaving Scriptable; GetPartsObscuringTarget with an ignore list; ZoomToExtents backs off along the view (${said('cam')[0]})`);
+check(said('closest')[0] === '1.00,600.00,0.50 0.50,600.00,2.00 0.20,600.30,0.00 0.00,602.00,0.00 1.00,600.00,1.00 3.00,600.00,0.00', `GetClosestPointOnSurface: a turned block's face, a point inside as it is, a ball, a cylinder's side and end (${said('closest')[0]})`);
+check(said('rect')[0] === '4, 2, 10, 20 true false', `Rect crosses to the engine and back (ImageLabel.SliceCenter), normalised; a number isn't one (${said('rect')[0]})`);
 check(said('sp')[0] === '16 400 Classic 0.5 None', `StarterPlayer and Player camera settings with Roblox's defaults (${said('sp')[0]})`);
 // StarterGui:SetCore / GetCore: the engine's entries (web/corescripts/setcore.js), an unregistered name, and the
 // notification CoreScript's SendNotification building a notification in CoreGui.RobloxGui.
