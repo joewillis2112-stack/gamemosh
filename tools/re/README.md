@@ -1,5 +1,12 @@
 # Reverse-engineering tools
 
+**Current setup (2026-11-30):** `tools/install-rea-tools.sh` installs REA (registered
+with Claude Code), Ghidra 12.1.4, JADX 1.5.6, Il2CppDumper and ILSpy into
+`/opt/rea-tools`; the personal cloud environment `gamemosh-rea` runs it on every fresh
+container. How to read an Android game with them, by build type, and how each was
+checked against published source: `tools/rea-games/README.md`. The table and notes
+below are the first setup (2026-10-07), kept for history: native REA now works.
+
 For 1:1 ports of content from games with no source: decompile the game's own code to get its exact behaviour (speeds, timers, damage, physics), then port that and check it against the original, as `dukequake/oracle` does for Quake.
 
 | Tool | For | Here |

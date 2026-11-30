@@ -5,7 +5,7 @@
 // Args: <names-dir> <name-or-address to decompile>...
 // Example:
 //   analyzeHeadless /tmp/proj p -import libil2cpp.so -noanalysis -deleteProject \
-//     -scriptPath tools/rea-il2cpp -postScript ApplyNamesDecompile.java out/names 'gameManager$$Start'
+//     -scriptPath tools/rea-games -postScript ApplyNamesDecompile.java out/names 'gameManager$$Start'
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
