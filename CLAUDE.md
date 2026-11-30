@@ -10,13 +10,26 @@
 
 When a task goes sideways, check RESEARCH.md for a lesson that already covers it. At the end of a task, add what you learned there, plus a line to the session log.
 
+## IMPORTANT: Claude Studio must not look like Roblox (user, 2026-11-30)
+
+The user's words:
+> "Now you remember, this should not be significantly visually similar to roblox. I noticed some interact button pop-ups and other textures looked very similar. Thats something easy enough to generate, remember to use different fonts, and remember there are 1000s of royalty free everythings at your disposal to help with those other gaps."
+
+The same, as a rule:
+- **Match Roblox's APIs and behaviour, never its look.** Nobody who plays Roblox should recognise a built-in UI element, texture, effect or the editor as Roblox's.
+- **Everything the engine draws itself is our own design:** prompts, notifications, hotbar, player list, menu, touch controls and buttons, effects (the spawn ForceField), default textures (the baseplate) and the editor's theme. Start from `claudestudio/web/runtime/uikit.js` (Lexend; paper, ink and coral).
+- **Different fonts.** Our own UI never uses Roblox's fonts or look-alikes. (Enum.Font stand-ins for a game's own text are behaviour and stay.)
+- **Generate what's easy to generate** (UI shapes, icons, simple and procedural textures). **For the other gaps, use royalty-free/CC0 libraries**: thousands of assets are available (Poly Haven, ambientCG, Kenney, OpenGameArt, Google Fonts), brought in through the asset gate.
+- Never port a Roblox CoreScript's visuals or copy Roblox's textures, colours or icons. Keep Roblox's layouts and sizes only where they are behaviour (for example, where the jump button sits and how big it is).
+- Details and what was changed: RESEARCH.md §1 and §4e ("Look audit").
+
 The rules that matter most (details in RESEARCH.md §1):
 - Push deliverables straight to `main` (no PRs; the user asked, 2026-10-07). Never force-push `main`.
 - **Another session works on this repo at the same time (user, 2026-10-11).** Before making any change, `git fetch origin main` and check what it changed; pull it in first. Re-check right before every commit and push, re-run the tests for anything either session touched, and never overwrite or revert the other session's work.
 - **Label what you write in the shared notes (user, 2026-11-05).** Start each new RESEARCH.md entry (§1 rules, §2 mistakes, lessons, session log) and each HANDOFF/PLAN status line with your session's tag: `[Studio]` for the Claude Studio session, `[REA]` for the reverse-engineering one (a new session picks its own and says so in its first entry). Leave older, untagged lines as they are.
 - Don't watch PRs or schedule check-ins unless asked. If an auto-subscription appears, unsubscribe.
 - Write notes, findings and long summaries to files. Keep chat replies short.
-- **Claude Studio must not look like Roblox (user, 2026-11-30).** Match Roblox's APIs and behaviour, never its look: built-in UI, fonts and textures are our own design (RESEARCH.md §1). Fill asset gaps from royalty-free/CC0 libraries.
+- **Claude Studio must not look like Roblox (user, 2026-11-30):** the IMPORTANT rule above.
 - No legal caveats. These are personal, never-distributed projects.
 - Be terse, say "I don't know" rather than guess, and verify agent claims before reporting them.
 
