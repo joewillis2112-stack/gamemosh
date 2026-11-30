@@ -147,6 +147,26 @@ check(said('bc')[0] === 'true Bright red', `BodyColors.HeadColor sets HeadColor3
 check(said('hum')[0] === 'true LeftArm Unknown LeftUpperArm RootPart 0.000,0.000,0.000 0', `Humanoid RootPart, GetLimb, GetBodyPartR15, GetMoveVelocity, GetAccessories (${said('hum')[0]})`);
 check(said('ws')[0] === 'true 60 false', `Workspace:GetServerTimeNow is the Unix time; GetRealPhysicsFPS; StreamingEnabled (${said('ws')[0]})`);
 check(/^true true false rbxthumb:\/\/type=AvatarHeadShot&id=\d+&w=420&h=420$/.test(said('names')[0] || ''), `Players: names and ids of players here; an unknown id fails; a thumbnail address (${said('names')[0]})`);
+// Collision groups (PhysicsService, and Workspace's copies of the calls).
+vm.run('groups', `
+local PS = game:GetService("PhysicsService")
+PS:RegisterCollisionGroup("Ghosts") workspace:RegisterCollisionGroup("Walls")
+PS:CollisionGroupSetCollidable("Ghosts", "Walls", false)
+local g = Instance.new("Part") g.CollisionGroup = "Ghosts" g.Parent = workspace
+local w = Instance.new("Part") w.CollisionGroup = "Walls" w.Parent = workspace
+local d = Instance.new("Part") d.Parent = workspace
+local names = {} for _, x in ipairs(PS:GetRegisteredCollisionGroups()) do table.insert(names, x.name .. "#" .. x.id) end
+print("groups", PS:CollisionGroupsAreCollidable("Ghosts", "Walls"), workspace:CollisionGroupsAreCollidable("Ghosts", "Default"), g:CanCollideWith(w), g:CanCollideWith(d), PS:IsCollisionGroupRegistered("Walls"), table.concat(names, " "), PS:GetMaxCollisionGroups(), (pcall(function() PS:CollisionGroupSetCollidable("Nope", "Walls", true) end)))
+PS:RenameCollisionGroup("Walls", "Stone")
+PS:UnregisterCollisionGroup("Ghosts")
+print("groups2", w.CollisionGroup, g.CollisionGroup, PS:IsCollisionGroupRegistered("Ghosts"), g:CanCollideWith(w), (pcall(function() PS:UnregisterCollisionGroup("Default") end)))
+local SP = game:GetService("StarterPlayer")
+print("sp", SP.CharacterWalkSpeed, SP.CameraMaxZoomDistance, SP.CameraMode.Name, game.Players.LocalPlayer.CameraMinZoomDistance, game.Players.LocalPlayer.MembershipType.Name)
+`);
+frame(2);
+check(said('groups')[0] === 'false true false true true Default#0 Ghosts#1 Walls#2 32 false', `collision groups: registered (also through Workspace), a pair set not to collide, CanCollideWith follows them; an unknown group fails (${said('groups')[0]})`);
+check(said('groups2')[0] === 'Stone Default false true false', `renaming carries its parts; unregistering moves its parts to Default; Default can't go (${said('groups2')[0]})`);
+check(said('sp')[0] === '16 400 Classic 0.5 None', `StarterPlayer and Player camera settings with Roblox's defaults (${said('sp')[0]})`);
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

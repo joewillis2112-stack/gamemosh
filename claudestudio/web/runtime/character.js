@@ -329,6 +329,7 @@ export class Character {
       // The capsule the new height, the feet where they were.
       this.ctrl.setShapeOptions({ capsuleHeight: this.capH, capsuleRadius: H.Radius }, false);
       if (this.seat) { this.capsuleMasks = null; this.capsuleSolid(false); } // (a new shape: off again while seated)
+      this.groupKey = null; // (a new shape: its group masks again: runtime/players.js)
       this.ctrl.setPosition(new Vector3(at.x, at.y + H.StepUp + this.capH / 2, at.z));
       this.applyVisibility();
       this.place();
@@ -594,6 +595,12 @@ export class Character {
     if (!on) { if (!this.capsuleMasks) this.capsuleMasks = [s.filterMembershipMask, s.filterCollideMask]; s.filterMembershipMask = 0; s.filterCollideMask = 0; }
     else if (this.capsuleMasks) { [s.filterMembershipMask, s.filterCollideMask] = this.capsuleMasks; this.capsuleMasks = null; }
   }
+  // The capsule's collision group masks (runtime/players.js: its HumanoidRootPart's CollisionGroup); kept for after a seat.
+  setCapsuleMasks(m, c) {
+    const s = this.ctrl && this.ctrl.shape;
+    if (!s) return;
+    if (this.capsuleMasks) this.capsuleMasks = [m, c]; else { s.filterMembershipMask = m; s.filterCollideMask = c; }
+  }
   stepSeated(dt) {
     const cf = this.seat.rootOf();
     if (cf) {
@@ -763,7 +770,7 @@ export class Character {
 
     // Turn toward movement (not while climbing: facing the truss).
     const sp = Math.hypot(this.velocity.x - fv.x, this.velocity.z - fv.z); // over the floor: carried standing still is idle
-    if (this.moveDir.lengthSquared() > 0.01 && !climbing) { // (swimming turns as walking)
+    if (this.moveDir.lengthSquared() > 0.01 && !climbing && this.p.AutoRotate !== false) { // (swimming turns as walking; Humanoid.AutoRotate false: it doesn't)
       const target = Math.atan2(this.moveDir.x, this.moveDir.z);
       let d = target - this.yaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));

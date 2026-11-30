@@ -92,6 +92,7 @@ export const ENUMS = {
   MeshType: { Head: 0, Torso: 1, Wedge: 2, Sphere: 3, Cylinder: 4, FileMesh: 5, Brick: 6, Prism: 7, Pyramid: 8, ParallelRamp: 9, RightAngleRamp: 10, CornerWedge: 11 },
   PlayerActions: { CharacterForward: 0, CharacterBackward: 1, CharacterLeft: 2, CharacterRight: 3, CharacterJump: 4 },
   ResamplerMode: { Default: 0, Pixelated: 1 },
+  MembershipType: { None: 0, BuildersClub: 1, TurboBuildersClub: 2, OutrageousBuildersClub: 3, Premium: 4 },
   ThumbnailType: { HeadShot: 0, AvatarBust: 1, AvatarThumbnail: 2 },
   ThumbnailSize: { Size48x48: 0, Size180x180: 1, Size420x420: 2, Size60x60: 3, Size100x100: 4, Size150x150: 5, Size352x352: 6 },
   Limb: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5, Unknown: 6 },
@@ -322,6 +323,66 @@ defineClass('Debris', 'Instance', {
   },
 });
 defineClass('DataModel', 'Instance', { creatable: false, methods: { GetService(self, name) { return [self.dm.service(name)]; } } });
+// Collision groups (classes/PhysicsService.yaml, WorldRoot's newer copies of the same calls; docs workspace/collisions):
+// "Default" and up to 32 groups in all, each colliding with every group until CollisionGroupSetCollidable says not. A
+// part's CollisionGroup names its group (one not registered acts as Default: OURS). runtime/world.js gives each part's
+// Havok shape its group's membership and collide masks. Unregistering a group moves its parts to Default (Roblox).
+class CollisionGroups {
+  constructor(dm) { this.dm = dm; this.names = ['Default']; this.off = new Set(); this.version = 0; }
+  id(name) { const i = this.names.indexOf(String(name)); return i < 0 ? 0 : i; }
+  has(name) { return this.names.includes(String(name)); }
+  key(a, b) { const [x, y] = [this.id(a), this.id(b)].sort((p, q) => p - q); return x + ':' + y; }
+  collides(a, b) { return !this.off.has(this.key(a, b)); }
+  // A group's Havok masks: its bit, and the bits of the groups it collides with.
+  masks(name) { const i = this.id(name); let c = 0; for (let j = 0; j < this.names.length; j++) if (!this.off.has(this.key(this.names[i], this.names[j]))) c |= 1 << j; return [1 << i, c | (~0 << this.names.length)]; }
+  changed() { this.version++; this.dm.notify(this.dm.service('PhysicsService'), 'CollisionGroups'); }
+  register(name) {
+    name = String(name);
+    if (!name || name.length > 100) throw new Error('Collision group name must be 1 to 100 characters');
+    if (this.has(name)) return;
+    if (this.names.length >= 32) throw new Error('Could not create collision group, the limit is 32');
+    this.names.push(name); this.changed();
+  }
+  unregister(name) {
+    const i = this.names.indexOf(String(name));
+    if (i <= 0) { if (i === 0) throw new Error('Cannot remove the Default collision group'); return; }
+    // Its parts go to Default; the pair settings of the groups after it shift down with their ids.
+    const old = this.names.slice(), off = [...this.off].map(k => k.split(':').map(n => old[+n]));
+    this.names.splice(i, 1);
+    this.off = new Set(off.filter(([a, b]) => a !== old[i] && b !== old[i]).map(([a, b]) => this.key(a, b)));
+    const walk = inst => { for (const c of inst.children) { if (c.props.CollisionGroup === old[i]) this.dm.set(c, 'CollisionGroup', 'Default'); walk(c); } };
+    walk(this.dm.workspace);
+    this.changed();
+  }
+  rename(from, to) {
+    const i = this.names.indexOf(String(from));
+    if (i < 0) throw new Error(`Collision group "${from}" is not registered`);
+    if (i === 0) throw new Error('Cannot rename the Default collision group');
+    if (this.has(to)) throw new Error(`Collision group "${to}" is already registered`);
+    this.names[i] = String(to);
+    const walk = inst => { for (const c of inst.children) { if (c.props.CollisionGroup === from) this.dm.set(c, 'CollisionGroup', String(to)); walk(c); } };
+    walk(this.dm.workspace);
+    this.changed();
+  }
+  setCollidable(a, b, on) {
+    for (const n of [a, b]) if (!this.has(n)) throw new Error(`Collision group "${n}" is not registered`);
+    const k = this.key(a, b);
+    if (on) this.off.delete(k); else this.off.add(k);
+    this.changed();
+  }
+  list() { return this.names.map((name, id) => { const [, mask] = this.masks(name); return new LuaTable([['id', id], ['mask', mask & (2 ** this.names.length - 1)], ['name', name]]); }); }
+}
+const GROUP_METHODS = {
+  RegisterCollisionGroup(self, n) { self.dm.groups.register(n); return []; },
+  UnregisterCollisionGroup(self, n) { self.dm.groups.unregister(n); return []; },
+  RenameCollisionGroup(self, a, b) { self.dm.groups.rename(a, b); return []; },
+  IsCollisionGroupRegistered(self, n) { return [self.dm.groups.has(n)]; },
+  GetRegisteredCollisionGroups(self) { return [self.dm.groups.list()]; },
+  CollisionGroupSetCollidable(self, a, b, on) { self.dm.groups.setCollidable(a, b, !!on); return []; },
+  CollisionGroupsAreCollidable(self, a, b) { for (const n of [a, b]) if (!self.dm.groups.has(n)) throw new Error(`Collision group "${n}" is not registered`); return [self.dm.groups.collides(a, b)]; },
+  GetMaxCollisionGroups() { return [32]; },
+};
+defineClass('PhysicsService', 'Instance', { creatable: false, service: true, methods: { ...GROUP_METHODS } });
 defineClass('Workspace', 'Instance', {
   // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
   // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
@@ -331,6 +392,7 @@ defineClass('Workspace', 'Instance', {
     DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
   },
   methods: {
+    ...GROUP_METHODS, // (WorldRoot's copies of PhysicsService's collision group calls)
     // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
     GetServerTimeNow() { return [Date.now() / 1000]; },
     GetRealPhysicsFPS() { return [60]; },
@@ -431,8 +493,21 @@ defineClass('TweenService', 'Instance', {
   },
 });
 // Roblox's standard containers. Nothing replicates (one local session), so they only hold things.
-for (const name of ['ReplicatedStorage', 'ReplicatedFirst', 'ServerStorage', 'ServerScriptService', 'StarterPack', 'StarterPlayer'])
+for (const name of ['ReplicatedStorage', 'ReplicatedFirst', 'ServerStorage', 'ServerScriptService', 'StarterPack'])
   defineClass(name, 'Instance', { creatable: false, service: true });
+// StarterPlayer (classes/StarterPlayer.yaml; defaults from the API dump): a joining player takes its camera and control
+// settings, and each spawned character's Humanoid its Character* ones (runtime/players.js). Kept, not acted on: the
+// Dev* movement and camera modes, the display distances, LoadCharacterAppearance, UserEmotesEnabled.
+defineClass('StarterPlayer', 'Instance', {
+  creatable: false, service: true,
+  props: {
+    CharacterWalkSpeed: ['number', 16], CharacterJumpPower: ['number', 50], CharacterJumpHeight: ['number', 7.2], CharacterUseJumpPower: ['bool', true], CharacterMaxSlopeAngle: ['number', 89],
+    CharacterBreakJointsOnDeath: ['bool', true], AutoJumpEnabled: ['bool', true], CameraMaxZoomDistance: ['number', 400], CameraMinZoomDistance: ['number', 0.5], CameraMode: ['Enum.CameraMode', 'Classic'],
+    EnableMouseLockOption: ['bool', true], DevCameraOcclusionMode: ['Enum.DevCameraOcclusionMode', 'Zoom'], DevComputerCameraMovementMode: ['Enum.DevComputerCameraMovementMode', 'UserChoice'],
+    DevComputerMovementMode: ['Enum.DevComputerMovementMode', 'UserChoice'], DevTouchCameraMovementMode: ['Enum.DevTouchCameraMovementMode', 'UserChoice'], DevTouchMovementMode: ['Enum.DevTouchMovementMode', 'UserChoice'],
+    HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], LoadCharacterAppearance: ['bool', true], UserEmotesEnabled: ['bool', true], ClassicDeath: ['bool', true],
+  },
+});
 // StarterGui also switches Roblox's own UI on and off; `All` sets every type.
 const coreGuiType = v => { const e = v instanceof EnumItem ? v : enumItem('CoreGuiType', v); if (!e || e.type !== 'CoreGuiType') throw new Error('Unable to cast value to Enum.CoreGuiType'); return e.name; };
 defineClass('StarterGui', 'Instance', {
@@ -787,8 +862,8 @@ defineClass('BasePart', 'Instance', {
       const touchy = self.props.CanCollide !== false || !!self.dm.connsOf.get(self)?.get('Touched')?.size;
       return [touchy ? self.dm.overlap('part', self, null, { touching: true }) : []];
     },
-    // CanCollideWith: "takes into account the collision groups" (there are none yet: OURS, both must have CanCollide).
-    CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false]; },
+    // CanCollideWith: both CanCollide, and their collision groups collide (PhysicsService).
+    CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false && self.dm.groups.collides(self.props.CollisionGroup, other.props.CollisionGroup)]; },
     // Its mass: its material's density x its shape's volume (as World's bodies have it; OURS: a MeshPart's as its box).
     GetMass(self) { return [partMass(self)]; },
     GetPivot(self) { return [self.props.PivotOffset ? self.props.CFrame.mul(self.props.PivotOffset) : self.props.CFrame]; },
@@ -1291,7 +1366,15 @@ defineClass('Players', 'Instance', {
 });
 defineClass('Player', 'Instance', {
   creatable: false,
-  props: { UserId: ['number', 1], DisplayName: ['string', ''], Character: ['Instance', null], RespawnLocation: ['Instance', null], AutoJumpEnabled: ['bool', true], Team: ['Instance', null], TeamColor: ['BrickColor', 1], Neutral: ['bool', true] },
+  props: {
+    UserId: ['number', 1], DisplayName: ['string', ''], Character: ['Instance', null], RespawnLocation: ['Instance', null], AutoJumpEnabled: ['bool', true], Team: ['Instance', null], TeamColor: ['BrickColor', 1], Neutral: ['bool', true],
+    // The camera's zoom limits and first-person lock (runtime/camera.js); from StarterPlayer on joining. Kept: the Dev* modes,
+    // DevEnableMouseLock, the display distances, CanLoadCharacterAppearance, MembershipType (None), AccountAge (0).
+    CameraMaxZoomDistance: ['number', 400], CameraMinZoomDistance: ['number', 0.5], CameraMode: ['Enum.CameraMode', 'Classic'], DevEnableMouseLock: ['bool', true],
+    DevCameraOcclusionMode: ['Enum.DevCameraOcclusionMode', 'Zoom'], DevComputerCameraMode: ['Enum.DevComputerCameraMovementMode', 'UserChoice'], DevComputerMovementMode: ['Enum.DevComputerMovementMode', 'UserChoice'],
+    DevTouchCameraMode: ['Enum.DevTouchCameraMovementMode', 'UserChoice'], DevTouchMovementMode: ['Enum.DevTouchMovementMode', 'UserChoice'],
+    HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], CanLoadCharacterAppearance: ['bool', true], MembershipType: ['Enum.MembershipType', 'None'], AccountAge: ['number', 0],
+  },
   methods: {
     LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; },
     GetMouse(self) { return [self.dm.mouseOf(self)]; },
@@ -2097,6 +2180,7 @@ export class DataModel {
     this.sequences = new Map(); // registered KeyframeSequences: id -> sequence
     this.nextSequence = 1;
     this.hooks = {};    // runtime callbacks the API needs (e.g. Player:LoadCharacter)
+    this.groups = new CollisionGroups(this); // (PhysicsService: before any part exists)
     this.game = new Instance(this, 'DataModel');
     this.game.props.Name = 'Game';
     this.services = {};
@@ -2797,7 +2881,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'Humanoid.RootPart', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

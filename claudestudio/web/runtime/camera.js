@@ -67,9 +67,16 @@ export class FollowCamera {
     let z = this.zoom;
     z = dz > 0 ? z + dz * (1 + 0.5 * z) : (z + dz) / (1 - 0.5 * dz);
     if (z < CAMERA.FirstPerson) z = CAMERA.MinZoom;
-    this.zoom = Math.min(CAMERA.MaxZoom, Math.max(CAMERA.MinZoom, z));
+    this.zoom = this.clampZoom(z);
   }
-  zoomBy(factor) { this.zoom = Math.min(CAMERA.MaxZoom, Math.max(CAMERA.MinZoom, this.zoom * factor)); }
+  zoomBy(factor) { this.zoom = this.clampZoom(this.zoom * factor); }
+  // The player's zoom limits (Player.CameraMinZoomDistance / CameraMaxZoomDistance, via CameraSync.pre) within the
+  // camera's own, and first person only (Player.CameraMode LockFirstPerson).
+  clampZoom(z) {
+    if (this.lockFirst) return CAMERA.MinZoom;
+    const lo = Math.max(CAMERA.MinZoom, this.minZoom ?? CAMERA.MinZoom), hi = Math.max(lo, Math.min(CAMERA.MaxZoom, this.maxZoom ?? CAMERA.MaxZoom));
+    return Math.min(hi, Math.max(lo, z));
+  }
 
   // Flat forward and right vectors of the view, for camera-relative movement.
   basis() {
@@ -80,7 +87,10 @@ export class FollowCamera {
   focusPoint() {
     if (this.focus) return new Vector3(...this.focus); // a fixed point: tests and cutscenes
     if (this.subject) return this.subject.clone();     // CameraSubject a part (CameraSync)
-    return this.char.holder.position.add(new Vector3(0, (this.char.rootHeight || 3) + CAMERA.FocusAboveRoot, 0)); // above the root part (R6: 3 studs up)
+    // Above the root part (R6: 3 studs up), moved by the Humanoid's CameraOffset in the root's frame.
+    const o = this.offset, y = this.char.yaw, c = Math.cos(y), sn = Math.sin(y);
+    const off = o ? new Vector3(o.x * -c + o.z * -sn, o.y, o.x * sn + o.z * -c) : Vector3.Zero(); // (yaw 0 faces +Z: right is -X, back is -Z)
+    return this.char.holder.position.add(new Vector3(off.x, (this.char.rootHeight || 3) + CAMERA.FocusAboveRoot + off.y, off.z));
   }
 
   update(dt) {
@@ -141,6 +151,15 @@ export class CameraSync {
     this.follow.subject = part ? new Vector3(part.props.CFrame.x, part.props.CFrame.y, part.props.CFrame.z) : null;
     const e = part && this.world.parts.get(part);
     this.follow.subjectMesh = e ? e.mesh : null;
+    // The local player's camera settings, and the character's Humanoid.CameraOffset (when the camera follows it).
+    const P = this.dm.services.Players, lp = P && P.props.LocalPlayer, L = lp && lp.props, f = this.follow;
+    if (L) {
+      f.minZoom = L.CameraMinZoomDistance; f.maxZoom = L.CameraMaxZoomDistance;
+      const lock = (L.CameraMode && L.CameraMode.name || L.CameraMode) === 'LockFirstPerson';
+      if (lock !== !!f.lockFirst || f.zoom !== f.clampZoom(f.zoom)) { f.lockFirst = lock; f.zoom = f.clampZoom(f.zoom); }
+    }
+    const ch = L && L.Character, hum = ch && !part && ch.children.find(k => k.ClassName === 'Humanoid');
+    f.offset = hum && (!s || s === hum) ? hum.props.CameraOffset : null;
   }
 
   // After it updates (Custom only): the engine's view into the Camera's properties.

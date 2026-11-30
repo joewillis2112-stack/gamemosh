@@ -85,6 +85,8 @@ export class Properties {
       const E = ENUMS[p.type.slice(5)] || {}, cur = v && v.name || v;
       return `<select ${k}${ro}>${Object.keys(E).map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
     }
+    // A CFrame (PivotOffset, WorldPivot, ExtentsCFrame) as its position; an edit keeps its rotation.
+    if (p.type === 'CFrame') return `<span class="v3">${['x', 'y', 'z'].map(a => `<input type="number" step="any" ${k} data-a="${a}" value="${agree && v ? fmt(v[a]) : ''}"${ro}>`).join('')}</span>`;
     if (p.type === 'Vector2') return `<span class="v3">${['x', 'y'].map(a => `<input type="number" step="any" ${k} data-a="${a}" value="${agree && v ? fmt(v[a]) : ''}"${ro}>`).join('')}</span>`;
     // UDim, UDim2, NumberRange and NumberSequence are typed as text, in Studio's own forms.
     if (TEXT_TYPES[p.type]) return `<input type="text" ${k} value="${agree && v ? esc(TEXT_TYPES[p.type].show(v)) : ''}"${ro}>`;
@@ -108,6 +110,10 @@ export class Properties {
       // One field: change that component on each item, keeping its others.
       const a = t.dataset.a, n = parseFloat(t.value); if (!isFinite(n)) return this.dirty = true;
       this.commands.history.run('Set ' + key, tx => this.commands.selection.items.forEach(i => { const o = i.props[key]; if (o) tx.set(i, key, new V3(a === 'x' ? n : o.x, a === 'y' ? n : o.y, a === 'z' ? n : o.z)); }));
+      this.dirty = true; return;
+    } else if (ty === 'CFrame') {
+      const a = t.dataset.a, n = parseFloat(t.value); if (!isFinite(n)) return this.dirty = true;
+      this.commands.history.run('Set ' + key, tx => this.commands.selection.items.forEach(i => { const o = i.props[key]; if (o) tx.set(i, key, o.withPosition(a === 'x' ? n : o.x, a === 'y' ? n : o.y, a === 'z' ? n : o.z)); }));
       this.dirty = true; return;
     } else if (ty === 'Vector2') {
       const a = t.dataset.a, n = parseFloat(t.value); if (!isFinite(n)) return this.dirty = true;

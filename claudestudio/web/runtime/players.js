@@ -42,6 +42,12 @@ export class Players {
   join(name = 'Player1') {
     const p = new Instance(this.dm, 'Player'); // not creatable from scripts
     p.props.Name = name; p.props.DisplayName = name;
+    // StarterPlayer's camera settings, taken on joining (classes/StarterPlayer.yaml).
+    const SP = this.dm.service('StarterPlayer').props;
+    Object.assign(p.props, { CameraMaxZoomDistance: SP.CameraMaxZoomDistance, CameraMinZoomDistance: SP.CameraMinZoomDistance, CameraMode: SP.CameraMode, DevEnableMouseLock: SP.EnableMouseLockOption,
+      DevCameraOcclusionMode: SP.DevCameraOcclusionMode, DevComputerCameraMode: SP.DevComputerCameraMovementMode, DevComputerMovementMode: SP.DevComputerMovementMode,
+      DevTouchCameraMode: SP.DevTouchCameraMovementMode, DevTouchMovementMode: SP.DevTouchMovementMode, HealthDisplayDistance: SP.HealthDisplayDistance, NameDisplayDistance: SP.NameDisplayDistance,
+      AutoJumpEnabled: SP.AutoJumpEnabled, CanLoadCharacterAppearance: SP.LoadCharacterAppearance });
     this.player = p;
     // Its containers: PlayerScripts gets StarterPlayerScripts once, on joining.
     for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts']) this.dm.setParent(new Instance(this.dm, c), p);
@@ -86,6 +92,10 @@ export class Players {
     model.props.Name = player.props.Name;
     model.isCharacter = true; // World leaves it alone: the controller moves it
     const hum = this.dm.create('Humanoid');
+    // StarterPlayer's character settings (OURS: before a place's StarterCharacter or HumanoidDescription changes them).
+    const SP = this.dm.service('StarterPlayer').props;
+    Object.assign(hum.props, { WalkSpeed: SP.CharacterWalkSpeed, JumpPower: SP.CharacterJumpPower, JumpHeight: SP.CharacterJumpHeight, UseJumpPower: SP.CharacterUseJumpPower,
+      MaxSlopeAngle: SP.CharacterMaxSlopeAngle, BreakJointsOnDeath: SP.CharacterBreakJointsOnDeath, AutoJumpEnabled: SP.AutoJumpEnabled, HealthDisplayDistance: SP.HealthDisplayDistance, NameDisplayDistance: SP.NameDisplayDistance });
     const root = this.dm.create('Part');
     root.props.Name = 'HumanoidRootPart';
     root.props.Size = new V3(2, 2, 1);
@@ -202,6 +212,7 @@ export class Players {
     p.JumpPower = h.UseJumpPower ? h.JumpPower : Math.sqrt(2 * this.gravity * Math.max(0, h.JumpHeight));
     p.AutoJumpEnabled = h.AutoJumpEnabled && (this.player ? this.player.props.AutoJumpEnabled : true);
     p.MaxSlopeAngle = Math.min(89, Math.max(0, h.MaxSlopeAngle));
+    p.AutoRotate = h.AutoRotate !== false; // (runtime/character.js: turning to face the way it walks)
   }
 
   // Before the character steps: input-side state (a script setting Humanoid.Jump).
@@ -240,6 +251,9 @@ export class Players {
     if (!this.dead) this.regen(t);
     if (!this.dead && c.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(this.humanoid, 'Health', 0);
     this.seats(t);
+    // The capsule collides as its HumanoidRootPart's collision group (OURS: Roblox's character is its parts; here one capsule).
+    const grp = this.root.props.CollisionGroup || 'Default', gk = grp + '#' + (this.dm.groups ? this.dm.groups.version : 0);
+    if (c.groupKey !== gk && this.dm.groups) { c.groupKey = gk; c.setCapsuleMasks(...this.dm.groups.masks(grp)); }
     if (this.dead && this.respawnAt !== null && t >= this.respawnAt && this.service.props.CharacterAutoLoads) this.spawn(this.player);
   }
 

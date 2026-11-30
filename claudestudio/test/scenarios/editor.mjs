@@ -44,6 +44,10 @@ export default async function (t) {
   await click(x, y);
   check(JSON.stringify(await sel()) === '["Probe"]', `clicking a part selects it (${await sel()})`);
   check(await E(() => document.querySelector('#explorer .row.sel')?.textContent.includes('Probe') && document.querySelector('#properties .head')?.textContent.startsWith('Part (1)')), 'the Explorer highlights it; Properties shows it');
+  // Every value shows as itself: CFrames (PivotOffset, ExtentsCFrame) as their position, never "[object Object]".
+  const shown = await E(() => [...document.querySelectorAll('#properties .prop')].map(l => [l.querySelector('span').textContent, [...l.querySelectorAll('input,span.ref')].map(x => x.value ?? x.textContent).join(' ')]));
+  const bad = shown.filter(([, v]) => v.includes('[object')), pv = (shown.find(([n]) => n === 'PivotOffset') || [])[1];
+  check(!bad.length && pv === '0 0 0', `every property shows its value; PivotOffset as its position (${pv}${bad.length ? '; ' + bad.map(b => b[0]).join(', ') : ''})`);
   const [sx, sy] = await screen([0, 60, -200]);
   await click(sx, sy);
   check((await sel()).length === 0, 'clicking the sky clears the selection');

@@ -325,7 +325,7 @@ export class World {
     else mesh = MeshBuilder.CreateBox(inst.Name, { size: 1 }, this.scene);
     mesh.metadata = { instance: inst };
     mesh.receiveShadows = true;
-    this.shadows.addShadowCaster(mesh);
+    if (P.CastShadow !== false) this.shadows.addShadowCaster(mesh);
     const entry = { mesh, mat: null, agg: null, shape: {} };
     this.parts.set(inst, entry);
     this.apply(inst, entry);
@@ -367,7 +367,7 @@ export class World {
     this.specialLook(inst, e);
   }
   addLook(inst, sp, r) {
-    r.metadata = { instance: inst }; r.receiveShadows = true; this.shadows.addShadowCaster(r);
+    r.metadata = { instance: inst }; r.receiveShadows = true; if (inst.props.CastShadow !== false) this.shadows.addShadowCaster(r);
     sp.render.push(r);
   }
   attachFileMesh(inst, e, a) {
@@ -517,7 +517,7 @@ export class World {
     r.parent = mp.fit;
     mp.inst = { dispose: () => r.dispose() };
     mp.render = [r];
-    r.receiveShadows = true; this.shadows.addShadowCaster(r); r.metadata = { instance: inst };
+    r.receiveShadows = true; if (inst.props.CastShadow !== false) this.shadows.addShadowCaster(r); r.metadata = { instance: inst };
     this.colliderGeometry(e);
     inst.props.MeshSize = new V3(s[0], s[1], s[2]);
     this.updateMaterial(inst, e);
@@ -537,7 +537,7 @@ export class World {
     for (const r of mp.inst.rootNodes) r.parent = mp.fit;
     mp.render = [];
     for (const r of mp.inst.rootNodes) for (const m of [r, ...r.getChildMeshes(false)]) if (m.getTotalVertices && m.getTotalVertices() > 0) mp.render.push(m);
-    for (const m of mp.render) { m.receiveShadows = true; this.shadows.addShadowCaster(m); m.metadata = { instance: inst }; }
+    for (const m of mp.render) { m.receiveShadows = true; if (inst.props.CastShadow !== false) this.shadows.addShadowCaster(m); m.metadata = { instance: inst }; }
     this.colliderGeometry(e);
     const size = new V3(s[0] / STUD, s[1] / STUD, s[2] / STUD), prev = inst.props.MeshSize;
     // A MeshPart takes its mesh's size the first time it gets one (MeshSize still
@@ -703,6 +703,16 @@ export class World {
     e.mesh.isVisible = P.Transparency < 1 && this.inWorkspace(inst);
   }
 
+  // CastShadow (BasePart): false takes the part's meshes (its own, a MeshPart's, a SpecialMesh's look) out of the sun's
+  // shadow casters; they still receive shadows.
+  castShadow(inst, e) {
+    const sg = this.shadows;
+    if (!sg || !sg.removeShadowCaster) return;
+    const on = inst.props.CastShadow !== false, ms = new Set([e.mesh, ...e.mesh.getChildMeshes(false)]);
+    if (e.meshPart && e.meshPart.render) for (const m of e.meshPart.render) ms.add(m);
+    const sp = e.special; if (sp && sp.render) for (const m of sp.render) ms.add(m);
+    for (const m of ms) if (m && !m.isDisposed()) { if (on) sg.addShadowCaster(m); else sg.removeShadowCaster(m); }
+  }
   body(inst, e) {
     if (e.agg) { e.agg.dispose(); e.agg = null; }
     const P = inst.props;
@@ -738,11 +748,12 @@ export class World {
     e.agg = new PhysicsAggregate(e.mesh, type, { mass, friction, restitution: elasticity }, this.scene);
     e.agg.shape.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
     undamped(e.agg.body);
-    if (!P.CanCollide) { e.agg.shape.filterMembershipMask = 0; e.agg.shape.filterCollideMask = 0; }
+    this.groupMasks(inst, e.agg.shape);
   }
 
   changed(inst, key) {
     if (inst.ClassName === 'Terrain') return; // runtime/terrain.js draws it
+    if (inst.ClassName === 'PhysicsService' && key === 'CollisionGroups') return this.regroup(); // (the groups changed)
     // A decal changed (or moved): redo its part's decals.
     if (inst.ClassName === 'Decal' || inst.ClassName === 'Texture') {
       for (const p of [inst.parent, inst.lastParent]) { const e = p && this.parts.get(p); if (e) this.decals(p, e); }
@@ -762,6 +773,8 @@ export class World {
     // Only what the property affects: a colour change must not rebuild the
     // physics body (or stop an unanchored part dead), nor reload decals.
     switch (key) {
+      case 'CastShadow': return this.castShadow(inst, e);
+      case 'CollisionGroup': return this.regroup(inst);
       case 'Color': this.updateMaterial(inst, e); return e.special && this.specialLook(inst, e);
       case 'Material': this.updateMaterial(inst, e); if (e.special) this.specialLook(inst, e); return this.body(inst, e); // looks and physics both change
       case 'Transparency': return this.visibility(inst, e);
@@ -867,8 +880,24 @@ export class World {
     else s = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(S.x, S.y, S.z), this.scene);
     s.density = P.Massless ? 1e-6 : density;
     s.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
-    if (!P.CanCollide) { s.filterMembershipMask = 0; s.filterCollideMask = 0; }
+    this.groupMasks(inst, s);
     return s;
+  }
+  // A shape's collision masks: none when CanCollide is false (rays skip it too); else its CollisionGroup's bit, and the
+  // bits of the groups that collide with it (web/datamodel.js CollisionGroups).
+  groupMasks(inst, s) {
+    if (!inst.props.CanCollide) { s.filterMembershipMask = 0; s.filterCollideMask = 0; return; }
+    const [m, c] = this.dm.groups ? this.dm.groups.masks(inst.props.CollisionGroup) : [1, ~0];
+    s.filterMembershipMask = m; s.filterCollideMask = c;
+  }
+  // The groups changed (PhysicsService), or a part's CollisionGroup: the masks again, on its own shape or its
+  // assembly's compound child.
+  regroup(only = null) {
+    for (const [inst, e] of only ? [[only, this.parts.get(only)]] : this.parts) {
+      if (!e) continue;
+      if (e.agg) this.groupMasks(inst, e.agg.shape);
+      else if (e.asm && this.compounds.has(e.asm.root)) this.pendingCompounds.add(e.asm.root);
+    }
   }
   // A loose assembly's body: an unscaled node at the root's CFrame, a container of every part's shape
   // at its offset from the root. A rebuilt one keeps the old one's velocity.
