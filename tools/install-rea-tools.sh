@@ -45,7 +45,7 @@ export JAVA_HOME
 GHIDRA_INSTALL_DIR="$GHIDRA" rea-agents setup --client claude_code --yes
 GHIDRA_INSTALL_DIR="$GHIDRA" rea-agents doctor --client claude_code
 # Il2CppDumper (Perfare, MIT) for Unity IL2CPP games: names out of global-metadata.dat,
-# into REA with tools/rea-il2cpp/. Pinned commit; built for .NET 8. RequireAnyKey off so
+# into REA with tools/rea-games/. Pinned commit; built for .NET 8. RequireAnyKey off so
 # it runs headless.
 command -v dotnet >/dev/null || { apt-get update -q; apt-get install -y -q dotnet-sdk-8.0; }
 [ -d /home/user/ext/Il2CppDumper ] || git clone -q https://github.com/Perfare/Il2CppDumper /home/user/ext/Il2CppDumper

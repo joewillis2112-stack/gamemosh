@@ -1,4 +1,13 @@
-# Unity games: IL2CPP names into REA, and Mono builds
+# Reading Android games: Unity (IL2CPP, Mono) and Java/Kotlin
+
+Tools installed by `tools/install-rea-tools.sh` (or the `gamemosh-rea` cloud
+environment, whose setup script runs it). Which one depends on the APK:
+
+| In the APK | Build | Tool | Section |
+|---|---|---|---|
+| `lib/*/libil2cpp.so` + `assets/bin/Data/Managed/Metadata/global-metadata.dat` | Unity IL2CPP | Il2CppDumper, then Ghidra | IL2CPP |
+| `assets/bin/Data/Managed/Assembly-CSharp.dll` + `libmonobdwgc-2.0.so` | Unity Mono | ILSpy | Mono builds |
+| `classes*.dex` only (no Unity files) | Java/Kotlin | JADX | Java and Kotlin apps |
 
 First check which kind of build an APK is: `unzip -l game.apk`. `lib/*/libil2cpp.so`
 plus `assets/bin/Data/Managed/Metadata/global-metadata.dat` is IL2CPP (below);
@@ -12,14 +21,14 @@ names live in `global-metadata.dat`. Il2CppDumper reads both and writes
 `script.json`. `il2cpp-names.mjs` turns that into what an agent applies in its
 REA (Ghidra) session:
 
-    node tools/rea-il2cpp/il2cpp-names.mjs script.json out/ --match 'Ad|Revive|Difficulty|Score'
+    node tools/rea-games/il2cpp-names.mjs script.json out/ --match 'Ad|Revive|Difficulty|Score'
 
 Then, in REA: `open_binary` on `libil2cpp.so`, `binary_overview` (check
 `image_base` is 0x100000, or rerun with `--base`), and `set_addresses_names`
 with each `out/names-NNN.json`. `out/index.tsv` lists every selected method with
 its signature, for grep. Names last only for the REA session.
 
-Test: `node tools/rea-il2cpp/test.mjs` (needs gcc, nm).
+Test: `node tools/rea-games/test.mjs` (needs gcc, nm).
 
 ## Big binaries: Ghidra headless instead of REA
 
@@ -29,7 +38,7 @@ takes far longer than REA's 60-second tool timeout, so REA calls on it time out.
 create and name only the functions in the batches, decompile the ones asked for.
 
     analyzeHeadless /tmp/proj p -import libil2cpp.so -noanalysis -deleteProject \
-      -scriptPath tools/rea-il2cpp -postScript ApplyNamesDecompile.java out/ 'gameManager$$Start'
+      -scriptPath tools/rea-games -postScript ApplyNamesDecompile.java out/ 'gameManager$$Start'
 
 Calls to other named functions show by name; calls to unnamed ones stay
 `func_0x...` (add them with a wider `--match`). Field offsets are in
@@ -54,8 +63,32 @@ release): `check_mono_decomp.py` found all 182 types and methods of its source
 in ILSpy's output (it reports the 3 missing when a decompiled file is removed),
 and method bodies read back as written, minus comments.
 
+## Java and Kotlin apps
+
+    /opt/rea-tools/x/jadx/1.5.6/libexec/bin/jadx -d out/ --no-res -j 4 game.apk
+
+Output is Java source in `out/sources/`, one file per class at its package path.
+Most release builds go through R8, which shrinks and can rename: where the app's
+rules keep names, they come through; R8 still removes unused methods and copies
+constants and small methods into their callers, so those are gone from the output.
+Renamed classes land in short names (`a.b.c`) or JADX's `defpackage/`.
+
+Checked 2026-11-30 on Shattered Pixel Dungeon 4.0.3 (F-Droid's build from the
+v4.0.3 tag, R8 on, names kept by its rules): JADX finished in about a minute
+(12 of ~1,700 classes with decompile errors); `check_java_decomp.py` found all
+2,077 classes and 9,902 of 10,004 methods of the source. The 102 misses were
+R8's: `Assets.java` (256 constants, inlined, class removed), desktop-only
+methods (`SPDSettings.windowMaximized`), and methods called once and inlined
+(`CursedWand.randomRareEffect`).
+
+F-Droid is a good source of test apps: it builds every app from published
+source (`f-droid.org/repo/index-v2.json` gives each app's source URL and APK file
+name; download `https://f-droid.org/repo/<file name>`). Unity games are not on
+it (Unity is not an open toolchain).
+
 ## Checking against source
 
-When a game's source is published, `check_il2cpp_dump.py` and
-`check_mono_decomp.py` compare the recovered names with it.
+When a game's source is published, `check_il2cpp_dump.py`,
+`check_mono_decomp.py` and `check_java_decomp.py` compare the recovered names
+with it.
 
