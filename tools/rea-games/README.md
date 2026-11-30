@@ -86,6 +86,30 @@ source (`f-droid.org/repo/index-v2.json` gives each app's source URL and APK fil
 name; download `https://f-droid.org/repo/<file name>`). Unity games are not on
 it (Unity is not an open toolchain).
 
+## Renamed builds (in progress)
+
+`dex_classes.py game.apk [package]` lists an APK's classes and the share that look
+renamed (one- or two-letter names), without decompiling. Run on 40 small F-Droid
+games (2026-11-30): most have 60-96% renamed classes overall; R8 moves an app's
+renamed classes out of its package (Twist Cubee's `app.twistcubee` classes became
+`o.a`, `j.h`, ...), so pass no package to see them. Kept by name: what the manifest
+and layouts reference (activities, custom views).
+
+Test case: Twist Cubee (F-Droid build 4, `io.github.zk_haunt.twistcubee_4.apk`;
+Kotlin source at github.com/zk-haunt/Twist-cubee): 120 classes, 116 renamed. Nothing
+in it gives names back: no Kotlin metadata, no data-class `toString` strings, no
+source-file names. What survives: strings (theme names such as "AMOLED black",
+Kotlin's own error messages), Android API calls, and structure.
+
+Plan: (1) ground truth: build the app from source with R8 here, so its
+`mapping.txt` says what every renamed name was; (2) library classes (Kotlin's
+standard library, AndroidX): match them against the real library jars by
+structure; (3) app classes: name them from what they do (strings, API calls,
+callers), the way an analyst would; (4) write the names as a mapping file JADX
+reads (`--mappings-path`, Tiny v2 or Enigma format), so the decompiled output
+uses them; (5) score steps 2-3 against step 1. First check for an existing open
+tool for 2 and 3.
+
 ## Checking against source
 
 When a game's source is published, `check_il2cpp_dump.py`,
