@@ -15,7 +15,7 @@
 import { NumberRange, NumberSequence, ColorSequence, C3, V3, V2, isA } from '../datamodel.js';
 import { CF } from '../cframe.js';
 
-const FIRE = 'rbxasset://textures/particles/fire_main.dds', SMOKE = 'rbxasset://textures/particles/smoke_main.dds', SPARKLE = 'rbxasset://textures/particles/sparkles_main.dds';
+const MOTE = 'studio://textures/particles/mote', FIRE = 'rbxasset://textures/particles/fire_main.dds', SMOKE = 'rbxasset://textures/particles/smoke_main.dds', SPARKLE = 'rbxasset://textures/particles/sparkles_main.dds';
 const KINDS = new Set(['Fire', 'Smoke', 'Sparkles', 'ForceField']);
 const en = v => (v && v.name) || v;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, +v || 0));
@@ -44,10 +44,10 @@ function emitters(inst) {
       Speed: new NumberRange(Math.abs(rv) * 0.8, Math.abs(rv) * 1.2), EmissionDirection: rv < 0 ? 'Bottom' : 'Top', SpreadAngle: new V2(15, 15),
       RotSpeed: new NumberRange(-15, 15), Size: ns([[0, s * 1.5, s * 0.3], [1, s * 4, s * 0.5]]), Transparency: tr([[0, 1], [0.1, 1 - op * 0.8], [0.6, 1 - op * 0.6], [1, 1]]) }];
   }
-  if (inst.ClassName === 'ForceField') // a shell of blue-white glints drawn in toward the body, riding with it (OURS: the look)
-    return [{ Enabled: true, TimeScale: 1, Texture: SPARKLE, Shape: 'Sphere', ShapeStyle: 'Surface', ShapeInOut: 'Inward', Speed: new NumberRange(0.3, 0.8), Lifetime: new NumberRange(0.6, 1.2),
-      Rate: 70, LockedToPart: true, Color: new ColorSequence([[0, new C3(0.45, 0.75, 1)], [1, new C3(0.9, 0.97, 1)]]), LightEmission: 1, Brightness: 1.6, LightInfluence: 0,
-      Rotation: new NumberRange(0, 360), RotSpeed: new NumberRange(-90, 90), Size: ns([[0, 0.5, 0.15], [0.5, 0.6], [1, 0]]), Transparency: ns([[0, 1], [0.2, 0.25], [1, 1]]) }];
+  if (inst.ClassName === 'ForceField') // OURS, the look (not Roblox's blue glints): warm gold rings drifting up from a shell round the body, riding with it
+    return [{ Enabled: true, TimeScale: 1, Texture: MOTE, Shape: 'Sphere', ShapeStyle: 'Surface', ShapeInOut: 'Inward', Speed: new NumberRange(0.1, 0.4), Lifetime: new NumberRange(0.9, 1.6),
+      Rate: 45, LockedToPart: true, Acceleration: new V3(0, 1.6, 0), Color: new ColorSequence([[0, new C3(1, 0.86, 0.5)], [1, new C3(1, 0.55, 0.42)]]), LightEmission: 1, Brightness: 1.5, LightInfluence: 0,
+      Rotation: new NumberRange(0, 360), Size: ns([[0, 0.25, 0.08], [0.4, 0.45], [1, 0.1]]), Transparency: ns([[0, 1], [0.25, 0.2], [1, 1]]) }];
   const c = c3(P.SparkleColor);
   return [{ ...base, Texture: SPARKLE, Color: new ColorSequence([[0, c], [0.5, mix(c, new C3(0.4, 1, 0.4), 0.15)], [1, mix(c, new C3(1, 0.4, 0.4), 0.15)]]), LightEmission: 0.6, Brightness: 2,
     Rate: 28, Lifetime: new NumberRange(0.8, 1.4), Speed: new NumberRange(2, 4), Shape: 'Sphere', Acceleration: new V3(0, 1, 0), Drag: 0.8,

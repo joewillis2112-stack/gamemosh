@@ -189,8 +189,9 @@ export class World {
     mesh.setVerticesData('uv', uv, true);
   }
 
-  // Built-in images for Decal/Texture. "studio://grid": one cell of a light
-  // grid (transparent with a dark edge), for baseplates; "studio://white". Drawn once.
+  // Built-in images for Decal/Texture. "studio://grid": one tile of Claude Studio's own baseplate pattern (OURS, not
+  // Roblox's square grid): a soft dark dot at each corner, so tiles at 4 studs read as a dot grid; "studio://white".
+  // Drawn once.
   builtinUrl(id) {
     this._builtin = this._builtin || {};
     if (this._builtin[id]) return this._builtin[id];
@@ -203,8 +204,9 @@ export class World {
     const N = 256, c = document.createElement('canvas');
     c.width = c.height = N;
     const g = c.getContext('2d');
-    g.fillStyle = 'rgba(0,0,0,0.21)'; // blended in linear light: matches the old 10% sRGB darkening
-    g.fillRect(0, 0, N, 3); g.fillRect(N - 3, 0, 3, N); // (its left edge as drawn on a face: images lie unmirrored, decals())
+    g.fillStyle = 'rgba(20,14,8,0.34)'; // blended in linear light
+    const R = N * 0.045; // a quarter dot in each corner: whole dots where four tiles meet
+    for (const [x, y] of [[0, 0], [N, 0], [0, N], [N, N]]) { g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); }
     return (this._builtin[id] = c.toDataURL('image/png'));
   }
 

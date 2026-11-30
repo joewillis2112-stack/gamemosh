@@ -63,17 +63,18 @@ function holdToDescribe(tipAt) {
   })];
 }
 
+// Claude Studio's own syntax colours (not Roblox Studio's): coral keywords, sage strings, gold numbers, teal built-ins.
 const style = HighlightStyle.define([
-  { tag: tags.keyword, color: '#f86d7c' }, { tag: tags.string, color: '#adf195' }, { tag: tags.number, color: '#ffc600' },
-  { tag: tags.comment, color: '#666', fontStyle: 'italic' }, { tag: [tags.standard(tags.variableName), tags.special(tags.variableName)], color: '#84d6f7' },
-  { tag: tags.operator, color: '#cccccc' },
+  { tag: tags.keyword, color: '#f08a64' }, { tag: tags.string, color: '#a9c98b' }, { tag: tags.number, color: '#e8b65a' },
+  { tag: tags.comment, color: '#8a7d70', fontStyle: 'italic' }, { tag: [tags.standard(tags.variableName), tags.special(tags.variableName)], color: '#6fc2b6' },
+  { tag: tags.operator, color: '#d8ccbc' },
 ]);
 const theme = EditorView.theme({
-  '&': { height: '100%', background: '#1e1f22', color: '#e6e6e6', fontSize: '14px' },
-  '.cm-content': { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', caretColor: '#fff' },
-  '.cm-gutters': { background: '#1b1c1f', color: '#6b6f77', border: 'none' },
+  '&': { height: '100%', background: '#1c1815', color: '#f1e9dd', fontSize: '14px' },
+  '.cm-content': { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', caretColor: '#f08a64' },
+  '.cm-gutters': { background: '#161210', color: '#75685c', border: 'none' },
   '.cm-activeLine': { background: '#ffffff0a' }, '.cm-activeLineGutter': { background: '#ffffff10' },
-  '&.cm-focused .cm-cursor': { borderLeftColor: '#fff' }, '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: '#3a4a6b !important' },
+  '&.cm-focused .cm-cursor': { borderLeftColor: '#f08a64' }, '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: '#e36b4547 !important' },
 }, { dark: true });
 
 export class ScriptEditor {

@@ -97,6 +97,12 @@ const BUILTIN = {
     glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.35, 'rgba(255,255,255,0.85)'); glow.addColorStop(0.7, 'rgba(255,255,255,0.25)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = glow; g.fillRect(0, 0, N, N);
   },
+  // Claude Studio's own: a soft ring, a bubble-like mote (a spawn ForceField's, runtime/legacyeffects.js).
+  'studio://textures/particles/mote': g => {
+    const N = 128, h = N / 2, ring = g.createRadialGradient(h, h, 0, h, h, h);
+    ring.addColorStop(0, 'rgba(255,255,255,0.15)'); ring.addColorStop(0.55, 'rgba(255,255,255,0.35)'); ring.addColorStop(0.72, 'rgba(255,255,255,1)'); ring.addColorStop(0.86, 'rgba(255,255,255,0.3)'); ring.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = ring; g.fillRect(0, 0, N, N);
+  },
   'rbxasset://textures/particles/sparkles_main.dds': g => {
     const N = 128, h = N / 2, glow = g.createRadialGradient(h, h, 0, h, h, h);
     glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.18, 'rgba(255,255,255,0.75)'); glow.addColorStop(0.5, 'rgba(255,255,255,0.12)'); glow.addColorStop(1, 'rgba(255,255,255,0)');

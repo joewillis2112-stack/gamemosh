@@ -81,7 +81,7 @@ export default async function (t) {
 
   // The menu.
   await run(`local s = UserSettings():GetService("UserGameSettings") s:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function() print("now", s.SavedQualityLevel) end)`);
-  const ui = () => t.eval(() => { const m = window.studio.menu; return { open: m.open, shown: m.el.style.display, mode: m.modeText.textContent, lit: m.bars.filter(b => b.style.background.startsWith('rgb(255') || b.style.background === '#fff').length, dim: m.quality.style.opacity }; });
+  const ui = () => t.eval(() => { const m = window.studio.menu; return { open: m.open, shown: m.el.style.display, mode: m.modeText.textContent, lit: m.bars.filter(b => b.dataset.on === '1').length, dim: m.quality.style.opacity }; });
   const press = async (fnSrc) => { const [x, y] = await t.eval(src => { const m = window.studio.menu, el = new Function('m', 'return ' + src)(m), r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, fnSrc); if (phone) await t.page.touchscreen.tap(x, y); else await t.page.mouse.click(x, y); await t.sim(2); };
   if (phone) await press('m.button'); else await t.page.keyboard.press('Escape');
   await t.sim(2);

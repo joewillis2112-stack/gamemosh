@@ -202,7 +202,8 @@ end
 --   S / Down, CharacterLeft A, CharacterRight D, CharacterJump Space, the default keys).
 -- - Touch buttons (createTouchButton, on TouchEnabled devices): an ImageButton per action, at most 7, in
 --   PlayerGui.ContextActionGui.ContextButtonFrame; SetTitle / SetImage / SetPosition change it, GetButton returns it.
---   OURS: its look (a dark round button ringed in white, titled in white) and its places beside the jump button.
+--   OURS: its look (Claude Studio's own: a warm paper disc ringed in coral, titled in ink; not Roblox's art) and its
+--   places beside the jump button.
 -- - OURS: inputs the page's own UI took (typing, the menu) reach no action; BindActivate is kept but does nothing.
 local cas = { actions = {}, active = {}, seq = 0, hooked = false, activate = {} }
 local PLAYER_ACTION_KEYS = {
@@ -282,12 +283,12 @@ local function casButton(a)
   while used[slot] do slot += 1 end
   local btn = Instance.new("ImageButton")
   btn.Name = "ContextActionButton" btn.Size = UDim2.fromOffset(60, 60) btn.AnchorPoint = Vector2.new(0.5, 0.5) btn.Position = CAS_SLOTS[slot]
-  btn.BackgroundColor3 = Color3.new(0, 0, 0) btn.BackgroundTransparency = 0.5 btn.Image = "" btn.AutoButtonColor = false
+  btn.BackgroundColor3 = Color3.fromRGB(251, 246, 236) btn.BackgroundTransparency = 0.1 btn.Image = "" btn.AutoButtonColor = false
   local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0.5, 0) corner.Parent = btn
-  local ring = Instance.new("UIStroke") ring.Color = Color3.new(1, 1, 1) ring.Thickness = 2 ring.Transparency = 0.3 ring.Parent = btn
+  local ring = Instance.new("UIStroke") ring.Color = Color3.fromRGB(227, 107, 69) ring.Thickness = 2.5 ring.Transparency = 0 ring.Parent = btn
   local icon = Instance.new("ImageLabel") icon.Name = "ActionIcon" icon.BackgroundTransparency = 1 icon.Size = UDim2.fromScale(0.7, 0.7) icon.AnchorPoint = Vector2.new(0.5, 0.5) icon.Position = UDim2.fromScale(0.5, 0.5) icon.Image = a.image or "" icon.Parent = btn
-  local title = Instance.new("TextLabel") title.Name = "ActionTitle" title.BackgroundTransparency = 1 title.Size = UDim2.fromScale(0.9, 0.9) title.AnchorPoint = Vector2.new(0.5, 0.5) title.Position = UDim2.fromScale(0.5, 0.5)
-  title.Text = a.title or "" title.TextColor3 = Color3.new(1, 1, 1) title.TextScaled = true title.Font = Enum.Font.SourceSansBold title.Parent = btn
+  local title = Instance.new("TextLabel") title.Name = "ActionTitle" title.BackgroundTransparency = 1 title.Size = UDim2.fromScale(0.84, 0.42) title.AnchorPoint = Vector2.new(0.5, 0.5) title.Position = UDim2.fromScale(0.5, 0.5)
+  title.Text = a.title or "" title.TextColor3 = Color3.fromRGB(42, 36, 32) title.TextScaled = true title.Font = Enum.Font.Nunito title.Parent = btn
   local function press(state) return function(io)
     if io.UserInputType ~= Enum.UserInputType.Touch and io.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
     if cas.actions[a.name] == a then casCall(a, state, io) end

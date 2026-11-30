@@ -22,7 +22,7 @@ import { CF } from '../cframe.js';
 import { V3, isA } from '../datamodel.js';
 import { SNAP, allParts, centre } from './commands.js';
 
-export const SELECT_COLOR = new Color3(0.05, 0.6, 1); // Studio's selection blue (ours, by eye)
+export const SELECT_COLOR = new Color3(0.95, 0.42, 0.25); // Claude Studio's coral (OURS; not Roblox Studio's blue)
 const MIN_SIZE = 0.001; // Studio's smallest part size
 
 const toMatrix = cf => Matrix.Compose(Vector3.One(), new Quaternion(...cf.toQuat()), new Vector3(cf.x, cf.y, cf.z));
@@ -132,7 +132,7 @@ export class Gizmos {
   // Scale handles: a ball on each face, dragged along that face's normal.
   makeHandles() {
     const us = this.layer.utilityLayerScene, mat = new StandardMaterial('handleMat', us);
-    mat.emissiveColor = new Color3(0.2, 0.75, 1); mat.disableLighting = true;
+    mat.emissiveColor = new Color3(1, 0.62, 0.4); mat.disableLighting = true; // coral, as the selection
     const out = [];
     for (const [axis, sign] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]]) {
       const ball = MeshBuilder.CreateSphere('scaleHandle', { diameter: 0.6, segments: 8 }, us);

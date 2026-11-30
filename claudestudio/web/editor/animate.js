@@ -46,7 +46,7 @@ export class AnimateMode {
     this.rig = null; this.joint = null; this.time = 0; this.playing = false; this.drag = null;
     const us = layer.utilityLayerScene;
     this.handleMat = new StandardMaterial('jointHandle', us); this.handleMat.emissiveColor = new Color3(1, 0.85, 0.2); this.handleMat.disableLighting = true;
-    this.handleSel = new StandardMaterial('jointHandleSel', us); this.handleSel.emissiveColor = new Color3(0.1, 0.6, 1); this.handleSel.disableLighting = true;
+    this.handleSel = new StandardMaterial('jointHandleSel', us); this.handleSel.emissiveColor = new Color3(0.95, 0.42, 0.25); this.handleSel.disableLighting = true;
     this.handles = new Map(); // joint -> sphere (made as a rig needs them)
     this.us = us;
     this.joints = JOINTS;
@@ -296,7 +296,7 @@ export class AnimateMode {
     P.innerHTML = `<div class="abar"><button data-a="play">Play</button><span class="atime">0.00 s</span><label><input type="checkbox" data-a="loop" checked> Loop</label><select data-a="style">${['Linear', 'Constant', 'CubicV2', 'Cubic', 'Elastic', 'Bounce'].map(s => `<option>${s}</option>`).join('')}</select><select data-a="dir">${['In', 'Out', 'InOut'].map(s => `<option>${s}</option>`).join('')}</select><button data-a="delete">Delete key</button><button data-a="done">Done</button></div><div class="abody"><div class="anames" style="padding-top:${HEADER_H}px"></div><div class="astrip"></div></div>`;
     this.timeEl = P.querySelector('.atime');
     const strip = P.querySelector('.astrip');
-    this.timeline = new Timeline({ id: strip, headerHeight: HEADER_H, rowsStyle: { height: ROW_H, marginBottom: 0, fillColor: '#2b2d31' }, snapEnabled: true, snapStep: 1000 / FPS, stepVal: 500, stepPx: 80, leftMargin: 12, fillColor: '#1f2125', headerFillColor: '#2b2d31', labelsColor: '#9aa0a6', tickColor: '#5c6068', selectionColor: '#4aa3ff', timelineStyle: { strokeColor: '#4aa3ff', fillColor: '#4aa3ff', capStyle: { fillColor: '#4aa3ff' } } }, { rows: [] });
+    this.timeline = new Timeline({ id: strip, headerHeight: HEADER_H, rowsStyle: { height: ROW_H, marginBottom: 0, fillColor: '#27211d' }, snapEnabled: true, snapStep: 1000 / FPS, stepVal: 500, stepPx: 80, leftMargin: 12, fillColor: '#1f1a17', headerFillColor: '#27211d', labelsColor: '#a8998a', tickColor: '#5c6068', selectionColor: '#f08a64', timelineStyle: { strokeColor: '#f08a64', fillColor: '#f08a64', capStyle: { fillColor: '#f08a64' } } }, { rows: [] });
     // The control reads touches itself; the mouse events a browser makes up after
     // a tap would then count as a second click (a double click) and undo the tap's selection.
     strip.querySelector('canvas').addEventListener('touchend', e => e.cancelable && e.preventDefault(), { passive: false });

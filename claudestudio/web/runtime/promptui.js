@@ -1,5 +1,5 @@
 // The default look of ProximityPrompts (Style Default), Claude Studio's own (runtime/uikit.js; not Roblox's prompt art):
-// a paper card over its part's top (UIOffset pixels from there, kept on screen), its key in a coral badge (on a touch screen, a tap mark),
+// a paper card over its part's top (UIOffset pixels from there; nudged onto the screen when partly off, not drawn when off), its key in a coral badge (on a touch screen, a tap mark),
 // ActionText above ObjectText; while it's held, a coral bar fills along the card's foot over HoldDuration. A click or
 // tap on the card holds it (ClickablePrompt). Indicators (MaxIndicatorDistance): a small coral dot at the prompt.
 // It fades in and out over 0.15 s. runtime/prompts.js decides which are shown and runs the holds.
@@ -45,6 +45,8 @@ export class PromptUI {
     if (!s) return null;
     const o = p.props.UIOffset, hw = el ? el.offsetWidth / 2 : 0, hh = el ? el.offsetHeight / 2 : 0;
     const x = s.x + (o ? o.x : 0), y = s.y - (o ? o.y : 0) - hh - 6;
+    // Off the screen, as a BillboardGui would be: not drawn. Partly off: nudged in.
+    if (x + hw < 0 || x - hw > innerWidth || y + hh < 0 || y - hh > innerHeight) return null;
     return { x: Math.max(8 + hw, Math.min(innerWidth - 8 - hw, x)), y: Math.max(8 + hh, Math.min(innerHeight - 8 - hh, y)) };
   }
   /** Each frame, after the prompts and the camera. */

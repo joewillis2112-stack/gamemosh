@@ -11,24 +11,29 @@
 //    bottom right; drag elsewhere to turn 1°/px (vertical x0.66), pinch to zoom.
 
 import { KEYCODES } from './input.js';
+import { UI } from './uikit.js';
 const DEG = Math.PI / 180;
+// The look is Claude Studio's own (runtime/uikit.js; not Roblox's TouchGui art): a warm paper ring with a coral
+// thumb, and a paper jump button with a coral chevron that fills coral while held. Sizes and places are Roblox's.
 const css = `
 .cs-stick{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
-  background:rgba(0,0,0,.35);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45)}
+  background:rgba(251,246,236,.22);box-shadow:inset 0 0 0 3px rgba(251,246,236,.8),0 2px 10px rgba(20,14,8,.25)}
 .cs-stick.on{opacity:1}
 .cs-thumb{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
-  background:rgba(255,255,255,.85);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  background:${UI.accent};box-shadow:inset 0 0 0 3px ${UI.paperSolid},0 3px 8px rgba(20,14,8,.35)}
 .cs-thumb.on{opacity:1}
-.cs-dot{position:fixed;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;pointer-events:none;
-  background:rgba(255,255,255,.55);opacity:0;transition:opacity .15s}
-.cs-dot.on{opacity:1}
-.cs-hint{position:fixed;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(255,255,255,.4);
-  background:rgba(0,0,0,.2);transition:transform .5s,opacity .5s}
+.cs-dot{position:fixed;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;pointer-events:none;
+  background:${UI.paperSolid};opacity:0;transition:opacity .15s}
+.cs-dot.on{opacity:.8}
+.cs-hint{position:fixed;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 3px rgba(251,246,236,.6);
+  background:rgba(251,246,236,.12);transition:transform .5s,opacity .5s}
 .cs-hint.gone{transform:scale(0);opacity:0}
-.cs-jump{position:fixed;border-radius:50%;background:rgba(0,0,0,.35);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);
+.cs-jump{position:fixed;border-radius:50%;background:rgba(251,246,236,.9);box-shadow:0 4px 14px rgba(20,14,8,.3),0 0 0 1px rgba(42,36,32,.12);
   display:none;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
-.cs-jump.down{background:rgba(255,255,255,.4)}
-.cs-jump svg{width:55%;height:55%}
+.cs-jump path{stroke:${UI.accent}}
+.cs-jump.down{background:${UI.accent}}
+.cs-jump.down path{stroke:#fff}
+.cs-jump svg{width:50%;height:50%}
 `;
 
 export class Controls {
@@ -81,7 +86,7 @@ export class Controls {
     Object.assign(this.thumb.style, { width: this.thumbSize + 'px', height: this.thumbSize + 'px' });
     this.dots = [0, 1, 2].map(() => el('cs-dot'));
     this.jumpBtn = el('cs-jump');
-    this.jumpBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5 L19 13 H14.5 V19 H9.5 V13 H5 Z" fill="rgba(255,255,255,.9)"/></svg>';
+    this.jumpBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5 L12 5.5 L19 12.5 M5 19 L12 12 L19 19" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'; // a double chevron (OURS)
     if (touch) {
       // Jump button: 70 px at (1,-95, 1,-90) on small screens, 120 px at (1,-170, 1,-210) otherwise.
       const size = this.big ? 120 : 70, x = this.big ? 170 : 95, y = this.big ? 210 : 90;

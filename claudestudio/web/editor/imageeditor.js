@@ -338,8 +338,8 @@ export class ImageEditor {
     const c = this.curveCanvas; if (!c) return;
     const g = c.getContext('2d'), M = CURVE_INSET, W = c.width - 2 * M, H = c.height - 2 * M, pts = this.curvePoints(), fn = curveFunction(pts);
     const X = x => M + x * W, Y = y => M + (1 - y) * H;
-    g.fillStyle = '#26282d'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1b1c1f'; g.fillRect(M, M, W, H);
-    g.strokeStyle = '#33363c'; g.lineWidth = 1;
+    g.fillStyle = '#2d2622'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1a1613'; g.fillRect(M, M, W, H);
+    g.strokeStyle = '#342c27'; g.lineWidth = 1;
     for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(X(i / 4), Y(0)); g.lineTo(X(i / 4), Y(1)); g.moveTo(X(0), Y(i / 4)); g.lineTo(X(1), Y(i / 4)); g.stroke(); }
     g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(1), Y(1)); g.stroke();
     g.strokeStyle = { master: '#e8e8e8', red: '#ff5a5a', green: '#5ad65a', blue: '#5a8cff' }[this.curveCh]; g.lineWidth = 2; g.beginPath();
