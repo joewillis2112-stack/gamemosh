@@ -19,9 +19,9 @@ const css = `
 .cs-stick{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
   background:rgba(251,246,236,.22);box-shadow:inset 0 0 0 3px rgba(251,246,236,.8),0 2px 10px rgba(20,14,8,.25)}
 .cs-stick.on{opacity:1}
-.cs-thumb{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
+.cs-stick-thumb{position:fixed;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;
   background:${UI.accent};box-shadow:inset 0 0 0 3px ${UI.paperSolid},0 3px 8px rgba(20,14,8,.35)}
-.cs-thumb.on{opacity:1}
+.cs-stick-thumb.on{opacity:1}
 .cs-dot{position:fixed;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;pointer-events:none;
   background:${UI.paperSolid};opacity:0;transition:opacity .15s}
 .cs-dot.on{opacity:.8}
@@ -81,7 +81,7 @@ export class Controls {
     this.dead = 2 * k; this.full = 20 * k;
     this.ringSize = 74 * k; this.thumbSize = 45 * k;
     const el = cls => { const d = document.createElement('div'); d.className = cls; document.body.appendChild(d); return d; };
-    this.ring = el('cs-stick'); this.thumb = el('cs-thumb');
+    this.ring = el('cs-stick'); this.thumb = el('cs-stick-thumb'); // (not cs-thumb: a ScrollingFrame's thumb, runtime/gui.js)
     Object.assign(this.ring.style, { width: this.ringSize + 'px', height: this.ringSize + 'px' });
     Object.assign(this.thumb.style, { width: this.thumbSize + 'px', height: this.thumbSize + 'px' });
     this.dots = [0, 1, 2].map(() => el('cs-dot'));

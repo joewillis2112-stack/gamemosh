@@ -29,7 +29,7 @@ export class Output {
   mount(open = !matchMedia('(max-width:760px)').matches) {
     const css = document.createElement('style');
     css.textContent = '#output{position:fixed;left:8px;bottom:8px;z-index:10;width:min(560px,calc(100vw - 16px));display:flex;flex-direction:column;background:#1c1815f0;border:1px solid #40362f;border-radius:8px;font:12px ui-monospace,Menlo,Consolas,monospace;color:#f1e9dd}' +
-      '#output .out-head{display:flex;gap:6px;align-items:center;padding:4px 6px}#output .out-head b{flex:1;font:600 13px 'Lexend',system-ui,sans-serif}#output button{height:28px;padding:0 10px;border:1px solid #40362f;border-radius:6px;background:#2d2622;color:#f1e9dd;font:13px 'Lexend',system-ui,sans-serif}' +
+      '#output .out-head{display:flex;gap:6px;align-items:center;padding:4px 6px}#output .out-head b{flex:1;font:600 13px "Lexend",system-ui,sans-serif}#output button{height:28px;padding:0 10px;border:1px solid #40362f;border-radius:6px;background:#2d2622;color:#f1e9dd;font:13px "Lexend",system-ui,sans-serif}' +
       '#output .out-list{height:180px;overflow-y:auto;padding:2px 8px 6px;white-space:pre-wrap;word-break:break-word}#output.closed .out-list,#output.closed [data-out=clear]{display:none}#output .warn{color:#e8b65a}#output .err{color:#ef5f50}#output .link{cursor:pointer}#output .link:hover{text-decoration:underline}' +
       '@media (max-width:760px){#output button{height:40px;min-width:44px}#output .out-list{height:30vh}}';
     document.head.appendChild(css);
