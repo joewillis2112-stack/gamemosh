@@ -617,6 +617,7 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] `test/apibatch.test.mjs`'s `frame()` steps the clock and threads but not tweens (`dm.stepTweens`). Anything that waits on a tween never finishes there; test it in `test/tween.test.mjs` or the browser.
   - [Studio] Placing an accessory with `dm.set(handle, 'CFrame', ...)` would move the whole character: setting a part's CFrame carries its assembly (assembly.js moveWith). Write placements the way the assembly does (props plus notify), as tools.js and accessories.js do.
   - [Studio] A Weld from a character part to a normal part made the character's assembly a Havok compound body on its HumanoidRootPart, and physics then toppled the character (head upside down while walking). The hat followed the head perfectly, so only a probe of the head's own frame showed it. Character assemblies are now never compounds; their joined parts are placed from their joints.
+  - [Studio] Two GUI test objects with the same Name in one ScreenGui (a flex row "Center" and a stroke box "Center"): the test read the wrong one and a correct stroke looked broken. Name test objects uniquely within a container. Also, computed box-shadow strings put `inset` last.
 
 ## 5. Ways to work that held up
 
@@ -847,3 +848,4 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] 2026-11-30: ContextActionService, seats and VehicleSeat cars (the controller capsule was sinking them), ProximityPrompt with Roblox's own UI script, team groups, AutomaticSize, the GUI members missing against the API dump, Instance tree events.
   - [Studio] 2026-11-30: core gaps, runtime half: CastShadow, collision groups in Havok's filters (the player's capsule too), AutoRotate, StarterPlayer defaults, camera zoom limits, LockFirstPerson, CameraOffset. Suite 33 failed on 4 goldens: the player list's row dividers (intended) and the new read-only members in Properties, which showed a CFrame as "[object Object]" (fixed).
   - [Studio] 2026-11-30: query collision groups, accessories and parts welded to characters, PhysicalProperties, BuildRigFromAttachments, SetCore with Roblox's notification CoreScript, Reset Character, RBXScriptSignal:Once (was missing), GUI tweens, TextService. Suite 34: one golden (WorldPivot's new row).
+  - [Studio] 2026-11-30: suite 35 green, pushed (fc1c009). Then flex layouts (Wraps, Flex, UIFlexItem), UICorner corners, UIStroke position/offset/scaling, Camera roll, FOV views, GetPartsObscuringTarget, ZoomToExtents.

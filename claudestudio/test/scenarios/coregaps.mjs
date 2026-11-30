@@ -75,6 +75,13 @@ export default async function (t) {
   const f1 = (await cam()).focus;
   check(Math.abs(zc.zoom - 6) < 1e-6 && Math.abs(zf.zoom - 0.5) < 1e-6, `CameraMaxZoomDistance 6 caps the zoom; LockFirstPerson holds it at 0.5 (${zc.zoom}, ${zf.zoom})`);
   check(Math.abs(f1 - f0 - 5) < 0.05, `Humanoid.CameraOffset (0, 5, 0) lifts the camera's focus 5 studs (${(f1 - f0).toFixed(2)})`);
+  // Camera:SetRoll: a Scriptable camera is drawn turned about its view (the drawn camera's up), and back when CameraType
+  // leaves Scriptable.
+  await run(`local c = workspace.CurrentCamera c.CameraType = Enum.CameraType.Scriptable c.CFrame = CFrame.new(0, 10, 30) c:SetRoll(math.pi / 2)`); await t.sim(2);
+  const up1 = await t.eval(() => { const u = window.studio.camera.cam.upVector; return [u.x, u.y, u.z].map(v => +v.toFixed(2)); });
+  await run(`workspace.CurrentCamera.CameraType = Enum.CameraType.Custom`); await t.sim(2);
+  const up2 = await t.eval(() => { const u = window.studio.camera.cam.upVector; return [u.x, u.y, u.z].map(v => +v.toFixed(2)); });
+  check(up1[0] === -1 && Math.abs(up1[1]) < 0.01 && up2[1] === 1, `SetRoll(pi/2) on a Scriptable camera turns the drawn view; Custom again, upright (${up1}; ${up2})`);
   // CustomPhysicalProperties reach the physics: two balls dropped on the baseplate, one with elasticity 1, bounce to
   // different heights (Havok averages the two surfaces' elasticity: 0.75 against Plastic's 0.5).
   await run(`for i, e in ipairs({0.5, 1}) do local b = Instance.new("Part") b.Name = "Bounce" .. i b.Shape = Enum.PartType.Ball b.Size = Vector3.new(2, 2, 2)

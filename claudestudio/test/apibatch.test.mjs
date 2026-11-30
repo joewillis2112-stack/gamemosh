@@ -206,6 +206,25 @@ att(hrp, "RootRigAttachment", 0) att(torso, "RootRigAttachment", -0.5) att(torso
 local h2 = Instance.new("Humanoid") h2.Parent = rig rig.Parent = workspace
 h2:BuildRigFromAttachments()
 print("rig", torso:FindFirstChild("Root") and torso.Root.Part0 == hrp, head:FindFirstChild("Neck") and head.Neck.Part0 == torso, string.format("%.2f %.2f", torso.Position.Y, head.Position.Y), #head:GetChildren())
+-- Camera: field-of-view views, SetRoll (Scriptable only) and GetRenderCFrame, GetPartsObscuringTarget, ZoomToExtents.
+local cam = workspace.CurrentCamera or Instance.new("Camera")
+cam.CFrame = CFrame.new(0, 300, 0) cam.FieldOfView = 70
+local d0, m0 = cam.DiagonalFieldOfView, cam.MaxAxisFieldOfView
+cam.MaxAxisFieldOfView = 70
+local fv = cam.FieldOfView
+cam.FieldOfView = 70
+cam.CameraType = Enum.CameraType.Custom cam:SetRoll(1) local r0 = cam:GetRoll()
+cam.CameraType = Enum.CameraType.Scriptable cam:SetRoll(math.pi / 2)
+local rc = cam:GetRenderCFrame()
+local r1 = cam:GetRoll()
+cam.CameraType = Enum.CameraType.Custom
+local wall = Instance.new("Part") wall.Name = "Wall" wall.Anchored = true wall.Size = Vector3.new(20, 1, 20) wall.CFrame = CFrame.new(0, 290, 0) wall.Parent = workspace
+local wall2 = Instance.new("Part") wall2.Name = "Wall2" wall2.Anchored = true wall2.Size = Vector3.new(20, 1, 20) wall2.CFrame = CFrame.new(0, 280, 0) wall2.Parent = workspace
+local obs = cam:GetPartsObscuringTarget({ Vector3.new(0, 270, 0) }, {})
+local obs2 = cam:GetPartsObscuringTarget({ Vector3.new(0, 270, 0) }, { wall })
+cam.CFrame = CFrame.new(0, 500, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+cam:ZoomToExtents(CFrame.new(10, 0, 0), Vector3.new(4, 4, 4))
+print("cam", string.format("%.2f %.2f %.2f", d0, m0, fv), r0, string.format("%.3f %.2f", r1, rc.UpVector.X), #obs, #obs2, obs2[1] and obs2[1].Name, string.format("%.2f %.2f %.2f", cam.CFrame.X, cam.CFrame.Y, cam.CFrame.Z), cam:GetRoll())
 local SP = game:GetService("StarterPlayer")
 print("sp", SP.CharacterWalkSpeed, SP.CameraMaxZoomDistance, SP.CameraMode.Name, game.Players.LocalPlayer.CameraMinZoomDistance, game.Players.LocalPlayer.MembershipType.Name)
 `);
@@ -217,6 +236,7 @@ check(said('acc')[0] === 'true true 100.00,11.10,0.00 2 true true 0.000 Unknown 
 check(said('pp')[0] === '0.919 0.02 3 PhysicalProperties 2 0 1 2.800 16.000 4 true 5, 2, 0, 1, 1, 0 false', `PhysicalProperties: a material's; numbers clamped, weights 1; CustomPhysicalProperties sets Mass, CurrentPhysicalProperties; equality; a number isn't one (${said('pp')[0]})`);
 check(said('pp2')[0] === 'nil 0.35', `CustomPhysicalProperties nil: the Material's again (${said('pp2')[0]})`);
 check(said('rig')[0] === 'true true 3.50 4.50 3', `BuildRigFromAttachments: Root and Neck Motor6Ds from the matching RigAttachments, the parts placed by them (${said('rig')[0]})`);
+check(/^89\.44 70\.00 \d+\.\d\d 0 1\.571 -1\.00 2 1 Wall2 10\.00 \d+\.\d\d 0\.00 0$/.test(said('cam')[0] || ''), `Camera: DiagonalFieldOfView 89.44 at 1x1; MaxAxis sets FieldOfView; SetRoll only Scriptable, GetRenderCFrame turned, lost on leaving Scriptable; GetPartsObscuringTarget with an ignore list; ZoomToExtents backs off along the view (${said('cam')[0]})`);
 check(said('sp')[0] === '16 400 Classic 0.5 None', `StarterPlayer and Player camera settings with Roblox's defaults (${said('sp')[0]})`);
 // StarterGui:SetCore / GetCore: the engine's entries (web/corescripts/setcore.js), an unregistered name, and the
 // notification CoreScript's SendNotification building a notification in CoreGui.RobloxGui.

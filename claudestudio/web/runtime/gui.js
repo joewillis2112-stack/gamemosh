@@ -480,19 +480,82 @@ export class Gui {
 
   // UIListLayout: siblings in a row or column, Padding apart, aligned in the content box.
   // Returns its AbsoluteContentSize: the row's or column's length, padding included, by its thickest item.
+  // Flex (classes/UIListLayout.yaml, UIFlexItem.yaml, docs ui/list-flex-layouts.md), like CSS flexbox where Roblox's
+  // pages leave it open (OURS):
+  // - Wraps: items go on a line while their sizes and the padding fit the content box's length (at least one a line);
+  //   lines stack across, Padding apart (OURS: the same Padding), the block aligned by the cross alignment
+  //   (VerticalAlignment for a horizontal fill). Without Wraps there's one line, the whole box across.
+  // - A UIFlexItem in an item: Grow (1:0), Shrink (0:1), Fill (1:1) or Custom (GrowRatio:ShrinkRatio) grow-shrink ratios;
+  //   a line's free length is shared by the grow ratios; overflow, when not wrapping, taken by shrink ratio x size.
+  //   HorizontalFlex / VerticalFlex Fill gives every item without its own UIFlexItem 1:1 (OURS: from their own sizes).
+  // - What's left of a line: SpaceAround (half a share each side of each item), SpaceBetween (between items),
+  //   SpaceEvenly (between and around), else the main alignment as before.
+  // - Across a line: ItemLineAlignment (an item's UIFlexItem's when not Automatic) Start, Center, End or Stretch (the
+  //   line's thickness); Automatic, the layout's cross alignment.
   listLayout(L, items, rects, ox, oy, w, h) {
     const byName = (a, b) => a.props.Name < b.props.Name ? -1 : a.props.Name > b.props.Name ? 1 : 0;
     items.sort(en(L.SortOrder) === 'LayoutOrder' ? (a, b) => a.props.LayoutOrder - b.props.LayoutOrder : byName); // stable: ties keep insertion order
     const vertical = en(L.FillDirection) === 'Vertical', gap = L.Padding.s * (vertical ? h : w) + L.Padding.o;
-    const total = items.reduce((s, c) => s + (vertical ? rects.get(c).h : rects.get(c).w), 0) + gap * Math.max(0, items.length - 1);
-    const across = items.reduce((s, c) => Math.max(s, vertical ? rects.get(c).w : rects.get(c).h), 0);
+    const M = vertical ? h : w, C = vertical ? w : h;
+    const main = r => vertical ? r.h : r.w, cross = r => vertical ? r.w : r.h;
     const HA = { Left: 0, Center: 0.5, Right: 1 }[en(L.HorizontalAlignment)], VA = { Top: 0, Center: 0.5, Bottom: 1 }[en(L.VerticalAlignment)];
-    let at = (vertical ? h - total : w - total) * (vertical ? VA : HA);
+    const mainA = vertical ? VA : HA, crossA = vertical ? HA : VA;
+    const flex = en(vertical ? L.VerticalFlex : L.HorizontalFlex) || 'None', wraps = !!L.Wraps;
+    // Lines.
+    const lines = [];
+    let cur = [], len = 0;
     for (const c of items) {
-      const r = rects.get(c);
-      if (vertical) { r.y = oy + at; r.x = ox + (w - r.w) * HA; at += r.h + gap; }
-      else { r.x = ox + at; r.y = oy + (h - r.h) * VA; at += r.w + gap; }
+      const m = main(rects.get(c));
+      if (wraps && cur.length && len + gap + m > M + 1e-6) { lines.push(cur); cur = []; len = 0; }
+      len += (cur.length ? gap : 0) + m; cur.push(c);
     }
+    if (cur.length) lines.push(cur);
+    const ratios = c => {
+      const fi = child(c, 'UIFlexItem'), mode = fi ? en(fi.props.FlexMode) : 'None';
+      if (mode === 'Grow') return [1, 0]; if (mode === 'Shrink') return [0, 1]; if (mode === 'Fill') return [1, 1];
+      if (mode === 'Custom') return [Math.max(0, fi.props.GrowRatio), Math.max(0, fi.props.ShrinkRatio)];
+      return !fi || mode === 'None' ? (flex === 'Fill' ? [1, 1] : [0, 0]) : [0, 0];
+    };
+    const lineAlign = c => { const fi = child(c, 'UIFlexItem'), a = fi && en(fi.props.ItemLineAlignment); return a && a !== 'Automatic' ? a : en(L.ItemLineAlignment) || 'Automatic'; };
+    // Main axis, line by line.
+    let longest = 0;
+    const thick = [];
+    for (const line of lines) {
+      const sizes = line.map(c => main(rects.get(c)));
+      let free = M - sizes.reduce((s, v) => s + v, 0) - gap * (line.length - 1);
+      const rs = line.map(ratios);
+      if (free > 0) { const G = rs.reduce((s, r) => s + r[0], 0); if (G > 0) { sizes.forEach((v, i) => { sizes[i] = v + free * rs[i][0] / G; }); free = 0; } }
+      else if (free < 0 && !wraps) { const S = rs.reduce((s, r, i) => s + r[1] * sizes[i], 0); if (S > 0) { const over = -free; sizes.forEach((v, i) => { sizes[i] = Math.max(0, v - over * rs[i][1] * v / S); }); free = 0; } }
+      let at, between = gap, n = line.length;
+      if (free > 0 && flex === 'SpaceBetween') { at = 0; if (n > 1) between = gap + free / (n - 1); else at = free * mainA; }
+      else if (free > 0 && flex === 'SpaceAround') { at = free / n / 2; between = gap + free / n; }
+      else if (free > 0 && flex === 'SpaceEvenly') { at = free / (n + 1); between = gap + free / (n + 1); }
+      else at = free * mainA;
+      line.forEach((c, i) => {
+        const r = rects.get(c), [sw, sh] = vertical ? [r.w, sizes[i]] : [sizes[i], r.h];
+        if (sizes[i] !== main(r)) Object.assign(r, { w: sw, h: sh }); // (flexed)
+        if (vertical) r.y = oy + at; else r.x = ox + at;
+        at += sizes[i] + between;
+      });
+      longest = Math.max(longest, sizes.reduce((s, v) => s + v, 0) + gap * (n - 1));
+      thick.push(line.reduce((s, c) => Math.max(s, cross(rects.get(c))), 0));
+    }
+    // Across: one line is the whole box; wrapped lines are their thickest item's, stacked Padding apart.
+    const block = thick.reduce((s, v) => s + v, 0) + gap * Math.max(0, lines.length - 1);
+    let across0 = wraps ? (C - block) * crossA : 0;
+    lines.forEach((line, k) => {
+      const T = wraps ? thick[k] : C;
+      for (const c of line) {
+        const r = rects.get(c), a = lineAlign(c);
+        let size = cross(r);
+        if (a === 'Stretch') { size = T; if (vertical) r.w = size; else r.h = size; }
+        const f = a === 'Start' || a === 'Stretch' ? 0 : a === 'Center' ? 0.5 : a === 'End' ? 1 : crossA;
+        const pos = across0 + (T - size) * f;
+        if (vertical) r.x = ox + pos; else r.y = oy + pos;
+      }
+      across0 += T + gap;
+    });
+    const total = longest, across = wraps ? block : thick.reduce((s, v) => Math.max(s, v), 0);
     return vertical ? { x: across, y: total } : { x: total, y: across };
   }
 
@@ -743,8 +806,10 @@ export class Gui {
     let bgImage = grad && bgA > 0 ? gradientCss(grad, r.w, r.h, bgc, bgA) : '';
     // Border (outside the box, faded with the background), UICorner, UIStroke.
     const corner = child(inst, 'UICorner'), stroke = child(inst, 'UIStroke');
-    const rad = corner ? Math.min(corner.props.CornerRadius.s * Math.min(r.w, r.h) + corner.props.CornerRadius.o, Math.min(r.w, r.h) / 2) : 0;
-    set('borderRadius', rad + 'px');
+    // Each corner's radius (UICorner TopLeftRadius...; against the smaller side, at most half of it).
+    const m = Math.min(r.w, r.h), cr = u => Math.max(0, Math.min(u.s * m + u.o, m / 2));
+    const C = corner && corner.props, radii = C ? [C.TopLeftRadius || C.CornerRadius, C.TopRightRadius || C.CornerRadius, C.BottomRightRadius || C.CornerRadius, C.BottomLeftRadius || C.CornerRadius].map(cr) : [0, 0, 0, 0];
+    set('borderRadius', radii.every(v => v === radii[0]) ? radii[0] + 'px' : radii.map(v => v + 'px').join(' '));
     const isText = 'Text' in P;
     const shadows = [];
     // BorderMode: the border outside the box (Outline), half across its edge (Middle) or inside it (Inset).
@@ -755,8 +820,20 @@ export class Gui {
       else shadows.push(`0 0 0 ${n}px ${bc}`);
     }
     const sp = stroke && stroke.props.Enabled ? stroke.props : null;
-    if (sp && (sp.ApplyStrokeMode === 'Border' || !isText)) shadows.push(`0 0 0 ${sp.Thickness}px ${css(sp.Color, 1 - sp.Transparency)}`);
+    // A border stroke: a ring from `from` to `from + T` px out of the box's edge (negative: inside), as box-shadows when it
+    // touches the edge, else an outline offset to it (both follow the corners).
+    let outline = '', outlineOffset = '';
+    if (sp && (sp.ApplyStrokeMode === 'Border' || !isText)) {
+      const T = en(sp.StrokeSizingMode) === 'ScaledSize' ? sp.Thickness * m : sp.Thickness, col = css(sp.Color, 1 - sp.Transparency);
+      const pos = en(sp.BorderStrokePosition) || 'Outer', O = sp.BorderOffset, d = O ? O.s * m + O.o : 0;
+      const from = d + (pos === 'Inner' ? -T : pos === 'Center' ? -T / 2 : 0);
+      if (T > 0 && from === 0) shadows.push(`0 0 0 ${T}px ${col}`);
+      else if (T > 0 && from === -T) shadows.push(`inset 0 0 0 ${T}px ${col}`);
+      else if (T > 0 && from === -T / 2) shadows.push(`0 0 0 ${T / 2}px ${col}`, `inset 0 0 0 ${T / 2}px ${col}`);
+      else if (T > 0) { outline = `${T}px solid ${col}`; outlineOffset = from + 'px'; }
+    }
     set('boxShadow', shadows.join(','));
+    set('outline', outline); set('outlineOffset', outlineOffset);
     if ('Image' in P) bgImage = this.drawImage(inst, P, e, set, r, bgImage);
     set('backgroundImage', bgImage);
     if (isText) this.drawText(inst, P, e, r, set, sp && sp.ApplyStrokeMode === 'Contextual' ? sp : null);
@@ -850,7 +927,7 @@ export class Gui {
     set('textAlign', { Left: 'left', Center: 'center', Right: 'right' }[P.TextXAlignment]);
     set('alignItems', { Top: 'flex-start', Center: 'center', Bottom: 'flex-end' }[P.TextYAlignment]);
     // Contextual UIStroke outlines the glyphs (drawn under the fill); the older TextStroke is a thin outline.
-    if (stroke) { set('webkitTextStroke', `${stroke.Thickness * 2}px ${css(stroke.Color, 1 - stroke.Transparency)}`); set('paintOrder', 'stroke fill'); }
+    if (stroke) { const T = en(stroke.StrokeSizingMode) === 'ScaledSize' ? stroke.Thickness * P.TextSize : stroke.Thickness; set('webkitTextStroke', `${T * 2}px ${css(stroke.Color, 1 - stroke.Transparency)}`); set('paintOrder', 'stroke fill'); }
     else set('webkitTextStroke', '');
     const ts = 1 - P.TextStrokeTransparency;
     set('textShadow', ts > 0 && !stroke ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => `${x}px ${y}px 0 ${css(P.TextStrokeColor3, ts)}`).join(',') : '');

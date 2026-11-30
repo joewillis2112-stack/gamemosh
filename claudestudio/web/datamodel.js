@@ -156,6 +156,8 @@ export const ENUMS = {
   FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES },
   TextXAlignment: { Left: 0, Right: 1, Center: 2 }, TextYAlignment: { Top: 0, Center: 1, Bottom: 2 },
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
+  FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
+  UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 }, ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 }, UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
   SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 },
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 }, AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 }, DominantAxis: { Width: 0, Height: 1 },
   TextTruncate: { None: 0, AtEnd: 1, SplitWord: 2 },
@@ -707,14 +709,24 @@ defineClass('TextBox', 'GuiObject', {
 });
 // Modifiers: children of a GuiObject that change how it's drawn or laid out.
 defineClass('UIComponent', 'Instance', { creatable: false });
-defineClass('UICorner', 'UIComponent', { props: { CornerRadius: ['UDim', [0, 8]] } });
-defineClass('UIStroke', 'UIComponent', { props: { Thickness: ['number', 1], Color: ['Color3', [0, 0, 0]], Transparency: ['number', 0], ApplyStrokeMode: ['Enum.ApplyStrokeMode', 'Contextual'], Enabled: ['bool', true] } });
+// UICorner (classes/UICorner.yaml): each corner's radius; CornerRadius "sets all four ... and reads from TopLeftRadius"
+// (DataModel.set, readout; not saved: placefile.js).
+defineClass('UICorner', 'UIComponent', { props: { CornerRadius: ['UDim', [0, 8]], TopLeftRadius: ['UDim', [0, 8]], TopRightRadius: ['UDim', [0, 8]], BottomRightRadius: ['UDim', [0, 8]], BottomLeftRadius: ['UDim', [0, 8]] } });
+// UIStroke (classes/UIStroke.yaml; runtime/gui.js): a border stroke Outer (default), Center or Inner on its parent's edge
+// (BorderStrokePosition), moved out by BorderOffset (against the parent's smaller side); Thickness in pixels, or with
+// ScaledSize against the parent's smaller side (text: its font size). LineJoinMode and ZIndex: kept (OURS: a square
+// box's stroke corners are mitred whatever the mode, and several strokes draw in child order).
+defineClass('UIStroke', 'UIComponent', { props: { Thickness: ['number', 1], Color: ['Color3', [0, 0, 0]], Transparency: ['number', 0], ApplyStrokeMode: ['Enum.ApplyStrokeMode', 'Contextual'], Enabled: ['bool', true],
+  BorderOffset: ['UDim', [0, 0]], BorderStrokePosition: ['Enum.BorderStrokePosition', 'Outer'], LineJoinMode: ['Enum.LineJoinMode', 'Round'], StrokeSizingMode: ['Enum.StrokeSizingMode', 'FixedSize'], ZIndex: ['number', 1] } });
 defineClass('UIPadding', 'UIComponent', { props: { PaddingTop: ['UDim', [0, 0]], PaddingBottom: ['UDim', [0, 0]], PaddingLeft: ['UDim', [0, 0]], PaddingRight: ['UDim', [0, 0]] } });
 // Layouts (UIGridStyleLayout): AbsoluteContentSize is the space the laid-out children take, padding
 // between them included, written by the layout pass (and brought up to date when a script reads it).
 defineClass('UILayout', 'UIComponent', { creatable: false });
 defineClass('UIGridStyleLayout', 'UILayout', { creatable: false, props: { AbsoluteContentSize: ['Vector2', [0, 0]] } });
-defineClass('UIListLayout', 'UIGridStyleLayout', { props: { FillDirection: ['Enum.FillDirection', 'Vertical'], HorizontalAlignment: ['Enum.HorizontalAlignment', 'Left'], VerticalAlignment: ['Enum.VerticalAlignment', 'Top'], SortOrder: ['Enum.SortOrder', 'Name'], Padding: ['UDim', [0, 0]] } });
+// UIListLayout's flex (classes/UIListLayout.yaml, UIFlexItem.yaml, docs ui/list-flex-layouts.md): Wraps, HorizontalFlex /
+// VerticalFlex, ItemLineAlignment, and a UIFlexItem in a sibling to flex that one (runtime/gui.js lays them out).
+defineClass('UIListLayout', 'UIGridStyleLayout', { props: { FillDirection: ['Enum.FillDirection', 'Vertical'], HorizontalAlignment: ['Enum.HorizontalAlignment', 'Left'], VerticalAlignment: ['Enum.VerticalAlignment', 'Top'], SortOrder: ['Enum.SortOrder', 'Name'], Padding: ['UDim', [0, 0]] , Wraps: ['bool', false], HorizontalFlex: ['Enum.UIFlexAlignment', 'None'], VerticalFlex: ['Enum.UIFlexAlignment', 'None'], ItemLineAlignment: ['Enum.ItemLineAlignment', 'Automatic'] } });
+defineClass('UIFlexItem', 'UIComponent', { props: { FlexMode: ['Enum.UIFlexMode', 'None'], GrowRatio: ['number', 0], ShrinkRatio: ['number', 0], ItemLineAlignment: ['Enum.ItemLineAlignment', 'Automatic'] } });
 // UIGridLayout (classes/UIGridLayout.yaml; defaults from rbx-dom v0.745): equal cells of CellSize, CellPadding
 // apart, filling lines along FillDirection (as many as fit, at most FillDirectionMaxCells when that is
 // above 0) from StartCorner; the block of cells aligned in the parent. A child's own Size is replaced
@@ -1356,8 +1368,48 @@ defineClass('Camera', 'Instance', {
   props: {
     CFrame: ['CFrame', null], Focus: ['CFrame', null], FieldOfView: ['number', 70], CameraType: ['Enum.CameraType', 'Custom'],
     CameraSubject: ['Instance', null], ViewportSize: ['Vector2', [1, 1]], NearPlaneZ: ['number', -0.1],
+    // DiagonalFieldOfView and MaxAxisFieldOfView (classes/Camera.yaml): FieldOfView (vertical) seen across the viewport's
+    // diagonal and its longer side; setting one sets FieldOfView (DataModel.set; read: readout). FieldOfViewMode, HeadLocked,
+    // HeadScale, VRTiltAndRollEnabled: kept (OURS: a resize keeps the vertical field of view; no VR).
+    DiagonalFieldOfView: ['number', 88.8765335], MaxAxisFieldOfView: ['number', 70], FieldOfViewMode: ['Enum.FieldOfViewMode', 'Vertical'],
+    HeadLocked: ['bool', true], HeadScale: ['number', 1], VRTiltAndRollEnabled: ['bool', false],
   },
   methods: {
+    // SetRoll (Scriptable only, else a warning; lost when CameraType leaves Scriptable): a turn about the camera's Z kept
+    // beside CFrame; GetRoll gives it back; GetRenderCFrame is CFrame with it (runtime/camera.js draws that).
+    GetRoll(self) { return [self.roll || 0]; },
+    SetRoll(self, r) {
+      if (enumName(self.props.CameraType) !== 'Scriptable') { console.warn('Camera:SetRoll works only while CameraType is Scriptable'); return []; }
+      self.roll = +r || 0; self.dm.notify(self, 'Roll'); return [];
+    },
+    GetRenderCFrame(self) { return [renderCFrame(self)]; },
+    // GetPartsObscuringTarget(castPoints, ignoreList): the parts in the way of the lines from the camera to the points
+    // (each line cast again past what it hit; queryable parts, as Raycast's; OURS: CanCollide doesn't matter).
+    GetPartsObscuringTarget(self, points, ignore) {
+      const list = (points instanceof LuaTable ? points.list() : points || []).filter(p => p instanceof V3);
+      const skip = (ignore instanceof LuaTable ? ignore.list() : ignore || []).filter(i => i instanceof Instance);
+      const cf = self.props.CFrame || new CF(), o = new V3(cf.x, cf.y, cf.z), found = new Set();
+      for (const p of list) {
+        const filter = [...skip];
+        for (let k = 0; k < 64; k++) {
+          const [hit] = self.dm.raycast(o, new V3(p.x - o.x, p.y - o.y, p.z - o.z), { filter: [...filter, ...found] });
+          if (!hit || hit.ClassName === 'Terrain') break;
+          found.add(hit); filter.push(hit);
+        }
+      }
+      return [[...found]];
+    },
+    // ZoomToExtents(boxCFrame, boxSize): the camera keeps its direction and moves back from the box's centre until the
+    // box's bounding sphere fits the narrower field of view (OURS: the page doesn't give the fit).
+    ZoomToExtents(self, cf, size) {
+      if (!(cf instanceof CF) || !(size instanceof V3)) throw new Error('Unable to cast value to CFrame');
+      const P = self.props, cam = P.CFrame || new CF(), m = cam.m, a = P.ViewportSize.x / P.ViewportSize.y;
+      const v = P.FieldOfView * Math.PI / 180, h = 2 * Math.atan(Math.tan(v / 2) * a), r = Math.hypot(size.x, size.y, size.z) / 2;
+      const dist = r / Math.sin(Math.min(v, h) / 2), back = [m[5], m[8], m[11]];
+      self.dm.set(self, 'CFrame', cam.withPosition(cf.x + back[0] * dist, cf.y + back[1] * dist, cf.z + back[2] * dist));
+      self.dm.set(self, 'Focus', new CF([cf.x, cf.y, cf.z, 1, 0, 0, 0, 1, 0, 0, 0, 1]));
+      return [];
+    },
     WorldToViewportPoint(self, p) { return cameraProject(self, p, 0); },
     WorldToScreenPoint(self, p) { return cameraProject(self, p, GUI_INSET_PX); },
     // The engine half of ViewportPointToRay / ScreenPointToRay (luau/lib_raycast.h builds the Ray).
@@ -1372,6 +1424,10 @@ defineClass('Camera', 'Instance', {
   },
 });
 const GUI_INSET_PX = 58; // Roblox's top bar (runtime/gui.js GUI_INSET)
+export function renderCFrame(cam) { const cf = cam.props.CFrame || new CF(); return cam.roll ? cf.mul(CF.fromOrientation(0, 0, 0, 0, 0, cam.roll * 180 / Math.PI)) : cf; }
+// FieldOfView (vertical, degrees) and the diagonal and longer-side ones, for a viewport W x H.
+const fovs = (v, W, H) => { const t = Math.tan(v * Math.PI / 360), a = W / H, deg = x => Math.atan(x) * 360 / Math.PI; return { diagonal: deg(t * Math.hypot(1, a)), maxAxis: a >= 1 ? deg(t * a) : v }; };
+const fovFrom = (key, f, W, H) => { const t = Math.tan(f * Math.PI / 360), a = W / H; return Math.atan(key === 'DiagonalFieldOfView' ? t / Math.hypot(1, a) : a >= 1 ? t / a : t) * 360 / Math.PI; };
 function cameraProject(cam, p, inset) {
   const P = cam.props, m = (P.CFrame || new CF()).m, W = P.ViewportSize.x, H = P.ViewportSize.y;
   const d = [p.x - m[0], p.y - m[1], p.z - m[2]];
@@ -2516,6 +2572,9 @@ export class DataModel {
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
     if (key === 'FontSize' && 'TextSize' in inst.props) { const n = +String(enumName(value)).replace('Size', ''); if (n > 0) this.set(inst, 'TextSize', n); }
+    if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView') && typeof value === 'number') { const V = inst.props.ViewportSize; return this.set(inst, 'FieldOfView', fovFrom(key, value, V.x, V.y)); }
+    if (inst.ClassName === 'Camera' && key === 'CameraType' && enumName(value) !== 'Scriptable' && inst.roll) { inst.roll = 0; this.notify(inst, 'Roll'); }
+    if (key === 'CornerRadius' && inst.ClassName === 'UICorner') for (const k of ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius']) this.set(inst, k, value);
     if (inst.ClassName === 'Humanoid' && key === 'Health') value = Math.min(Math.max(value, 0), inst.props.MaxHealth); // as Roblox clamps it
     if (inst.ClassName === 'TrussPart' && key === 'Size' && value instanceof V3) value = trussSize(value); // 2 x 2 x n
     if (inst.ClassName === 'Lighting' && (key === 'ClockTime' || key === 'TimeOfDay')) {
@@ -2605,6 +2664,8 @@ export class DataModel {
     }
     if (inst.ClassName === 'Model' && key === 'WorldPivot' && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
+    if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
+    if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
     if (inst.ClassName === 'Workspace' && key === 'DistributedGameTime') inst.props.DistributedGameTime = this.clock || 0;

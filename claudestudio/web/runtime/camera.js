@@ -17,7 +17,7 @@ import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { Ray } from '@babylonjs/core/Culling/ray.js';
 import { CF } from '../cframe.js';
-import { V2 } from '../datamodel.js';
+import { V2, renderCFrame } from '../datamodel.js';
 
 const DEG = Math.PI / 180;
 export const CAMERA = {
@@ -187,8 +187,9 @@ export class CameraSync {
   apply() {
     const c = this.current(), cam = this.follow.cam; if (!c) return;
     cam.fov = c.props.FieldOfView * Math.PI / 180;
-    const cf = c.props.CFrame;
-    if (!cf || cf === this.written) { if (this.rolled) { cam.upVector = Vector3.Up(); this.rolled = false; } return; }
+    const base = c.props.CFrame;
+    if (!base || (base === this.written && !c.roll)) { if (this.rolled) { cam.upVector = Vector3.Up(); this.rolled = false; } return; }
+    const cf = c.roll ? renderCFrame(c) : base; // (Camera:SetRoll: drawn turned about the view's axis)
     const m = cf.m, pos = new Vector3(m[0], m[1], m[2]), up = new Vector3(m[4], m[7], m[10]), back = new Vector3(m[5], m[8], m[11]);
     // ArcRotateCamera: orbit 1 stud out from a target ahead, its up the CFrame's (so roll is kept).
     cam.upVector = up; this.rolled = true;
