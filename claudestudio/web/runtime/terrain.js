@@ -1,6 +1,6 @@
 // workspace.Terrain drawn and solid: each 64-stud chunk of terrain/voxels.js
 // meshed by terrain/mesher.js into ground (vertex colours from the material
-// colours, a static Havok mesh collider) and water (see-through, WaterColor
+// colours, textured with the material's own map: see TerrainMaps; a static Havok mesh collider) and water (see-through, WaterColor
 // and WaterTransparency, no collider). Chunks a change touched are remeshed
 // before the next physics step or frame, whichever comes first, so a script's
 // fill is solid on the next step and a burst of fills remeshes once.
@@ -10,7 +10,61 @@ import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.js';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate.js';
 import { PhysicsShapeType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
+import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { meshChunk } from '../terrain/mesher.js';
+import { TERRAIN_MATERIALS } from '../terrain/voxels.js';
+import { TEXTURED } from './materialtiles.js';
+
+// Terrain's textures (OURS: Roblox's terrain textures aren't open): each terrain material's greyscale albedo map from
+// assets/materials (the parts' CC0 maps, runtime/materialtiles.js), one layer each of a texture array, laid on
+// triplanar in world studs at the material's tile and multiplied into the vertex colour as parts do (0.5 in the map is
+// the material's colour). A triangle takes one material, its mesher's (the dominant one at its last vertex); colours
+// still blend across. Layers with no map stay neutral. Normal and roughness maps aren't laid on yet.
+const MAP = 512, NEUTRAL = 186; // 186: 0.5 linear in the maps' encoding (no change)
+export const TERRAIN_TILES = TERRAIN_MATERIALS.map(m => (TEXTURED[m] ? TEXTURED[m].tile : 8));
+const loadImage = url => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
+async function terrainLayers() {
+  const data = new Uint8Array(MAP * MAP * TERRAIN_MATERIALS.length).fill(NEUTRAL);
+  const imgs = await Promise.all(TERRAIN_MATERIALS.map(m => TEXTURED[m] ? loadImage(`../assets/materials/${m}/albedo.jpg`) : null));
+  const c = document.createElement('canvas'); c.width = c.height = MAP;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  imgs.forEach((im, i) => {
+    if (!im) return;
+    g.drawImage(im, 0, 0, MAP, MAP);
+    const px = g.getImageData(0, 0, MAP, MAP).data, o = i * MAP * MAP;
+    for (let k = 0; k < MAP * MAP; k++) data[o + k] = px[k * 4];
+  });
+  return { data, loaded: imgs.filter(Boolean).length };
+}
+class TerrainMaps extends MaterialPluginBase {
+  constructor(material) { super(material, 'TerrainMaps', 200, { TERRAINMAPS: false }); this.tex = null; this._enable(true); }
+  setTexture(t) { this.tex = t; this.markAllDefinesAsDirty(); }
+  prepareDefines(defines) { defines.TERRAINMAPS = !!this.tex; }
+  getClassName() { return 'TerrainMaps'; }
+  getSamplers(samplers) { samplers.push('terrainMaps'); }
+  getAttributes(attributes) { attributes.push('terrainMat'); }
+  bindForSubMesh(ubo) { if (this.tex) ubo.setTexture('terrainMaps', this.tex); }
+  getCustomCode(type) {
+    if (type === 'vertex') return {
+      CUSTOM_VERTEX_DEFINITIONS: '#ifdef TERRAINMAPS\nattribute float terrainMat;\nflat varying float vTerrainMat;\n#endif',
+      CUSTOM_VERTEX_MAIN_END: '#ifdef TERRAINMAPS\nvTerrainMat = terrainMat;\n#endif',
+    };
+    const n = TERRAIN_TILES.length;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef TERRAINMAPS\nuniform highp sampler2DArray terrainMaps;\nflat varying float vTerrainMat;\nconst float TERRAIN_TILES[${n}] = float[${n}](${TERRAIN_TILES.map(t => t.toFixed(1)).join(', ')});\n#endif`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: `#ifdef TERRAINMAPS
+{
+  vec3 tp = vPositionW / TERRAIN_TILES[int(vTerrainMat + 0.5)];
+  vec3 tw = pow(abs(normalize(vNormalW)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
+  float tg = texture(terrainMaps, vec3(tp.zy, vTerrainMat)).r * tw.x + texture(terrainMaps, vec3(tp.xz, vTerrainMat)).r * tw.y + texture(terrainMaps, vec3(tp.xy, vTerrainMat)).r * tw.z;
+  surfaceAlbedo *= pow(tg, 2.2) * 2.0;
+}
+#endif`,
+    };
+  }
+}
 
 const FRICTION = 0.4; // UNSURE: one value for all terrain materials (Roblox's differ per material)
 
@@ -20,6 +74,12 @@ export class TerrainView {
     this.chunks = new Map(); // "cx,cy,cz" -> { solid, water, agg }
     this.solidMat = new PBRMaterial('terrain', scene);
     this.solidMat.albedoColor = Color3.White(); this.solidMat.roughness = 0.92; this.solidMat.metallic = 0;
+    this.maps = new TerrainMaps(this.solidMat); this.mapsLoaded = 0; // (tests: how many layers have a map)
+    this.ready = terrainLayers().then(({ data, loaded }) => { // (tools/play.mjs waits on it before a golden)
+      const tex = new RawTexture2DArray(data, MAP, MAP, TERRAIN_MATERIALS.length, 6 /* TEXTUREFORMAT_R */, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+      tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; tex.anisotropicFilteringLevel = 8;
+      this.maps.setTexture(tex); this.mapsLoaded = loaded;
+    });
     this.waterMat = new PBRMaterial('terrainWater', scene);
     this.waterMat.metallic = 0; this.waterMat.roughness = 0.08; this.waterMat.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; this.waterMat.backFaceCulling = false;
     dm.watch((inst, key) => { if (inst === this.terrain() && /^Water/.test(key)) this.waterLook(); });
@@ -60,6 +120,7 @@ export class TerrainView {
     for (let i = 0; i < lin.length; i++) lin[i] = i % 4 === 3 ? a.colors[i] : Math.pow(a.colors[i], 2.2);
     vd.positions = a.positions; vd.normals = a.normals; vd.colors = lin; vd.indices = a.indices;
     vd.applyToMesh(mesh);
+    if (a.materials) mesh.setVerticesData('terrainMat', Float32Array.from(a.materials), false, 1); // each vertex's material (TerrainMaps)
     mesh.material = mat; mesh.useVertexColors = true; mesh.hasVertexAlpha = false;
     mesh.metadata = { instance: t };
     return mesh;

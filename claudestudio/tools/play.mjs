@@ -68,6 +68,13 @@ const api = {
   // { text: true } for GUI shots: text antialiasing at edges doesn't count (golden.mjs).
   async golden(name, opts = {}) {
     if (noShots) return;
+    // Terrain's maps load asynchronously (runtime/terrain.js): wait for them and its shader before a shot of terrain,
+    // stepping frames only if it wasn't ready yet.
+    const terrainReady = () => page.evaluate(g => { const v = window[g] && window[g].world && window[g].world.terrain; return !v || [...v.chunks.values()].every(e => !e.solid || e.solid.isReady(true)); }, G);
+    if (await page.evaluate(g => { const v = window[g] && window[g].world && window[g].world.terrain; return v && v.chunks.size ? v.ready.then(() => true) : false; }, G) && !(await terrainReady())) {
+      for (let i = 0; i < 60 && !(await terrainReady()); i++) await api.frames(1);
+      await api.frames(1);
+    }
     const buf = await page.screenshot({ timeout: 300000 });
     const r = checkGolden(path.join('goldens/play', name + variant + '.png'), buf, { update: args.includes('--update'), diffBase: path.join(outDir, name + variant), text: !!opts.text });
     if (r.saved) console.log('golden saved', name);

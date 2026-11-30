@@ -9,7 +9,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { dab, restore, BRUSHES } from '../terrain/brush.js';
 import { TERRAIN_MATERIALS } from '../terrain/voxels.js';
 
-const TINT = { add: [0.2, 0.8, 0.3], subtract: [0.9, 0.3, 0.2], paint: [0.3, 0.5, 1], smooth: [0.9, 0.8, 0.3], flatten: [0.8, 0.4, 0.9] };
+const TINT = { add: [0.2, 0.8, 0.3], subtract: [0.9, 0.3, 0.2], paint: [0.95, 0.72, 0.3], smooth: [0.55, 0.75, 0.5], flatten: [0.8, 0.4, 0.9] }; // per tool (OURS; Paint not Roblox Studio's blue)
 const LABEL = { add: 'Add', subtract: 'Subtract', paint: 'Paint', smooth: 'Smooth', flatten: 'Flatten' };
 
 export class TerrainTools {
