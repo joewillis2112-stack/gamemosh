@@ -4,6 +4,10 @@
 // UserGameSettings.SavedQualityLevel (runtime/graphics.js follows it). F10 and Shift+F10 step the
 // level in Manual, as Roblox's GraphicsQualityChangeRequest does. Opened with Esc or the menu
 // button (top left, in the top bar's place); while open, the game's keys and touches stay out.
+// Reset Character (SettingsHub.lua, ResetCharacter.lua at v0.748): a button, or R while the menu is open, asks "Are you
+// sure you want to reset your character?" with Reset and Don't Reset; Reset calls onReset (web/play.js: the Humanoid's
+// Health to 0, or ResetButtonCallback's BindableEvent fired) and closes the menu. Greyed and inert while
+// SetCore("ResetButtonCallback", false) (setResetEnabled).
 // Ours: the look (Roblox's SettingsHub art isn't open), a single page, sizes for fingers.
 const FAMILY = "'Nunito', Arimo, sans-serif";
 
@@ -51,6 +55,22 @@ export class Menu {
     q.append(this.minus = arrow('−', () => this.setSlider(this.slider - 1)), bars, this.plus = arrow('+', () => this.setSlider(this.slider + 1)));
     qRow.appendChild(q);
 
+    // Reset Character, and its confirmation in the panel's place.
+    const reset = this.resetButton = document.createElement('button'); reset.textContent = 'Reset Character';
+    Object.assign(reset.style, { marginTop: '14px', width: '100%', height: '44px', border: '1px solid rgba(255,255,255,0.35)', borderRadius: '10px', background: 'transparent', color: '#fff', fontSize: '17px', fontWeight: '600', cursor: 'pointer', fontFamily: FAMILY });
+    reset.addEventListener('click', e => { e.stopPropagation(); this.askReset(); });
+    panel.appendChild(reset);
+    const confirm = this.confirm = document.createElement('div');
+    Object.assign(confirm.style, { width: 'min(560px, calc(100% - 24px))', background: 'rgba(25,27,29,0.96)', borderRadius: '12px', padding: '22px 18px', boxSizing: 'border-box', display: 'none', textAlign: 'center' });
+    confirm.innerHTML = `<div style="font-size:22px;font-weight:700;margin-bottom:18px">Are you sure you want to reset your character?</div>`;
+    const choice = document.createElement('div'); Object.assign(choice.style, { display: 'flex', gap: '10px' });
+    const pick = (text, primary, fn) => { const b = document.createElement('button'); b.textContent = text; Object.assign(b.style, { flex: '1', height: '48px', border: 'none', borderRadius: '10px', background: primary ? '#fff' : 'rgba(255,255,255,0.14)', color: primary ? '#111' : '#fff', fontSize: '18px', fontWeight: '700', cursor: 'pointer', fontFamily: FAMILY }); b.addEventListener('click', e => { e.stopPropagation(); fn(); }); return b; };
+    choice.append(this.resetYes = pick('Reset', true, () => this.doReset()), this.resetNo = pick("Don't Reset", false, () => this.showPage(false)));
+    confirm.appendChild(choice);
+    shade.appendChild(confirm);
+    this.panel = panel;
+    this.resetEnabled = true;
+
     const resume = this.resume = document.createElement('button'); resume.textContent = 'Resume';
     Object.assign(resume.style, { marginTop: '14px', width: '100%', height: '48px', border: 'none', borderRadius: '10px', background: '#fff', color: '#111', fontSize: '18px', fontWeight: '700', cursor: 'pointer', fontFamily: FAMILY });
     resume.addEventListener('click', e => { e.stopPropagation(); this.toggle(false); });
@@ -67,7 +87,7 @@ export class Menu {
       if (typing(e)) return;
       if (e.code === 'Escape' && !e.repeat) { e.preventDefault(); this.toggle(); }
       else if (e.code === 'F10') { e.preventDefault(); if (this.graphics.manager.level) this.setSlider(this.slider + (e.shiftKey ? -1 : 1)); }
-      else if (this.open) { e.stopImmediatePropagation(); }
+      else if (this.open) { e.stopImmediatePropagation(); if (e.code === 'KeyR' && !e.repeat) this.askReset(); }
     }, { capture: true });
     addEventListener('keyup', e => { if (this.open && !typing(e)) e.stopImmediatePropagation(); }, { capture: true });
     graphics.onChange = () => this.draw();
@@ -76,10 +96,17 @@ export class Menu {
 
   toggle(open = !this.open) {
     this.open = open;
+    this.showPage(false);
     this.el.style.display = open ? 'flex' : 'none';
     if (open && this.onOpen) this.onOpen(); // the game drops held keys
     this.draw();
   }
+  // The confirmation in the panel's place (true), or the panel (false).
+  showPage(confirming) { this.confirming = confirming; this.confirm.style.display = confirming ? 'block' : 'none'; this.panel.style.display = confirming ? 'none' : 'block'; }
+  askReset() { if (this.resetEnabled) this.showPage(true); }
+  doReset() { this.toggle(false); if (this.onReset) this.onReset(); }
+  /** SetCore("ResetButtonCallback", false) greys the button out; true or a BindableEvent bring it back. */
+  setResetEnabled(on) { this.resetEnabled = on; Object.assign(this.resetButton.style, { opacity: on ? '1' : '0.4', cursor: on ? 'pointer' : 'default' }); this.resetButton.disabled = !on; }
   setMode(m) {
     if (m === 'Automatic') this.graphics.setLevel(0);
     else this.graphics.setLevel(this.slider);

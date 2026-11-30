@@ -12,6 +12,11 @@
 // - CFrame: lookAlong, fromRotationBetweenVectors, fromEulerAngles(rx, ry, rz, order),
 //   :ToEulerAngles(order), :AngleBetween(other).
 // - Font: Roblox's font datatype (see its section below).
+// - PhysicalProperties (datatypes/PhysicalProperties.yaml): new(material) (the material's own: asked of the engine,
+//   web/datamodel.js), new(density, friction, elasticity[, frictionWeight, elasticityWeight[, acousticAbsorption]]),
+//   each clamped to its documented range (weights 1 and absorption 0 when not given: OURS, the page doesn't say);
+//   Density, Friction, Elasticity, FrictionWeight, ElasticityWeight, AcousticAbsorption. tostring lists the six in that
+//   order (OURS, UNSURE: Roblox's form). Crosses to JS as T_PHYSPROPS.
 // Included by binding.cpp after Color3, CFrame, Vector2 and EnumItem.
 #include "brickcolor_table.h"
 
@@ -321,6 +326,43 @@ static int font_tostring(lua_State* L) {
     lua_pushstring(L, s.c_str()); return 1;
 }
 
+// ------------------------------------------------------------------ PhysicalProperties
+static const char* PHYSPROPS_MT = "PhysicalProperties";
+struct PhysProps { double d, f, e, fw, ew, aa; };
+static double clampd(double v, double lo, double hi) { return v != v ? lo : v < lo ? lo : v > hi ? hi : v; }
+static void push_physprops(lua_State* L, double d, double f, double e, double fw, double ew, double aa) {
+    PhysProps* p = (PhysProps*)lua_newuserdata(L, sizeof(PhysProps));
+    *p = { clampd(d, 0.0001, 100), clampd(f, 0, 2), clampd(e, 0, 1), clampd(fw, 0, 100), clampd(ew, 0, 100), clampd(aa, 0, 1) };
+    luaL_getmetatable(L, PHYSPROPS_MT); lua_setmetatable(L, -2);
+}
+EM_JS(int, js_physprops_of, (const char* name), { return Module.studio.physPropsOf(UTF8ToString(name)); });
+static int physprops_new(lua_State* L) {
+    if (EnumItem* m = to_enum(L, 1)) {
+        if (strcmp(m->type, "Material")) luaL_error(L, "invalid argument #1 to 'new' (Enum.Material expected)");
+        if (!js_physprops_of(m->name)) luaL_error(L, "invalid argument #1 to 'new' (no physical properties for Enum.Material.%s)", m->name);
+        push_ret(L, 0, 0, ""); return 1;
+    }
+    double d = luaL_checknumber(L, 1), f = luaL_checknumber(L, 2), e = luaL_checknumber(L, 3);
+    double fw = luaL_optnumber(L, 4, 1), ew = luaL_optnumber(L, 5, 1), aa = luaL_optnumber(L, 6, 0);
+    push_physprops(L, d, f, e, fw, ew, aa); return 1;
+}
+static int physprops_index(lua_State* L) {
+    PhysProps* p = check_ud<PhysProps>(L, 1, PHYSPROPS_MT); const char* k = luaL_checkstring(L, 2);
+    if (!strcmp(k, "Density")) { lua_pushnumber(L, p->d); return 1; }
+    if (!strcmp(k, "Friction")) { lua_pushnumber(L, p->f); return 1; }
+    if (!strcmp(k, "Elasticity")) { lua_pushnumber(L, p->e); return 1; }
+    if (!strcmp(k, "FrictionWeight")) { lua_pushnumber(L, p->fw); return 1; }
+    if (!strcmp(k, "ElasticityWeight")) { lua_pushnumber(L, p->ew); return 1; }
+    if (!strcmp(k, "AcousticAbsorption")) { lua_pushnumber(L, p->aa); return 1; }
+    luaL_error(L, "%s is not a valid member of PhysicalProperties", k); return 0;
+}
+static int physprops_eq(lua_State* L) { PhysProps* a = to_ud<PhysProps>(L, 1, PHYSPROPS_MT); PhysProps* b = to_ud<PhysProps>(L, 2, PHYSPROPS_MT); lua_pushboolean(L, a && b && !memcmp(a, b, sizeof *a)); return 1; }
+static int physprops_tostring(lua_State* L) {
+    PhysProps* p = check_ud<PhysProps>(L, 1, PHYSPROPS_MT);
+    std::string s = fmt_num(p->d) + ", " + fmt_num(p->f) + ", " + fmt_num(p->e) + ", " + fmt_num(p->fw) + ", " + fmt_num(p->ew) + ", " + fmt_num(p->aa);
+    lua_pushstring(L, s.c_str()); return 1;
+}
+
 static void register_more_types(lua_State* L) {
     struct MM { const char* k; lua_CFunction f; };
     auto meta = [&](const char* name, std::initializer_list<MM> mm) {
@@ -334,11 +376,13 @@ static void register_more_types(lua_State* L) {
     meta(RECT_MT, { { "__index", rect_index }, { "__newindex", ro_newindex }, { "__eq", rect_eq }, { "__tostring", rect_tostring } });
     meta(REGION3_MT, { { "__index", region3_index }, { "__newindex", ro_newindex }, { "__tostring", region3_tostring } });
     meta(FONT_MT, { { "__index", font_index }, { "__newindex", font_newindex }, { "__eq", font_eq }, { "__tostring", font_tostring } });
+    meta(PHYSPROPS_MT, { { "__index", physprops_index }, { "__newindex", ro_newindex }, { "__eq", physprops_eq }, { "__tostring", physprops_tostring } });
     lua_newtable(L);
     fns({ { "new", bc_new }, { "palette", bc_palette }, { "random", bc_random }, { "White", bc_white }, { "Gray", bc_gray }, { "DarkGray", bc_darkgray },
           { "Black", bc_black }, { "Red", bc_red }, { "Yellow", bc_yellow }, { "Green", bc_green }, { "Blue", bc_blue } });
     lua_setglobal(L, "BrickColor");
     lua_newtable(L); fns({ { "new", rect_new } }); lua_setglobal(L, "Rect");
+    lua_newtable(L); fns({ { "new", physprops_new } }); lua_setglobal(L, "PhysicalProperties");
     lua_newtable(L); fns({ { "new", region3_new } }); lua_setglobal(L, "Region3");
     lua_newtable(L); fns({ { "new", font_new }, { "fromEnum", font_fromEnum }, { "fromName", font_fromName }, { "fromId", font_fromId } }); lua_setglobal(L, "Font");
     lua_getglobal(L, "Vector3"); fns({ { "FromNormalId", vec_fromNormalId }, { "FromAxis", vec_fromAxis } }); lua_pop(L, 1);

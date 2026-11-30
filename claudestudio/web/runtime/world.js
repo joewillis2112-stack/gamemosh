@@ -12,9 +12,8 @@ import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShapeConvexHull } from '@babylonjs/core/Physics/v2/physicsShape.js';
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { partShape } from './shapes.js';
-import { PHYSICAL } from './physprops.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3 } from '../datamodel.js';
+import { isA, CF, V3, physicalOf } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -741,8 +740,8 @@ export class World {
     // friction and elasticity per material. Roblox combines two parts' values
     // by their weights; Havok can't weight, so this uses the plain mean, which
     // is exact when both weights are 1 (most materials) and not for Ice, Sand,
-    // Rubber and a few others.
-    const [density, elasticity, , friction] = PHYSICAL[P.Material] || PHYSICAL.Plastic, S = P.Size;
+    // Rubber and a few others. CustomPhysicalProperties replace the material's.
+    const [density, elasticity, , friction] = physicalOf(inst), S = P.Size;
     const volume = e.meshPart ? e.meshPart.volume * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
     const mass = e.fixed ? 0 : density * volume;
     e.agg = new PhysicsAggregate(e.mesh, type, { mass, friction, restitution: elasticity }, this.scene);
@@ -777,6 +776,7 @@ export class World {
       case 'CollisionGroup': return this.regroup(inst);
       case 'Color': this.updateMaterial(inst, e); return e.special && this.specialLook(inst, e);
       case 'Material': this.updateMaterial(inst, e); if (e.special) this.specialLook(inst, e); return this.body(inst, e); // looks and physics both change
+      case 'CustomPhysicalProperties': return this.body(inst, e);
       case 'Transparency': return this.visibility(inst, e);
       case 'CFrame':
         this.transform(inst, e);
@@ -873,7 +873,7 @@ export class World {
   // elasticity. A Massless part adds (almost) nothing.
   shapeOf(inst, e) {
     const P = inst.props, S = P.Size, wedge = inst.ClassName === 'WedgePart' || P.Shape === 'Wedge';
-    const [density, elasticity, , friction] = PHYSICAL[P.Material] || PHYSICAL.Plastic;
+    const [density, elasticity, , friction] = physicalOf(inst);
     let s;
     if (P.Shape === 'Ball') s = new PhysicsShapeSphere(Vector3.Zero(), Math.min(S.x, S.y, S.z) / 2, this.scene);
     else if (wedge || P.Shape === 'Cylinder' || (e.meshPart && e.meshPart.render.length && P.CollisionFidelity !== 'Box')) { e.mesh.computeWorldMatrix(true); s = new PhysicsShapeConvexHull(e.mesh, this.scene); }
@@ -907,6 +907,7 @@ export class World {
     if (old) { lv = old.body.getLinearVelocity(); av = old.body.getAngularVelocity(); old.body.dispose(); for (const c of old.children) c.dispose(); old.shape.dispose(); old.node.dispose(); this.compounds.delete(root); }
     const a = this.dm.assemblies.assemblyOf(root);
     if (!a || a.root !== root || a.parts.length < 2 || a.anchored || root.destroyed || !this.inWorkspace(root) || !this.scene.getPhysicsEngine()) return;
+    if (root.isCharacter) return; // a character's assembly: its controller moves it; parts joined to it are placed (runtime/accessories.js)
     const rc = root.props.CFrame, [rx, ry, rz, rw] = rc.toQuat(), inv = rc.inverse();
     const node = new TransformNode(root.Name + '/assembly', this.scene);
     node.position.set(rc.x, rc.y, rc.z); node.rotationQuaternion = new Quaternion(rx, ry, rz, rw);

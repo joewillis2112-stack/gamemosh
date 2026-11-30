@@ -29,6 +29,7 @@ import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Tools } from './runtime/tools.js';
+import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
 import { Input } from './runtime/input.js';
 import { SoundPlayer } from './runtime/soundplayer.js';
@@ -37,6 +38,8 @@ import { Ribbons } from './runtime/ribbons.js';
 import { LegacyEffects } from './runtime/legacyeffects.js';
 import { Prompts } from './runtime/prompts.js';
 import PROXIMITY_PROMPT_UI from './corescripts/proximityprompt.js';
+import SETCORE_SCRIPT from './corescripts/setcore.js';
+import NOTIFICATION_SCRIPT from './corescripts/notifications.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -209,6 +212,7 @@ async function main() {
   await lighting.settled(); // the sky drawn into the environment for the starting time
   const controls = new Controls(canvas, camera);
   const tools = new Tools(dm, world, players); // Tools held, picked up, dropped and used (runtime/tools.js)
+  const accessories = new Accessories(dm, world); // Accessories worn (runtime/accessories.js)
   const mouse = new PlayerMouse(dm, canvas, players); // Player:GetMouse()
   tools.mouseFor = model => (players.hasCharacter && model === players.model && players.player ? dm.mouseOf(players.player) : null); // (Tool.Equipped's argument: the player's Mouse; an NPC's tool gets nil)
   controls.onActivate = (down, x, y, touch) => { if (touch) mouse.touch(down, x, y); tools.activate(null, down); }; controls.onDrop = () => tools.drop();
@@ -229,6 +233,18 @@ async function main() {
   const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
   const prompts = new Prompts(dm, players, { isTouch: controls.isTouch }); // ProximityPrompts shown, held, triggered (runtime/prompts.js)
   vm.run('ProximityPrompt', PROXIMITY_PROMPT_UI); // their default UI: Roblox's own CoreScript (web/corescripts)
+  // CoreGui.RobloxGui for the CoreScripts' own UI (drawn over the player's: runtime/gui.js); StarterGui:SetCore's entries.
+  { const robloxGui = dm.create('ScreenGui'); Object.assign(robloxGui.props, { Name: 'RobloxGui', ResetOnSpawn: false, DisplayOrder: 10 }); dm.setParent(robloxGui, dm.service('CoreGui')); }
+  vm.run('SetCore', SETCORE_SCRIPT);
+  vm.run('NotificationScript2', NOTIFICATION_SCRIPT); // SendNotification: Roblox's own CoreScript (web/corescripts)
+  dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
+  // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
+  // to 0; a BindableEvent is fired instead.
+  menu.onReset = () => {
+    const cb = dm.coreSettings.ResetButtonCallback;
+    if (cb === true) { const ch = players.model, hum = ch && ch.children.find(c => c.ClassName === 'Humanoid'); if (hum) dm.set(hum, 'Health', 0); }
+    else if (cb && cb.ClassName === 'BindableEvent') dm.fire(cb, 'Event', []);
+  };
   const sounds = new CharacterSounds(audio, player, camera);
   players.onDied = () => sounds.died();
 
@@ -276,6 +292,7 @@ async function main() {
     players.postStep(t);
     prompts.update(dt);
     tools.update(dt); // held tools in their hands, pickups
+    accessories.update(); // worn accessories where their welds hold them
     mouse.update();
     world.syncFromPhysics();
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
@@ -326,7 +343,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

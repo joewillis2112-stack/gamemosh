@@ -8,7 +8,7 @@
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
 // type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, EnumItem, ENUMS, isA, propertiesOf, attributeType } from './datamodel.js';
+import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, EnumItem, ENUMS, isA, propertiesOf, attributeType } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
@@ -20,8 +20,8 @@ const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'Replicate
 // (saved before FontFace) still loads (fontsAfterLoad).
 const DERIVED = new Set(['Position', 'Orientation', 'BrickColor', 'Font']);
 // A Model's WorldPivot is its bounding box's centre until a script sets it: saved only once set. BodyColors' BrickColor
-// views are their Color3s.
-const derived = (inst, k) => (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
+// views are their Color3s; a text object's FontSize is a view of its TextSize.
+const derived = (inst, k) => (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
   || (DERIVED.has(k) && (k === 'BrickColor' ? 'Color' in inst.props : k === 'Font' ? 'FontFace' in inst.props : !!inst.props.CFrame));
 function fontsAfterLoad(inst, props) {
   if ('ContentText' in inst.props) inst.dm.syncContentText(inst); // (worked out from Text and RichText, not saved)
@@ -54,6 +54,7 @@ function encode(type, v, ids) {
     case 'NumberRange': return [v.min, v.max];
     case 'BrickColor': return v.number;
     case 'Font': return [v.family, v.weight, v.style];
+    case 'PhysicalProperties': return [v.density, v.friction, v.elasticity, v.frictionWeight, v.elasticityWeight, v.acousticAbsorption];
     case 'NumberSequence': case 'ColorSequence': return v.toString(); // Roblox's serialised form
     case 'Instance': return ids.has(v) ? { ref: ids.get(v) } : null;
     default: return type.startsWith('Enum.') ? (v.name || v) : undefined; // TweenInfo and other runtime-only types aren't saved
@@ -71,6 +72,7 @@ function decode(type, v) {
     case 'NumberRange': return new NumberRange(v[0], v[1]);
     case 'BrickColor': return BrickColor.byNumber(v);
     case 'Font': return new Font(v[0], v[1], v[2]);
+    case 'PhysicalProperties': return new PhysicalProperties(...v);
     case 'NumberSequence': return NumberSequence.parse(v);
     case 'ColorSequence': return ColorSequence.parse(v);
     default: return v;

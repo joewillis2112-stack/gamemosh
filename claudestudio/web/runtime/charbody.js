@@ -33,6 +33,26 @@ export const R6_JOINTS = [
   ['Right Hip', 'Torso', 'Torso', 'Right Leg', R(1, -1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0), R(0.5, 1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)],
 ];
 
+// The attachments accessories match by name (Humanoid:AddAccessory), in each part's own frame. R6: Roblox's default R6
+// character's, from memory (UNSURE). R15: the same names on R15's parts, placed on the drawn body's part sizes (OURS: its
+// parts aren't Roblox's meshes). Grip attachments are left to runtime/tools.js on R15 (its hand's grip is its own).
+const R6_ATTACHMENTS = {
+  HumanoidRootPart: { RootAttachment: [0, 0, 0] },
+  Head: { HairAttachment: [0, 0.6, 0], HatAttachment: [0, 0.6, 0], FaceFrontAttachment: [0, 0, -0.6], FaceCenterAttachment: [0, 0, 0] },
+  Torso: { NeckAttachment: [0, 1, 0], BodyFrontAttachment: [0, 0, -0.5], BodyBackAttachment: [0, 0, 0.5], LeftCollarAttachment: [-1, 1, 0], RightCollarAttachment: [1, 1, 0], WaistFrontAttachment: [0, -1, -0.5], WaistCenterAttachment: [0, -1, 0], WaistBackAttachment: [0, -1, 0.5] },
+  'Left Arm': { LeftShoulderAttachment: [0, 1, 0], LeftGripAttachment: [0, -1, 0] }, 'Right Arm': { RightShoulderAttachment: [0, 1, 0], RightGripAttachment: [0, -1, 0] },
+  'Left Leg': { LeftFootAttachment: [0, -1, 0] }, 'Right Leg': { RightFootAttachment: [0, -1, 0] },
+};
+function r15Attachments(size) { // size: part name -> [x, y, z] in studs
+  const out = { HumanoidRootPart: { RootAttachment: [0, 0, 0] } }, S = n => size[n] || [1, 1, 1];
+  const H = S('Head'), U = S('UpperTorso'), L = S('LowerTorso');
+  out.Head = { HairAttachment: [0, H[1] / 2, 0], HatAttachment: [0, H[1] / 2, 0], FaceFrontAttachment: [0, 0, -H[2] / 2], FaceCenterAttachment: [0, 0, 0] };
+  out.UpperTorso = { NeckAttachment: [0, U[1] / 2, 0], BodyFrontAttachment: [0, 0, -U[2] / 2], BodyBackAttachment: [0, 0, U[2] / 2], LeftCollarAttachment: [-U[0] / 2, U[1] / 2, 0], RightCollarAttachment: [U[0] / 2, U[1] / 2, 0] };
+  out.LowerTorso = { WaistFrontAttachment: [0, 0, -L[2] / 2], WaistCenterAttachment: [0, 0, 0], WaistBackAttachment: [0, 0, L[2] / 2] };
+  for (const s of ['Left', 'Right']) { out[s + 'UpperArm'] = { [s + 'ShoulderAttachment']: [0, S(s + 'UpperArm')[1] / 2, 0] }; out[s + 'Foot'] = { [s + 'FootAttachment']: [0, -S(s + 'Foot')[1] / 2, 0] }; }
+  return out;
+}
+
 // A node's world frame without its scale (the model is scaled to studs), as a CFrame.
 function nodeCF(n) {
   const m = n.computeWorldMatrix(true), s = new Vector3(), q = new Quaternion(), p = new Vector3();
@@ -63,8 +83,24 @@ export class CharacterBody {
       dm.setParent(j, byName[holder]);
       return { j, C0, C1, part0: byName[a], part1: byName[b], node: char.anim.byName(R6[b]) };
     });
+    this.attachments(R6_ATTACHMENTS);
     this.mapping();
   }
+  // Each part's named attachments (made once, placed again when the body changes size).
+  attachments(table) {
+    const { dm } = this;
+    this.atts = this.atts || new Map();
+    for (const [part, list] of Object.entries(table)) {
+      const p = this.parts[part]; if (!p) continue;
+      for (const [name, at] of Object.entries(list)) {
+        const cf = new CF([...at, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+        let a = this.atts.get(part + '/' + name);
+        if (!a) { a = dm.create('Attachment'); a.props.Name = name; dm.set(a, 'CFrame', cf); dm.setParent(a, p); this.atts.set(part + '/' + name, a); }
+        else if (!a.props.CFrame.equals(cf)) dm.set(a, 'CFrame', cf);
+      }
+    }
+  }
+  r15Sizes() { const out = {}; for (const [n, p] of Object.entries(this.parts)) out[n] = [p.props.Size.x, p.props.Size.y, p.props.Size.z]; return out; }
 
   // Node to part frames, from the rest pose with the character at the origin facing as the HRP's
   // CFrame says it does: part = node * map.
@@ -107,6 +143,7 @@ export class CharacterBody {
       dm.setParent(j, byName[b]);
       return { j, C0, C1, part0: byName[a], part1: byName[b], node: part.node, rigPart: part };
     });
+    this.attachments(r15Attachments(this.r15Sizes()));
     this.mapping(); // node to part frames at rest (the glTF's handedness and turn taken out)
     // A generated body's colours as Roblox keeps a character's: a BodyColors in the model (changing it
     // recolours the body: runtime/players.js).
@@ -124,6 +161,7 @@ export class CharacterBody {
     if (!this.isR15) return;
     const { dm, char } = this, k = char.modelScale, sc = c => new CF([c.x * k, c.y * k, c.z * k, ...c.m.slice(3)]);
     for (const [name, part] of char.rig) if (this.parts[name]) dm.set(this.parts[name], 'Size', new V3(...part.size.map(v => v * k)));
+    this.attachments(r15Attachments(this.r15Sizes()));
     for (const J of this.joints) {
       const part = char.rig.get(J.part1.props.Name);
       Object.assign(J, { C0: sc(part.c0), C1: sc(part.c1), node: part.node, rigPart: part });

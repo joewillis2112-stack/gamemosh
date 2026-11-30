@@ -3,12 +3,12 @@
 // changes (at most once a frame). Every edit is a command, so it can be undone.
 // Each Explorer row has Studio's + (Insert Object, under that row: onAdd); double-clicking a row
 // opens it (a script in the script editor: onOpen); a script's Properties offer Edit Script.
-import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, propertiesOf } from '../datamodel.js';
+import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, propertiesOf } from '../datamodel.js';
 
 // Studio shows these services in the Explorer, in this order (others it hides).
 const SHOWN = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'SoundService'];
 // Properties the panel doesn't offer (engine-written, or shown another way).
-const HIDDEN = new Set(['CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData']); // MeshData: edited in Edit Mode, not as text
+const HIDDEN = new Set(['FontSize', 'CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData']); // MeshData: edited in Edit Mode, not as text
 
 export class Explorer {
   constructor(el, dm, commands) {
@@ -125,7 +125,8 @@ export class Properties {
         const ks = i.props[key].k.map(([kt, kc]) => [kt, kc]); ks[first ? 0 : ks.length - 1] = [ks[first ? 0 : ks.length - 1][0], c]; tx.set(i, key, new ColorSequence(ks));
       }));
       this.dirty = true; return;
-    } else if (TEXT_TYPES[ty]) { try { value = TEXT_TYPES[ty].parse(t.value); } catch { value = null; } if (value == null) return this.dirty = true; } // not valid: shown again as it was
+    } else if (ty === 'PhysicalProperties' && !t.value.trim()) value = null; // (none: the Material's own)
+    else if (TEXT_TYPES[ty]) { try { value = TEXT_TYPES[ty].parse(t.value); } catch { value = null; } if (value == null) return this.dirty = true; } // not valid: shown again as it was
     else if (ty.startsWith('Enum.')) value = t.value;
     else return;
     this.commands.run('setProperty', { key, value });
@@ -144,6 +145,12 @@ const TEXT_TYPES = {
   Font: {
     show: f => `${(/^rbxasset:\/\/fonts\/families\/(.+)\.json$/.exec(f.family) || [0, f.family])[1]}, ${f.weight}, ${f.style}`,
     parse: s => { const [fam, w = 'Regular', st = 'Normal'] = String(s).split(',').map(x => x.trim()); if (!fam || !(w in ENUMS.FontWeight) || !(st in ENUMS.FontStyle)) return null; return new Font(/^rbxasset(id)?:\/\//.test(fam) ? fam : `rbxasset://fonts/families/${fam}.json`, w, st); },
+  },
+  // PhysicalProperties as 'Density, Friction, Elasticity, FrictionWeight, ElasticityWeight' (the weights may be left out:
+  // 1); empty: none (CustomPhysicalProperties off, the Material's own).
+  PhysicalProperties: {
+    show: p => [p.density, p.friction, p.elasticity, p.frictionWeight, p.elasticityWeight].map(fmt).join(', '),
+    parse: s => { const n = nums(s); return n.length === 3 || n.length === 5 ? new PhysicalProperties(...n) : null; },
   },
   UDim: { show: u => `{${fmt(u.s)}, ${u.o}}`, parse: s => { const n = nums(s); return n.length === 2 ? new UDim(n[0], n[1]) : null; } },
   UDim2: { show: u => `{${fmt(u.xs)}, ${u.xo}},{${fmt(u.ys)}, ${u.yo}}`, parse: s => { const n = nums(s); return n.length === 4 ? new UDim2(...n) : null; } },

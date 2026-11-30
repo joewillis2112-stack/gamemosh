@@ -29,14 +29,13 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Physics6DoFConstraint } from '@babylonjs/core/Physics/v2/physicsConstraint.js';
 import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeSphere } from '@babylonjs/core/Physics/v2/physicsShape.js';
-import { PHYSICAL } from './physprops.js';
 import { PhysicsConstraintAxis as AX, PhysicsConstraintMotorType as MOTOR, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
-import { isA, partMass } from '../datamodel.js';
+import { isA, partMass, physicalOf } from '../datamodel.js';
 
 const WATER_DRAG = 1.5; // per second, fully under (OURS)
 // A part's own mass (World's, density x volume), and the volume it displaces (that mass over its density).
 const partMassOf = p => partMass(p);
-const partMassVolume = p => partMass(p) / ((PHYSICAL[p.props.Material] || PHYSICAL.Plastic)[0]);
+const partMassVolume = p => partMass(p) / physicalOf(p)[0];
 
 const DEG = Math.PI / 180;
 const en = v => v && v.name || v;

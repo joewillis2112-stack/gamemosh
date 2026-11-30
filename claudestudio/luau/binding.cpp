@@ -20,7 +20,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -211,6 +211,7 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
         if (CSeq* q = to_ud<CSeq>(L, idx, COLORSEQ_MT)) { js_arg(T_COLORSEQ, q->n, colorseq_str(q).c_str(), 0, 0, 0); break; }
         if (BC* c = to_bc(L, idx)) { js_arg(T_BRICKCOLOR, BRICKCOLORS[c->i].number, nullptr, 0, 0, 0); break; }
         if (FontV* f = to_font(L, idx)) { js_arg(T_FONT, f->weight, f->family, f->style, 0, 0); break; }
+        if (PhysProps* p = to_ud<PhysProps>(L, idx, PHYSPROPS_MT)) { std::string k = fmt_num(p->ew) + "," + fmt_num(p->aa); js_arg(T_PHYSPROPS, p->d, k.c_str(), p->f, p->e, p->fw); break; }
         if (TI* t = to_ti(L, idx)) { std::string k = std::string(t->style) + "," + t->dir; js_arg(T_TWEENINFO, t->time, k.c_str(), t->repeat, t->reverses, t->delay); break; }
         if (EnumItem* e = to_enum(L, idx)) { std::string k = std::string(e->type) + "." + e->name; js_arg(T_ENUM, e->value, k.c_str(), 0, 0, 0); break; }
         luaL_error(L, "can't pass a %s to the engine", luaL_typename(L, idx));
@@ -280,6 +281,12 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_COLORSEQ: { char* q = js_ret_str(i); push_colorseq_str(L, q ? q : ""); free(q); break; }
     case T_BRICKCOLOR: push_bc(L, bc_of_number((int)js_ret_num(i))); break;
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
+    case T_PHYSPROPS: { // density in n, friction, elasticity and frictionWeight in v, "elasticityWeight,acousticAbsorption" in s
+        char* s = js_ret_str(i); double ew = 1, aa = 0;
+        if (s) { sscanf(s, "%lf,%lf", &ew, &aa); free(s); }
+        push_physprops(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2), ew, aa);
+        break;
+    }
     case T_TWEENINFO: {
         char* s = js_ret_str(i);
         std::string k = s ? s : "Quad,Out";
@@ -430,15 +437,17 @@ static int signal_wait(lua_State* L);
 
 static int signal_index(lua_State* L) {
     const char* key = luaL_checkstring(L, 2);
-    if (!strcmp(key, "Connect")) lua_pushcfunction(L, signal_connect, "Connect");
-    else if (!strcmp(key, "Wait")) lua_pushcfunction(L, signal_wait, "Wait");
+    // connect and wait: the deprecated lower-case names. Once: lib_callbacks.h's once (a connection that lets go first).
+    if (!strcmp(key, "Connect") || !strcmp(key, "connect")) lua_pushcfunction(L, signal_connect, "Connect");
+    else if (!strcmp(key, "Wait") || !strcmp(key, "wait")) lua_pushcfunction(L, signal_wait, "Wait");
+    else if (!strcmp(key, "Once")) { lua_getref(L, callbacks_ref); lua_getfield(L, -1, "once"); lua_remove(L, -2); }
     else luaL_error(L, "%s is not a valid member of RBXScriptSignal", key);
     return 1;
 }
 
 static int conn_index(lua_State* L) {
     const char* key = luaL_checkstring(L, 2);
-    if (!strcmp(key, "Disconnect")) lua_pushcfunction(L, conn_disconnect, "Disconnect");
+    if (!strcmp(key, "Disconnect") || !strcmp(key, "disconnect")) lua_pushcfunction(L, conn_disconnect, "Disconnect");
     else if (!strcmp(key, "Connected")) { int id = ((int*)luaL_checkudata(L, 1, CONN_MT))[0]; lua_pushboolean(L, id != 0 && js_connected(id)); }
     else luaL_error(L, "%s is not a valid member of RBXScriptConnection", key);
     return 1;

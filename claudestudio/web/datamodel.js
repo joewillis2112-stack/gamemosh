@@ -16,7 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -39,6 +39,24 @@ export class NumberRange {
     if (!(+min <= +max)) throw new Error('NumberRange: invalid range (min must be less than or equal to max)');
     this.min = f32(min); this.max = f32(max);
   }
+}
+// PhysicalProperties (datatypes/PhysicalProperties.yaml; the Luau side is luau/more_types.h): each value clamped to its
+// documented range. Material's own: PHYSICAL (runtime/physprops.js; AcousticAbsorption 0, OURS: not documented).
+const clampN = (v, lo, hi) => (v = +v, v !== v ? lo : v < lo ? lo : v > hi ? hi : v);
+export class PhysicalProperties {
+  constructor(density, friction, elasticity, frictionWeight = 1, elasticityWeight = 1, acousticAbsorption = 0) {
+    Object.assign(this, { density: clampN(density, 0.0001, 100), friction: clampN(friction, 0, 2), elasticity: clampN(elasticity, 0, 1),
+      frictionWeight: clampN(frictionWeight, 0, 100), elasticityWeight: clampN(elasticityWeight, 0, 100), acousticAbsorption: clampN(acousticAbsorption, 0, 1) });
+  }
+  static of(material) { const m = PHYSICAL[material]; return m ? new PhysicalProperties(m[0], m[3], m[1], m[4], m[2], 0) : null; }
+  equals(o) { return o instanceof PhysicalProperties && ['density', 'friction', 'elasticity', 'frictionWeight', 'elasticityWeight', 'acousticAbsorption'].every(k => this[k] === o[k]); }
+  toString() { return [this.density, this.friction, this.elasticity, this.frictionWeight, this.elasticityWeight, this.acousticAbsorption].join(', '); }
+}
+/** A part's physical properties as PHYSICAL lists them ([density, elasticity, elasticityWeight, friction, frictionWeight]):
+ *  its CustomPhysicalProperties when set, else its Material's. */
+export function physicalOf(p) {
+  const c = p.props.CustomPhysicalProperties;
+  return c instanceof PhysicalProperties ? [c.density, c.elasticity, c.elasticityWeight, c.friction, c.frictionWeight] : PHYSICAL[p.props.Material] || PHYSICAL.Plastic;
 }
 export class NumberSequence {
   constructor(k = [[0, 0, 0], [1, 0, 0]]) {
@@ -117,6 +135,7 @@ export const ENUMS = {
   ParticleFlipbookMode: { Loop: 0, OneShot: 1, PingPong: 2, Random: 3 },
   HighlightDepthMode: { AlwaysOnTop: 0, Occluded: 1 },
   HumanoidRigType: { R6: 0, R15: 1 },
+  AccessoryType: { Unknown: 0, Hat: 1, Hair: 2, Face: 3, Neck: 4, Shoulder: 5, Front: 6, Back: 7, Waist: 8, TShirt: 9, Shirt: 10, Pants: 11, Jacket: 12, Sweater: 13, Shorts: 14, LeftShoe: 15, RightShoe: 16, DressSkirt: 17, Eyebrow: 18, Eyelash: 19 },
   IKControlType: { Transform: 0, Position: 1, Rotation: 2, LookAt: 3 },
   PathStatus: { Success: 0, ClosestNoPath: 1, ClosestOutOfRange: 2, FailStartNotEmpty: 3, FailFinishNotEmpty: 4, NoPath: 5 },
   PathWaypointAction: { Walk: 0, Jump: 1, Custom: 2 },
@@ -128,6 +147,8 @@ export const ENUMS = {
   PoseEasingStyle: { Linear: 0, Constant: 1, Elastic: 2, Cubic: 3, Bounce: 4, CubicV2: 5 }, PoseEasingDirection: { In: 0, Out: 1, InOut: 2 },
   CameraType: { Fixed: 0, Attach: 1, Watch: 2, Track: 3, Follow: 4, Custom: 5, Scriptable: 6, Orbital: 7 },
   EasingStyle: { Linear: 0, Sine: 1, Back: 2, Quad: 3, Quart: 4, Quint: 5, Bounce: 6, Elastic: 7, Exponential: 8, Circular: 9, Cubic: 10 },
+  TweenStatus: { Canceled: 0, Completed: 1 },
+  FontSize: { Size8: 0, Size9: 1, Size10: 2, Size11: 3, Size12: 4, Size14: 5, Size18: 6, Size24: 7, Size36: 8, Size48: 9, Size28: 10, Size32: 11, Size42: 12, Size60: 13, Size96: 14 },
   EasingDirection: { In: 0, Out: 1, InOut: 2 },
   PlaybackState: { Begin: 0, Delayed: 1, Playing: 2, Paused: 3, Completed: 4, Cancelled: 5 },
   // UI (values from the creator docs' enum pages)
@@ -327,6 +348,9 @@ defineClass('DataModel', 'Instance', { creatable: false, methods: { GetService(s
 // "Default" and up to 32 groups in all, each colliding with every group until CollisionGroupSetCollidable says not. A
 // part's CollisionGroup names its group (one not registered acts as Default: OURS). runtime/world.js gives each part's
 // Havok shape its group's membership and collide masks. Unregistering a group moves its parts to Default (Roblox).
+// A query's collision group (RaycastParams / OverlapParams.CollisionGroup), "Default" when unset (one not registered acts
+// as Default, as for parts: OURS).
+const queryGroup = (self, g) => typeof g === 'string' && g ? g : 'Default';
 class CollisionGroups {
   constructor(dm) { this.dm = dm; this.names = ['Default']; this.off = new Set(); this.version = 0; }
   id(name) { const i = this.names.indexOf(String(name)); return i < 0 ? 0 : i; }
@@ -419,19 +443,20 @@ defineClass('Workspace', 'Instance', {
     // Shapecasts (Blockcast, Spherecast, Shapecast: luau/lib_raycast.h): the nearest part the moving shape meets, as
     // Raycast's result (Instance, Position, Normal, Material, Distance). OURS: Terrain isn't hit by them yet.
     Blockcast() { return [null]; }, Spherecast() { return [null]; }, Shapecast() { return [null]; },
-    __studioCast(self, kind, a, b, dir, filter, filterType, respectCanCollide) {
-      return self.dm.shapecast(kind, a, b, dir, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide });
+    // CollisionGroup (the params'; "Default" unless set): parts in a group set not to collide with it are skipped.
+    __studioCast(self, kind, a, b, dir, filter, filterType, respectCanCollide, group) {
+      return self.dm.shapecast(kind, a, b, dir, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, group: queryGroup(self, group) });
     },
-    __studioOverlap(self, kind, a, b, filter, filterType, respectCanCollide, maxParts, tolerance) {
-      return [self.dm.overlap(kind, a, b, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, maxParts: +maxParts || 0, tolerance: +tolerance || 0 })];
+    __studioOverlap(self, kind, a, b, filter, filterType, respectCanCollide, maxParts, tolerance, group) {
+      return [self.dm.overlap(kind, a, b, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, maxParts: +maxParts || 0, tolerance: +tolerance || 0, group: queryGroup(self, group) })];
     },
     ArePartsTouchingOthers(self, list, ignored) {
       const parts = (list instanceof LuaTable ? list.list() : list || []).filter(p => p instanceof Instance && isA(p.ClassName, 'BasePart'));
       const mine = new Set(parts), eps = typeof ignored === 'number' ? ignored : 0.0002;
       return [parts.some(p => self.dm.overlap('part', p, null, { filter: [...mine], include: false, shrink: eps }).length > 0)];
     },
-    __studioRaycast(self, origin, direction, filter, filterType, respectCanCollide, ignoreWater) {
-      return self.dm.raycast(origin, direction, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, ignoreWater: !!ignoreWater });
+    __studioRaycast(self, origin, direction, filter, filterType, respectCanCollide, ignoreWater, group) {
+      return self.dm.raycast(origin, direction, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, ignoreWater: !!ignoreWater, group: queryGroup(self, group) });
     },
   },
 });
@@ -522,8 +547,33 @@ defineClass('StarterGui', 'Instance', {
       const name = coreGuiType(type), core = self.dm.coreGui;
       return [name === 'All' ? Object.keys(core).every(k => core[k]) : core[name] !== false];
     },
+    // SetCore / GetCore and the CoreScripts' RegisterSetCore / RegisterGetCore: written in Luau (luau/lib_callbacks.h).
+    SetCore() { return []; }, GetCore() { return []; }, RegisterSetCore() { return []; }, RegisterGetCore() { return []; },
+    // The engine's own SetCore entries (web/corescripts/setcore.js registers them): TopbarEnabled shows or hides the top
+    // bar's menu button; ResetButtonCallback and ResetEnabled steer the menu's Reset Character (runtime/menu.js).
+    __studioSetCore(self, name, v) { self.dm.coreSettings[name] = v; self.dm.notify(self, 'CoreSettings'); return []; },
+    __studioGetCore(self, name) { return [self.dm.coreSettings[name]]; },
   },
 });
+// TextService:GetTextSize(text, size, font, frameSize) (classes/TextService.yaml): the pixels the text takes in that
+// Enum.Font at that size, wrapped at frameSize.X (runtime/gui.js measures it; without a page, OURS: half the size a
+// character, one line per line).
+defineClass('TextService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetTextSize(self, text, size, font, frame) {
+      if (typeof text !== 'string') throw new Error('Argument 1 missing or nil');
+      size = +size || 0; const fontName = enumName(font) || 'Legacy', maxW = frame instanceof V2 ? frame.x : Infinity;
+      if (self.dm.hooks.textSize) { const [w, h] = self.dm.hooks.textSize(text, size, fontName, maxW); return [new V2(w, h)]; }
+      const lines = text.split('\n');
+      return [new V2(Math.min(Math.max(...lines.map(l => l.length)) * size / 2, maxW), lines.length * size)];
+    },
+  },
+});
+// CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
+// ScreenGui "RobloxGui" in it for the CoreScripts (web/corescripts). OURS: scripts can see it (Roblox keeps it from
+// them).
+defineClass('CoreGui', 'Instance', { creatable: false, service: true });
 // ---- UI (create.roblox.com/docs/ui; defaults are Instance.new's, from Roblox's
 // reflection data: mashup-research/ROBLOX_GUI_2026-10-09.md). Drawn by
 // runtime/gui.js. AbsolutePosition/AbsoluteSize are written by its layout pass.
@@ -579,6 +629,8 @@ defineClass('GuiObject', 'GuiBase2d', {
   // OURS: the touch gestures TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe never fire.)
   events: ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward', 'InputBegan', 'InputChanged', 'InputEnded', 'TouchTap',
     'SelectionGained', 'SelectionLost', 'TouchLongPress', 'TouchPan', 'TouchPinch', 'TouchRotate', 'TouchSwipe'],
+  // TweenPosition / TweenSize / TweenSizeAndPosition: written in Luau (luau/lib_callbacks.h: they take a callback).
+  methods: { TweenPosition() { return [false]; }, TweenSize() { return [false]; }, TweenSizeAndPosition() { return [false]; } },
 });
 defineClass('Frame', 'GuiObject', { props: { Style: ['Enum.FrameStyle', 'Custom'] } }); // (Style: kept; OURS: the old Roblox frame looks aren't drawn)
 // ScrollingFrame (classes/ScrollingFrame.yaml; defaults from Roblox's reflection data, rbx-dom v0.745).
@@ -608,7 +660,11 @@ const TEXT = {
   ContentText: ['string', 'Label'], TextFits: ['bool', false], MaxVisibleGraphemes: ['number', -1], TextDirection: ['Enum.TextDirection', 'Auto'], OpenTypeFeatures: ['string', ''], OpenTypeFeaturesError: ['string', ''],
   // FontFace and Font are one setting seen two ways (Roblox keeps them in step: DataModel.set).
   FontFace: ['Font', ['rbxasset://fonts/families/LegacyArial.json', 'Regular', 'Normal']],
+  // FontSize (deprecated, still used: Roblox's own CoreScripts): a view of TextSize, Size8 to Size96 (DataModel.set; read:
+  // the one nearest TextSize, OURS). TextWrap: TextWrapped's deprecated name (aliases below).
+  FontSize: ['Enum.FontSize', 'Size8'],
 };
+const TEXT_ALIASES = { TextWrap: 'TextWrapped' };
 // ImageRectOffset / ImageRectSize: the part of the image shown, in its pixels (either size 0: all of it); ResampleMode
 // Pixelated keeps a scaled image's pixels sharp; IsLoaded (read-only) once the image has loaded (runtime/gui.js).
 // TileSize, SliceCenter's partner SliceScale: kept (OURS: Tile repeats at the image's own size; no Slice).
@@ -617,7 +673,7 @@ const IMAGE = {
   ImageRectOffset: ['Vector2', [0, 0]], ImageRectSize: ['Vector2', [0, 0]], ResampleMode: ['Enum.ResamplerMode', 'Default'], IsLoaded: ['bool', false],
   TileSize: ['UDim2', [1, 0, 1, 0]], SliceScale: ['number', 1],
 };
-defineClass('TextLabel', 'GuiObject', { props: { ...TEXT } });
+defineClass('TextLabel', 'GuiObject', { props: { ...TEXT }, aliases: TEXT_ALIASES });
 defineClass('ImageLabel', 'GuiObject', { props: { ...IMAGE } });
 // Buttons: Active by default; Activated fires on a press and release inside (only while Active).
 // The right button: MouseButton2Down / Up, and MouseButton2Click and SecondaryActivated(input) for a press and release
@@ -627,7 +683,7 @@ defineClass('GuiButton', 'GuiObject', {
   props: { AutoButtonColor: ['bool', true], Active: ['bool', true], Modal: ['bool', false], Selected: ['bool', false], Style: ['Enum.ButtonStyle', 'Custom'], HoverHapticEffect: ['Instance', null], PressHapticEffect: ['Instance', null] },
   events: ['Activated', 'MouseButton1Click', 'MouseButton1Down', 'MouseButton1Up', 'MouseButton2Click', 'MouseButton2Down', 'MouseButton2Up', 'SecondaryActivated'],
 });
-defineClass('TextButton', 'GuiButton', { props: { ...TEXT, Text: ['string', 'Button'], ContentText: ['string', 'Button'] } });
+defineClass('TextButton', 'GuiButton', { props: { ...TEXT, Text: ['string', 'Button'], ContentText: ['string', 'Button'] }, aliases: TEXT_ALIASES });
 defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE, HoverImage: ['string', ''], PressedImage: ['string', ''] } }); // (shown while hovered, pressed)
 // TextBox (classes/TextBox.yaml; defaults from rbx-dom v0.745): a tap or click focuses it (one at a
 // time), CaptureFocus too; while focused the player types into Text (Changed fires per keystroke) and
@@ -636,6 +692,7 @@ defineClass('ImageButton', 'GuiButton', { props: { ...IMAGE, HoverImage: ['strin
 // (the InputObject of the input that let go of it, Enter's key or the press elsewhere; nil for ReleaseFocus). ClearTextOnFocus empties Text on focus;
 // TextEditable false keeps it as it is; an empty Text shows PlaceholderText in PlaceholderColor3.
 defineClass('TextBox', 'GuiObject', {
+  aliases: TEXT_ALIASES,
   defaults: { Active: true, Selectable: true },
   props: {
     ...TEXT, Text: ['string', 'TextBox'], ContentText: ['string', 'TextBox'], CursorPosition: ['number', 1], SelectionStart: ['number', -1], ClearTextOnFocus: ['bool', true], MultiLine: ['bool', false], TextEditable: ['bool', true],
@@ -700,6 +757,14 @@ function centerOfMass(p) {
   if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 4, -S.y / 4, S.z / 4];
   return [0, 0, 0];
 }
+// Adds no mass to its assembly: Massless, or in an Accoutrement (an Accessory's parts, worn: Accoutrement's page), unless
+// it's the assembly's root.
+function massless(q, a) {
+  if (q === a.root) return false;
+  if (q.props.Massless) return true;
+  for (let x = q.parent; x; x = x.parent) if (isA(x.ClassName, 'Accoutrement')) return true;
+  return false;
+}
 // The world centre of mass of a part's assembly (mass-weighted; an anchored assembly's is its anchored part's).
 function assemblyCOM(p) {
   const a = p.dm.assemblies.assemblyOf(p), at = q => { const c = centerOfMass(q), m = q.props.CFrame.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * c[0] + m[4 + r * 3] * c[1] + m[5 + r * 3] * c[2]); };
@@ -707,7 +772,7 @@ function assemblyCOM(p) {
   const fixed = a.parts.find(q => q.props.Anchored);
   if (fixed) return at(fixed);
   let m = 0; const sum = [0, 0, 0];
-  for (const q of a.parts) { if (q.props.Massless && q !== a.root) continue; const k = partMass(q), c = at(q); m += k; sum[0] += c[0] * k; sum[1] += c[1] * k; sum[2] += c[2] * k; }
+  for (const q of a.parts) { if (massless(q, a)) continue; const k = partMass(q), c = at(q); m += k; sum[0] += c[0] * k; sum[1] += c[1] * k; sum[2] += c[2] * k; }
   return m > 0 ? sum.map(v => v / m) : at(p);
 }
 function modelPivot(model) {
@@ -845,6 +910,10 @@ defineClass('BasePart', 'Instance', {
     // the group it collides as (PhysicsService; runtime/world.js). The surfaces, AudioCanCollide, EnableFluidForces,
     // MaterialVariant: kept (OURS: studs and inlets aren't drawn).
     PivotOffset: ['CFrame'], CastShadow: ['bool', true], CollisionGroup: ['string', 'Default'],
+    // CustomPhysicalProperties: nil (its Material's) or its own density, friction, elasticity and weights (Mass, the
+    // physics: runtime/world.js; OURS: the weights don't weigh, Havok averages two parts' friction and elasticity);
+    // CurrentPhysicalProperties: the ones in use, worked out when read.
+    CustomPhysicalProperties: ['PhysicalProperties', null], CurrentPhysicalProperties: ['PhysicalProperties', null],
     TopSurface: ['Enum.SurfaceType', 'Smooth'], BottomSurface: ['Enum.SurfaceType', 'Smooth'], FrontSurface: ['Enum.SurfaceType', 'Smooth'], BackSurface: ['Enum.SurfaceType', 'Smooth'], LeftSurface: ['Enum.SurfaceType', 'Smooth'], RightSurface: ['Enum.SurfaceType', 'Smooth'],
     AudioCanCollide: ['bool', true], EnableFluidForces: ['bool', true], MaterialVariant: ['string', ''],
   },
@@ -1497,9 +1566,43 @@ defineClass('Humanoid', 'Instance', {
     },
     // GetMoveVelocity: the velocity it's walking at, MoveDirection x WalkSpeed (OURS: Roblox's page doesn't say more).
     GetMoveVelocity(self) { const d = self.props.MoveDirection, w = self.props.WalkSpeed; return [new V3(d.x * w, d.y * w, d.z * w)]; },
-    // Accessories (OURS: no Accessory class yet, so none to find; RemoveAccessories removes any by that class name).
-    GetAccessories(self) { return [self.parent ? self.parent.children.filter(c => c.ClassName === 'Accessory') : []]; },
-    RemoveAccessories(self) { if (self.parent) for (const c of self.parent.children.slice()) if (c.ClassName === 'Accessory') self.dm.destroy(c); return []; },
+    // Accessories (attachAccessory, below): the ones its character wears (its Accessory children), AddAccessory puts one
+    // on (in the character, welded where an attachment matches), RemoveAccessories takes them all off.
+    GetAccessories(self) { return [self.parent ? self.parent.children.filter(c => isA(c.ClassName, 'Accessory')) : []]; },
+    RemoveAccessories(self) { if (self.parent) for (const c of self.parent.children.slice()) if (isA(c.ClassName, 'Accessory')) self.dm.destroy(c); return []; },
+    // BuildRigFromAttachments (its page): from the RootPart, each attachment of the current part whose name ends with
+    // "RigAttachment" joins it to the part holding the same-named attachment, with a Motor6D whose C0 and C1 are the two
+    // attachments' CFrames; then on from that part. OURS: the joint's name is the attachment's without "RigAttachment"
+    // (Neck, LeftShoulder, as R15 names them), it goes in Part1 (as R15 keeps them) replacing a same-named Motor6D
+    // there; the scaling and body colours the page mentions aren't done.
+    BuildRigFromAttachments(self) {
+      const ch = self.parent, root = ch && ch.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart'));
+      if (!root) return [];
+      const parts = ch.children.filter(c => isA(c.ClassName, 'BasePart')), seen = new Set([root]), queue = [root];
+      const atts = p => p.children.filter(c => c.ClassName === 'Attachment' && c.props.Name.endsWith('RigAttachment'));
+      while (queue.length) {
+        const p = queue.shift();
+        for (const a of atts(p)) {
+          const other = parts.find(q => !seen.has(q) && q.children.some(c => c.ClassName === 'Attachment' && c.props.Name === a.props.Name));
+          if (!other) continue;
+          const b = other.children.find(c => c.ClassName === 'Attachment' && c.props.Name === a.props.Name), name = a.props.Name.slice(0, -'RigAttachment'.length);
+          for (const old of other.children.slice()) if (old.ClassName === 'Motor6D' && old.props.Name === name) self.dm.destroy(old);
+          const m = self.dm.create('Motor6D');
+          self.dm.set(m, 'Name', name); self.dm.set(m, 'C0', a.props.CFrame); self.dm.set(m, 'C1', b.props.CFrame);
+          self.dm.set(m, 'Part0', p); self.dm.set(m, 'Part1', other);
+          self.dm.setParent(m, other);
+          seen.add(other); queue.push(other);
+        }
+      }
+      return [];
+    },
+    AddAccessory(self, acc) {
+      if (!(acc instanceof Instance) || !isA(acc.ClassName, 'Accoutrement')) throw new Error('Unable to cast value to Object'); // UNSURE: Roblox's wording
+      if (!self.parent) return [];
+      if (acc.parent !== self.parent) self.dm.setParent(acc, self.parent);
+      attachAccessory(self.dm, self.parent, acc);
+      return [];
+    },
     ChangeState(self, st) {
       const name = enumName(st);
       if (!(name in ENUMS.HumanoidStateType)) throw new Error('Unable to cast value to HumanoidStateType');
@@ -1661,6 +1764,60 @@ defineClass('PathfindingService', 'Instance', {
     FindPathAsync(self, start, finish) { const p = newPath(self.dm, { ...AGENT }); computeInto(p, start, finish); return self.dm.defer(self, [p]); },
   },
 });
+// Accessories (classes/Accoutrement.yaml, Accessory.yaml, Humanoid.yaml AddAccessory). An Accoutrement wears its child
+// part "Handle". attachAccessory: an Attachment in the Handle with a namesake Attachment in a part of the character
+// welds the two parts so the attachments occupy the same place: a Weld "AccessoryWeld" in the Handle (Accessory's page:
+// "a child of the Accessory's Handle"), Part0 the Handle, Part1 that part, C0 and C1 the two attachments' CFrames
+// (OURS, UNSURE: which is Part0, and the name, from memory). With no match it stays unattached (AddAccessory's page).
+// runtime/accessories.js places a worn one's parts each frame. Not yet: the legacy AttachmentPoint weld to the Head
+// (Hat), WrapLayer (layered clothing).
+defineClass('Accoutrement', 'Instance', { props: { AttachmentPoint: ['CFrame'] } });
+defineClass('Accessory', 'Accoutrement', { props: { AccessoryType: ['Enum.AccessoryType', 'Unknown'] } });
+export function attachAccessory(dm, model, acc) {
+  const handle = acc.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart'));
+  if (!handle || !model) return null;
+  for (const w of handle.children.slice()) if (w.ClassName === 'Weld' && w.props.Name === 'AccessoryWeld') dm.destroy(w);
+  const find = (inst, name) => {
+    for (const c of inst.children) {
+      if (isA(c.ClassName, 'Accoutrement') || c.ClassName === 'Tool') continue;
+      if (c.ClassName === 'Attachment' && c.props.Name === name && c.parent !== model && isA(c.parent.ClassName, 'BasePart')) return c;
+      const r = find(c, name); if (r) return r;
+    }
+    return null;
+  };
+  for (const ha of handle.children) {
+    if (ha.ClassName !== 'Attachment') continue;
+    const ca = find(model, ha.props.Name);
+    if (!ca) continue;
+    const w = dm.create('Weld'), limb = ca.parent;
+    dm.set(w, 'Name', 'AccessoryWeld'); dm.set(w, 'C0', ha.props.CFrame); dm.set(w, 'C1', ca.props.CFrame);
+    dm.set(w, 'Part0', handle); dm.set(w, 'Part1', limb);
+    // Its parts' places from the Handle, as they are now; then the Handle where the weld holds it, the rest with it.
+    const hc = handle.props.CFrame.inverse();
+    acc.worn = { weld: w, handle, offsets: new Map(accessoryParts(acc).map(p => [p, hc.mul(p.props.CFrame)])) };
+    dm.setParent(w, handle);
+    placeAccessory(dm, acc);
+    return w;
+  }
+  return null;
+}
+export const accessoryParts = acc => { const out = []; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart')) out.push(c); walk(c); } }; walk(acc); return out; };
+// A worn accessory's parts where its weld holds them: the Handle at Part1 * C1 * C0:Inverse(), the rest kept where they
+// were from it. Written as the assembly writes placements (no Changed events; a script's CFrame on the Handle would
+// move the character's whole assembly).
+export function placeAccessory(dm, acc) {
+  const W = acc.worn, w = W && W.weld.props;
+  if (!w || !w.Part1 || W.weld.destroyed || w.Part0 !== W.handle) return false;
+  const hcf = w.Part1.props.CFrame.mul(w.C1).mul(w.C0.inverse());
+  for (const [p, off] of W.offsets) {
+    if (p.destroyed) continue;
+    const cf = p === W.handle ? hcf : hcf.mul(off), P = p.props, [ox, oy, oz] = cf.toOrientation();
+    if (P.CFrame && P.CFrame.equals(cf)) continue;
+    Object.assign(P, { CFrame: cf, Position: new V3(cf.x, cf.y, cf.z), Orientation: new V3(Math.fround(ox), Math.fround(oy), Math.fround(oz)) });
+    dm.notify(p, 'CFrame');
+  }
+  return true;
+}
 // Tools (mashup-research/ROBLOX_TOOLS_2026-11-28.md; runtime/tools.js equips, holds, picks up, drops and activates
 // them). Grip's views: GripPos its position, GripRight and GripUp its matrix's first two columns, GripForward its
 // LookVector, the third column negated (UNSURE: the reference says "the R02, R12, and R22 values", but the classic
@@ -2173,6 +2330,7 @@ export class DataModel {
     // Roblox's own UI is opt-in here (unlike Roblox): a project shows the player
     // list only after StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true).
     this.coreGui = Object.fromEntries(Object.keys(ENUMS.CoreGuiType).filter(k => k !== 'All').map(k => [k, k !== 'PlayerList']));
+    this.coreSettings = { TopbarEnabled: true, ResetButtonCallback: true, ResetEnabled: true }; // StarterGui:SetCore's engine-kept entries
     this.watchers = []; // (inst, key) -> void: the renderer, the player runtime
     this.eventHooks = []; // (inst, event, args) -> void: engine code that answers an event (particles' Emit)
     this.tweens = new Set(); // playing (or delayed or paused) tweens
@@ -2357,6 +2515,7 @@ export class DataModel {
     }
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
+    if (key === 'FontSize' && 'TextSize' in inst.props) { const n = +String(enumName(value)).replace('Size', ''); if (n > 0) this.set(inst, 'TextSize', n); }
     if (inst.ClassName === 'Humanoid' && key === 'Health') value = Math.min(Math.max(value, 0), inst.props.MaxHealth); // as Roblox clamps it
     if (inst.ClassName === 'TrussPart' && key === 'Size' && value instanceof V3) value = trussSize(value); // 2 x 2 x n
     if (inst.ClassName === 'Lighting' && (key === 'ClockTime' || key === 'TimeOfDay')) {
@@ -2442,13 +2601,15 @@ export class DataModel {
       else if (key === 'AssemblyCenterOfMass') inst.props.AssemblyCenterOfMass = new V3(...assemblyCOM(inst));
       else if (key === 'ExtentsCFrame') inst.props.ExtentsCFrame = inst.props.CFrame;
       else if (key === 'ExtentsSize') inst.props.ExtentsSize = inst.props.Size;
+      else if (key === 'CurrentPhysicalProperties') inst.props.CurrentPhysicalProperties = inst.props.CustomPhysicalProperties || PhysicalProperties.of(inst.props.Material) || PhysicalProperties.of('Plastic');
     }
     if (inst.ClassName === 'Model' && key === 'WorldPivot' && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
+    if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
     if (inst.ClassName === 'Workspace' && key === 'DistributedGameTime') inst.props.DistributedGameTime = this.clock || 0;
     if (inst.ClassName === 'RunService' && key === 'FrameNumber') inst.props.FrameNumber = this.frames || 0;
-    if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (q.props.Massless && q !== a.root ? 0 : partMass(q)), 0) : partMass(inst); }
+    if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (massless(q, a) ? 0 : partMass(q)), 0) : partMass(inst); }
   }
   // An attachment's frame in the world: its part's CFrame times its own (refreshed on every read).
   attachmentParentCF(a) { const p = a.parent; return p && isA(p.ClassName, 'BasePart') && p.props.CFrame ? p.props.CFrame : new CF(); }
@@ -2598,7 +2759,9 @@ export class DataModel {
 
   // WorldRoot:Raycast's engine half (web/raycast.js): the nearest queryable part the ray
   // enters. Rays longer than 15000 studs are cut there (UNSURE: Roblox's documented cap).
-  raycast(origin, direction, { filter = [], include = false, respectCanCollide = false, ignoreWater = false } = {}) {
+  // group: a collision group name (WorldRoot queries from scripts: the params' CollisionGroup); parts whose group doesn't
+  // collide with it are skipped. None (the engine's own rays: the mouse, prompts' line of sight): every group.
+  raycast(origin, direction, { filter = [], include = false, respectCanCollide = false, ignoreWater = false, group = null } = {}) {
     const len = Math.min(Math.hypot(direction.x, direction.y, direction.z), 15000);
     if (!(len > 0)) return [];
     const dir = [direction.x / Math.hypot(direction.x, direction.y, direction.z), direction.y / Math.hypot(direction.x, direction.y, direction.z), direction.z / Math.hypot(direction.x, direction.y, direction.z)];
@@ -2607,7 +2770,7 @@ export class DataModel {
     const cands = [];
     const walk = inst => {
       for (const c of inst.children) {
-        if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanQuery !== false && !(respectCanCollide && !c.props.CanCollide) && inList(c) === include) {
+        if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanQuery !== false && !(respectCanCollide && !c.props.CanCollide) && inList(c) === include && this.inGroup(c, group)) {
           const shape = c.ClassName === 'WedgePart' ? 'Wedge' : isA(c.ClassName, 'TriangleMeshPart') ? 'Mesh' : (c.props.Shape || 'Block');
           cands.push({ inst: c, cf: c.props.CFrame, size: c.props.Size, shape, mesh: shape === 'Mesh' });
         }
@@ -2618,7 +2781,7 @@ export class DataModel {
     let hit = castRay([origin.x, origin.y, origin.z], dir, len, cands, this.hooks.meshRaycast);
     // Terrain (its surface as drawn; water unless IgnoreWater), when the filter lets it through.
     const T = this.workspace.children.find(c => c.ClassName === 'Terrain');
-    if (T && T.voxels && inList(T) === include) {
+    if (T && T.voxels && inList(T) === include && this.inGroup(T, group)) {
       const th = T.voxels.raycast([origin.x, origin.y, origin.z], dir, hit ? hit.t : len, ignoreWater);
       if (th) hit = { inst: T, t: th.t, normal: th.normal, material: th.material };
     }
@@ -2626,9 +2789,10 @@ export class DataModel {
     const p = [0, 1, 2].map(k => [origin.x, origin.y, origin.z][k] + dir[k] * hit.t);
     return [hit.inst, new V3(...p), new V3(...hit.normal), enumItem('Material', hit.material || hit.inst.props.Material || 'Plastic'), hit.t];
   }
+  inGroup(part, group) { return group == null || this.groups.collides(group, part.props.CollisionGroup || 'Default'); }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
   // Shapecasts' engine half: the moving solid, every queryable part whose box its path's box meets, the nearest contact.
-  shapecast(kind, a, b, dir, { filter = [], include = false, respectCanCollide = false } = {}) {
+  shapecast(kind, a, b, dir, { filter = [], include = false, respectCanCollide = false, group = null } = {}) {
     const len = Math.min(Math.hypot(dir.x, dir.y, dir.z), 15000);
     if (!(len > 0)) return [];
     const u = [dir.x / len, dir.y / len, dir.z / len], I = [1, 0, 0, 0, 1, 0, 0, 0, 1], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
@@ -2643,7 +2807,7 @@ export class DataModel {
     let best = null;
     const walk = inst => {
       for (const c of inst.children) {
-        if (c !== self && isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include) {
+        if (c !== self && isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include && this.inGroup(c, group)) {
           const m = c.props.CFrame.m, S = c.props.Size;
           const e = [0, 1, 2].map(k => (Math.abs(m[3 + k * 3]) * S.x + Math.abs(m[4 + k * 3]) * S.y + Math.abs(m[5 + k * 3]) * S.z) / 2);
           if ([0, 1, 2].every(k => m[k] + e[k] >= lo[k] && m[k] - e[k] <= hi[k])) {
@@ -2659,7 +2823,7 @@ export class DataModel {
     return [best.inst, new V3(...best.point), new V3(...best.normal), enumItem('Material', best.inst.props.Material || 'Plastic'), best.t];
   }
   // The spatial queries' engine half (Workspace:GetPartBoundsInBox and the rest, above; web/overlap.js).
-  overlap(kind, a, b, { filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false } = {}) {
+  overlap(kind, a, b, { filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false, group = null } = {}) {
     const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
     const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
     let test, centre;
@@ -2669,7 +2833,7 @@ export class DataModel {
     const out = [];
     const walk = inst => {
       for (const c of inst.children) {
-        if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (touching ? c.props.CanTouch !== false : respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include && test(c)) out.push(c);
+        if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (touching ? c.props.CanTouch !== false : respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include && this.inGroup(c, group) && test(c)) out.push(c);
         walk(c);
       }
     };
@@ -2813,6 +2977,7 @@ function sameValue(a, b) {
   if (a instanceof V2 && b instanceof V2) return a.x === b.x && a.y === b.y;
   if (a instanceof Font) return a.equals(b);
   if (a instanceof NumberRange && b instanceof NumberRange) return a.min === b.min && a.max === b.max;
+  if (a instanceof PhysicalProperties) return a.equals(b);
   if ((a instanceof NumberSequence && b instanceof NumberSequence) || (a instanceof ColorSequence && b instanceof ColorSequence)) return a.toString() === b.toString();
   if (a instanceof EnumItem && b instanceof EnumItem) return a.type === b.type && a.name === b.name;
   if (a instanceof BrickColor && b instanceof BrickColor) return a.number === b.number;
@@ -2877,11 +3042,11 @@ export function contentText(text, rich) {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }
 export function partMass(p) {
-  const P = p.props, S = P.Size, density = (PHYSICAL[P.Material] || PHYSICAL.Plastic)[0], wedge = p.ClassName === 'WedgePart' || P.Shape === 'Wedge';
+  const P = p.props, S = P.Size, density = physicalOf(p)[0], wedge = p.ClassName === 'WedgePart' || P.Shape === 'Wedge';
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -2955,6 +3120,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof TweenInfo) o.push({ t: T.TWEENINFO, n: v.time, s: v.style + ',' + v.dir, v: [v.repeat, v.reverses ? 1 : 0, v.delay] });
       else if (v instanceof EnumItem) o.push({ t: T.ENUM, s: v.type + '.' + v.name, n: v.value });
       else if (v instanceof BrickColor) o.push({ t: T.BRICKCOLOR, n: v.number });
+      else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
       else if (Array.isArray(v)) { o.push({ t: T.LIST, n: v.length }); v.forEach(x => host.put(o, x)); }
@@ -3001,6 +3167,7 @@ export function makeHost(dm, log = console.log) {
         case T.INST: return dm.byHandle[a.n];
         case T.BRICKCOLOR: return BrickColor.byNumber(a.n);
         case T.FN: return new LuauFunction();
+        case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
       return null;
@@ -3009,6 +3176,8 @@ export function makeHost(dm, log = console.log) {
     enumType(type) { return !!ENUMS[type]; },
     // Font.fromEnum (the VM's Font datatype asks for the table here): 1 with the Font in ret, or 0.
     fontFromEnum(name) { const f = fontFromEnum(name); host.ret = f ? host.put([], f) : []; return f ? 1 : 0; },
+    // PhysicalProperties.new(material) (luau/more_types.h): 1 with the material's in ret, or 0.
+    physPropsOf(name) { const p = PhysicalProperties.of(name); host.ret = p ? host.put([], p) : []; return p ? 1 : 0; },
     enumValue(type, name) { const E = ENUMS[type]; return E && name in E ? E[name] : null; },
     enumItems(type) { const E = ENUMS[type] || {}; host.ret = Object.entries(E).map(([k, v]) => ({ t: T.ENUM, s: type + '.' + k, n: v })); return host.ret.length; },
     global(name) { return name === 'game' ? dm.game.handle : name === 'workspace' ? dm.workspace.handle : name === 'UserSettings' ? dm.userSettings().handle : 0; },
@@ -3018,8 +3187,10 @@ export function makeHost(dm, log = console.log) {
       key = realKey(inst, key);
       if (key === 'Parent') { host.ret = host.put([], inst.parent); return 1; }
       if (key === 'ClassName') { host.ret = host.put([], inst.ClassName); return 1; }
-      // A layout's AbsoluteContentSize is current when read (Roblox: 'updates as soon as it's read'): lay out now.
-      if (key === 'AbsoluteContentSize' && dm.hooks.layoutNow) dm.hooks.layoutNow();
+      // A layout's AbsoluteContentSize is current when read (Roblox: 'updates as soon as it's read'): lay out now. So are
+      // a GUI object's AbsoluteSize, AbsolutePosition, TextBounds and TextFits (OURS: Roblox's CoreScripts read them
+      // right after building a frame; the layout only runs when something changed).
+      if ((key === 'AbsoluteContentSize' || key === 'AbsoluteSize' || key === 'AbsolutePosition' || key === 'TextBounds' || key === 'TextFits') && dm.hooks.layoutNow) dm.hooks.layoutNow();
       if (key in inst.props) {
         dm.readout(inst, key); // (worked out when read)
         const ty = typeOf(inst.ClassName, key);
@@ -3066,6 +3237,7 @@ export function makeHost(dm, log = console.log) {
       }
       if (ty === 'CFrame' && !(v instanceof CF)) return host.err(`Unable to assign property ${key}. CFrame expected`);
       if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
+      if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
       for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.

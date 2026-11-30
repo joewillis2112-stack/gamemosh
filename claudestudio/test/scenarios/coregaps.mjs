@@ -5,7 +5,8 @@
 //   collide with it lets the player walk through, and stops it once they collide again;
 // - Humanoid.AutoRotate false: walking sideways doesn't turn the character;
 // - StarterPlayer.CharacterWalkSpeed reaches a new character's Humanoid; Player.CameraMaxZoomDistance caps the zoom;
-//   CameraMode LockFirstPerson holds the camera in first person; Humanoid.CameraOffset moves the camera's focus.
+//   CameraMode LockFirstPerson holds the camera in first person; Humanoid.CameraOffset moves the camera's focus;
+// - CustomPhysicalProperties reach the physics (elasticity).
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -74,5 +75,16 @@ export default async function (t) {
   const f1 = (await cam()).focus;
   check(Math.abs(zc.zoom - 6) < 1e-6 && Math.abs(zf.zoom - 0.5) < 1e-6, `CameraMaxZoomDistance 6 caps the zoom; LockFirstPerson holds it at 0.5 (${zc.zoom}, ${zf.zoom})`);
   check(Math.abs(f1 - f0 - 5) < 0.05, `Humanoid.CameraOffset (0, 5, 0) lifts the camera's focus 5 studs (${(f1 - f0).toFixed(2)})`);
+  // CustomPhysicalProperties reach the physics: two balls dropped on the baseplate, one with elasticity 1, bounce to
+  // different heights (Havok averages the two surfaces' elasticity: 0.75 against Plastic's 0.5).
+  await run(`for i, e in ipairs({0.5, 1}) do local b = Instance.new("Part") b.Name = "Bounce" .. i b.Shape = Enum.PartType.Ball b.Size = Vector3.new(2, 2, 2)
+      b.CFrame = CFrame.new(-60 + i * 8, 21, 60) b.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, e) b.Parent = workspace end`);
+  const peaks = [0, 0], low = [false, false];
+  for (let f = 0; f < 240; f++) {
+    await t.sim(1);
+    const ys = await t.eval(() => [1, 2].map(i => window.studio.dm.workspace.children.find(c => c.props.Name === 'Bounce' + i).props.CFrame.y));
+    ys.forEach((y, i) => { if (y < 1.6) low[i] = true; else if (low[i]) peaks[i] = Math.max(peaks[i], y); });
+  }
+  check(peaks[1] > peaks[0] + 2, `CustomPhysicalProperties elasticity 1 bounces higher than 0.5 (peaks ${peaks.map(v => v.toFixed(1)).join(', ')})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }

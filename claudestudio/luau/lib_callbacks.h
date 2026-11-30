@@ -70,6 +70,21 @@ local function member(self, cls, name)
   if not self:IsA(cls) then error(name .. " is not a valid member of " .. self.ClassName .. ' "' .. self:GetFullName() .. '"', 3) end
 end
 
+-- RBXScriptSignal:Once(fn) (datatypes/RBXScriptSignal.yaml): "Connects the given function to the event (for a single
+-- invocation) and returns an RBXScriptConnection": disconnected before fn runs, so it runs once even when the event fires
+-- twice before it's called.
+function lib.once(sig, fn)
+  if type(fn) ~= "function" then error("Attempt to connect failed: Passed value is not a function", 2) end
+  local c, done
+  c = sig:Connect(function(...)
+    if done then return end
+    done = true
+    c:Disconnect()
+    fn(...)
+  end)
+  return c
+end
+
 -- Methods written here replace the engine's stubs of the same name (binding.cpp inst_index).
 lib.methods = {}
 
@@ -98,6 +113,66 @@ end
 function lib.methods.UnbindFromRenderStep(self, name)
   member(self, "RunService", "UnbindFromRenderStep")
   for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
+end
+
+-- GuiObject:TweenPosition / TweenSize / TweenSizeAndPosition(goal(s), easingDirection = Out, easingStyle = Quad, time = 1,
+-- override = false, callback) (classes/GuiObject.yaml, deprecated for TweenService but still used): a TweenService tween
+-- of Position and/or Size. Returns whether it plays: not while another of these acts on the object, unless override.
+-- The callback gets Enum.TweenStatus: Completed when it finishes, Canceled when a later one overrides it (OURS, from
+-- memory: the page doesn't say what the callback gets). Bezier and Spring are errors (the page).
+local guiTweens = setmetatable({}, { __mode = "k" })
+local function guiTween(self, name, goal, dir, style, time, override, callback)
+  member(self, "GuiObject", name)
+  if type(dir) == "string" then dir = Enum.EasingDirection[dir] end
+  if type(style) == "string" then style = Enum.EasingStyle[style] end
+  dir = dir or Enum.EasingDirection.Out
+  style = style or Enum.EasingStyle.Quad
+  if style.Name == "Bezier" or style.Name == "Spring" then error(name .. ": EasingStyle " .. style.Name .. " isn't supported", 3) end
+  local cur = guiTweens[self]
+  if cur then
+    if not override then return false end
+    guiTweens[self] = nil
+    cur.tween:Cancel()
+  end
+  local tw = game:GetService("TweenService"):Create(self, TweenInfo.new(tonumber(time) or 1, style, dir), goal)
+  local rec = { tween = tw }
+  guiTweens[self] = rec
+  tw.Completed:Connect(function(state)
+    if guiTweens[self] == rec then guiTweens[self] = nil end
+    if type(callback) == "function" then task.spawn(callback, state == Enum.PlaybackState.Completed and Enum.TweenStatus.Completed or Enum.TweenStatus.Canceled) end
+  end)
+  tw:Play()
+  return true
+end
+local function udim2(v, name, what) if typeof(v) ~= "UDim2" then error(name .. ": " .. what .. " must be a UDim2", 3) end return v end
+function lib.methods.TweenPosition(self, pos, dir, style, time, override, callback)
+  return guiTween(self, "TweenPosition", { Position = udim2(pos, "TweenPosition", "endPosition") }, dir, style, time, override, callback)
+end
+function lib.methods.TweenSize(self, size, dir, style, time, override, callback)
+  return guiTween(self, "TweenSize", { Size = udim2(size, "TweenSize", "endSize") }, dir, style, time, override, callback)
+end
+function lib.methods.TweenSizeAndPosition(self, size, pos, dir, style, time, override, callback)
+  return guiTween(self, "TweenSizeAndPosition", { Size = udim2(size, "TweenSizeAndPosition", "endSize"), Position = udim2(pos, "TweenSizeAndPosition", "endPosition") }, dir, style, time, override, callback)
+end
+
+-- StarterGui:SetCore(name, ...) / GetCore(name) (classes/StarterGui.yaml): call what Roblox's CoreScripts registered under
+-- the name with RegisterSetCore / RegisterGetCore (only CoreScripts call those: web/corescripts). The page says to retry
+-- with pcall "in case the respective core script has not yet loaded": an unregistered name is an error (OURS: the
+-- wording, "SetCore: <name> has not been registered by the CoreScripts", from memory).
+local coreSet, coreGet = {}, {}
+function lib.methods.RegisterSetCore(self, name, fn) member(self, "StarterGui", "RegisterSetCore") coreSet[name] = fn end
+function lib.methods.RegisterGetCore(self, name, fn) member(self, "StarterGui", "RegisterGetCore") coreGet[name] = fn end
+function lib.methods.SetCore(self, name, ...)
+  member(self, "StarterGui", "SetCore")
+  local f = coreSet[name]
+  if not f then error("SetCore: " .. tostring(name) .. " has not been registered by the CoreScripts", 0) end
+  f(...)
+end
+function lib.methods.GetCore(self, name)
+  member(self, "StarterGui", "GetCore")
+  local f = coreGet[name]
+  if not f then error("GetCore: " .. tostring(name) .. " has not been registered by the CoreScripts", 0) end
+  return f()
 end
 
 -- GlobalDataStore:UpdateAsync(key, transform): the value and key info (GetAsync), the callback's new value written

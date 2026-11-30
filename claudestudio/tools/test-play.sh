@@ -81,6 +81,8 @@ run --noshots --scenario test/scenarios/autosize.mjs
 run --noshots --scenario test/scenarios/prompts.mjs
 run --noshots --scenario test/scenarios/gui-extras.mjs
 run --noshots --scenario test/scenarios/coregaps.mjs
+run --noshots --scenario test/scenarios/accessories.mjs
+run --scenario test/scenarios/notifications.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs

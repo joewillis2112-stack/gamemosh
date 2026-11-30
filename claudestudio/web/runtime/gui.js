@@ -94,7 +94,8 @@ export class Gui {
     dm.watch((inst, key) => { if (!this.dirty && guiRelevant(inst, key)) this.dirty = true; });
     dm.watch((inst, key) => { if (key === 'Focus') this.syncFocus(); }); // a TextBox gained or lost focus
     this.onFocus = null; // set by the game: drop held keys when a TextBox takes the keyboard
-    dm.hooks.layoutNow = () => this.update(); // a script reading AbsoluteContentSize gets this frame's layout
+    dm.hooks.textSize = (text, size, font, maxW) => this.textBounds({ Text: text, TextSize: size, Font: font, LineHeight: 1 }, maxW); // TextService:GetTextSize
+    dm.hooks.layoutNow = () => { if (this.dirty || innerWidth !== this.W || innerHeight !== this.H) this.update(); }; // a script reading AbsoluteSize and the like gets the layout as it is now
     this.small = false; // a touch device: the player list shows one stat column
     this.playerList = new PlayerList(dm, players, this.root, () => { this.dirty = true; });
     this.hotbar = new BackpackHotbar(dm, players, this.root, FONT_MAP.SourceSans[0]); // the CoreGui Backpack (runtime/backpackgui.js)
@@ -132,10 +133,12 @@ export class Gui {
     const W = innerWidth, H = innerHeight;
     if (!this.dirty && W === this.W && H === this.H) { this.placeBillboards(false); this.placeSurfaces(false); return; }
     this.dirty = false; this.W = W; this.H = H;
-    const pg = this.players.player && child(this.players.player, 'PlayerGui');
+    const pg = this.players.player && child(this.players.player, 'PlayerGui'), cg = this.dm.services.CoreGui;
     const seen = new Set();
-    if (pg) {
-      const guis = pg.children.filter(g => g.ClassName === 'ScreenGui').sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder);
+    if (pg || cg) {
+      // The player's ScreenGuis by DisplayOrder, then CoreGui's over them (Roblox's own UI).
+      const order = list => list.filter(g => g.ClassName === 'ScreenGui').sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder);
+      const guis = [...(pg ? order(pg.children) : []), ...(cg ? order(cg.children) : [])];
       guis.forEach((g, i) => {
         const top = g.props.IgnoreGuiInset ? 0 : GUI_INSET;
         const e = this.element(g, this.root, seen);

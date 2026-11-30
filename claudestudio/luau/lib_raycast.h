@@ -136,20 +136,20 @@ function lib.GetPartBoundsInBox(self, cframe, size, params)
   if typeof(cframe) ~= "CFrame" then error("Unable to cast " .. typeof(cframe) .. " to CFrame", 2) end
   if typeof(size) ~= "Vector3" then error("Unable to cast " .. typeof(size) .. " to Vector3", 2) end
   local d = overlapData(params)
-  return self:__studioOverlap("box", cframe, size, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+  return self:__studioOverlap("box", cframe, size, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance, d.CollisionGroup)
 end
 function lib.GetPartBoundsInRadius(self, position, radius, params)
   workspaceOnly(self, "GetPartBoundsInRadius")
   if typeof(position) ~= "Vector3" then error("Unable to cast " .. typeof(position) .. " to Vector3", 2) end
   if type(radius) ~= "number" then error("Unable to cast " .. typeof(radius) .. " to float", 2) end
   local d = overlapData(params)
-  return self:__studioOverlap("sphere", position, radius, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+  return self:__studioOverlap("sphere", position, radius, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance, d.CollisionGroup)
 end
 function lib.GetPartsInPart(self, part, params)
   workspaceOnly(self, "GetPartsInPart")
   if typeof(part) ~= "Instance" or not part:IsA("BasePart") then error("Unable to cast " .. typeof(part) .. " to BasePart", 2) end
   local d = overlapData(params)
-  return self:__studioOverlap("part", part, nil, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance)
+  return self:__studioOverlap("part", part, nil, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.MaxParts, d.Tolerance, d.CollisionGroup)
 end
 lib.OverlapParams = OverlapParams
 
@@ -177,7 +177,7 @@ function lib.Raycast(self, origin, direction, params)
   else
     d = ParamsData[RaycastParams.new()]
   end
-  local inst, pos, normal, material, dist = self:__studioRaycast(origin, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.IgnoreWater)
+  local inst, pos, normal, material, dist = self:__studioRaycast(origin, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.IgnoreWater, d.CollisionGroup)
   if inst == nil then return nil end
   local r = setmetatable({}, ResultMT)
   ResultData[r] = { inst, pos, normal, material, dist }
@@ -203,19 +203,19 @@ local function needs(v, t, name) if typeof(v) ~= t then error("Unable to cast " 
 function lib.Blockcast(self, cframe, size, direction, params)
   workspaceOnly(self, "Blockcast"); needs(cframe, "CFrame", "cframe"); needs(size, "Vector3", "size"); needs(direction, "Vector3", "direction")
   local d = castParams(params)
-  return castResult(self:__studioCast("block", cframe, size, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
+  return castResult(self:__studioCast("block", cframe, size, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.CollisionGroup))
 end
 function lib.Spherecast(self, position, radius, direction, params)
   workspaceOnly(self, "Spherecast"); needs(position, "Vector3", "position"); needs(direction, "Vector3", "direction")
   if type(radius) ~= "number" or radius <= 0 then error("Spherecast: radius must be a positive number", 2) end
   local d = castParams(params)
-  return castResult(self:__studioCast("sphere", position, radius, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
+  return castResult(self:__studioCast("sphere", position, radius, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.CollisionGroup))
 end
 function lib.Shapecast(self, part, direction, params, cframeOverride, sizeOverride)
   workspaceOnly(self, "Shapecast"); needs(direction, "Vector3", "direction")
   if typeof(part) ~= "Instance" or not part:IsA("BasePart") then error("Unable to cast " .. typeof(part) .. " to BasePart", 2) end
   local d = castParams(params)
-  return castResult(self:__studioCast("part", part, { cframeOverride, sizeOverride }, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide))
+  return castResult(self:__studioCast("part", part, { cframeOverride, sizeOverride }, direction, d.FilterDescendantsInstances, d.FilterType.Value, d.RespectCanCollide, d.CollisionGroup))
 end
 
 -- PathWaypoint (datatype): Position, Action (PathWaypointAction), Label; read-only. Path:GetWaypoints builds them

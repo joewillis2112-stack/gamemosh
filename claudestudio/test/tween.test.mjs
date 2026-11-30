@@ -92,7 +92,21 @@ print("color cframe", math.abs(c.Color.R - 0.5) < 0.02, math.abs(c.Color.G - 0.2
 
 frames(6);
 console.log(out.join('\n'));
+// GuiObject:TweenPosition / TweenSize / TweenSizeAndPosition (luau/lib_callbacks.h): a tween that plays unless another
+// of them acts on the object (override); the callback gets Completed, or Canceled when overridden.
+vm.run('guitween', `
+local f = Instance.new("Frame") f.Parent = workspace
+local log = {}
+print("gui first", f:TweenPosition(UDim2.new(0, 100, 0, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Linear, 1, false, function(s) table.insert(log, "a" .. s.Name) end))
+print("gui busy", f:TweenPosition(UDim2.new(0, 50, 0, 0), "Out", "Linear", 1, false))
+task.wait(0.5)
+print("gui override", f:TweenSizeAndPosition(UDim2.new(0, 20, 0, 20), UDim2.new(0, 0, 0, 200), "Out", "Linear", 1, true, function(s) table.insert(log, "b" .. s.Name) end))
+task.wait(1.2)
+print("gui done", f.Position.Y.Offset, f.Size.X.Offset, table.concat(log, " "), f:TweenSize(UDim2.new(0, 5, 0, 5)), (pcall(function() f:TweenPosition(5) end)))
+`);
+frames(2.5);
 const expect = [
+  'gui first true', 'gui busy false', 'gui override true', 'gui done 200 20 aCanceled bCompleted true false',
   'defaults TweenInfo 1 true true 0 false 0',
   'custom 2 Linear In -1 true 0.5',
   'info readonly false',

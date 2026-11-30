@@ -5,6 +5,8 @@
 import createLuau from '../web/luau.mjs';
 import { DataModel, Instance } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
+import SETCORE_SCRIPT from '../web/corescripts/setcore.js';
+import NOTIFICATION_SCRIPT from '../web/corescripts/notifications.js';
 
 const out = [];
 const dm = new DataModel();
@@ -160,13 +162,93 @@ print("groups", PS:CollisionGroupsAreCollidable("Ghosts", "Walls"), workspace:Co
 PS:RenameCollisionGroup("Walls", "Stone")
 PS:UnregisterCollisionGroup("Ghosts")
 print("groups2", w.CollisionGroup, g.CollisionGroup, PS:IsCollisionGroupRegistered("Ghosts"), g:CanCollideWith(w), (pcall(function() PS:UnregisterCollisionGroup("Default") end)))
+-- Queries take the params' CollisionGroup ("Default" unless set): parts in a group set not to collide with it are skipped.
+PS:RegisterCollisionGroup("Glass") PS:CollisionGroupSetCollidable("Glass", "Default", false)
+local pane = Instance.new("Part") pane.Name = "Pane" pane.Anchored = true pane.Size = Vector3.new(10, 10, 1) pane.CFrame = CFrame.new(0, 500, -10) pane.CollisionGroup = "Glass" pane.Parent = workspace
+local back = Instance.new("Part") back.Name = "Back" back.Anchored = true back.Size = Vector3.new(10, 10, 1) back.CFrame = CFrame.new(0, 500, -20) back.Parent = workspace
+local rp = RaycastParams.new() rp.CollisionGroup = "Glass"
+local op = OverlapParams.new() op.CollisionGroup = "Glass"
+local function names(list) local t = {} for _, x in ipairs(list) do table.insert(t, x.Name) end table.sort(t) return table.concat(t, ",") end
+local o, dir = Vector3.new(0, 500, 0), Vector3.new(0, 0, -40)
+print("qgroups", workspace:Raycast(o, dir).Instance.Name, workspace:Raycast(o, dir, rp).Instance.Name, workspace:Spherecast(o, 1, dir).Instance.Name, workspace:Spherecast(o, 1, dir, rp).Instance.Name,
+  names(workspace:GetPartBoundsInRadius(Vector3.new(0, 500, -15), 8)), names(workspace:GetPartBoundsInRadius(Vector3.new(0, 500, -15), 8, op)))
+-- Accessories: AddAccessory welds the Handle where its attachment meets the character's namesake; GetAccessories lists it;
+-- its parts add no mass; with no match it stays in the character, unattached.
+local ch = Instance.new("Model") ch.Name = "Dummy"
+local head = Instance.new("Part") head.Name = "Head" head.Size = Vector3.new(2, 1, 1) head.CFrame = CFrame.new(100, 10, 0) head.Parent = ch
+local hat = Instance.new("Attachment") hat.Name = "HatAttachment" hat.Position = Vector3.new(0, 0.6, 0) hat.Parent = head
+local hum = Instance.new("Humanoid") hum.Parent = ch
+ch.Parent = workspace
+local acc = Instance.new("Accessory") acc.Name = "Cap"
+local hd = Instance.new("Part") hd.Name = "Handle" hd.Size = Vector3.new(1, 1, 1) hd.CFrame = CFrame.new(0, 0, 50) hd.Parent = acc
+local ha = Instance.new("Attachment") ha.Name = "HatAttachment" ha.Position = Vector3.new(0, -0.5, 0) ha.Parent = hd
+local acc2 = Instance.new("Accessory") acc2.Name = "Belt"
+local hd2 = Instance.new("Part") hd2.Name = "Handle" hd2.Parent = acc2
+local ba = Instance.new("Attachment") ba.Name = "WaistBackAttachment" ba.Parent = hd2
+hum:AddAccessory(acc) hum:AddAccessory(acc2)
+local w = hd:FindFirstChild("AccessoryWeld")
+print("acc", acc.Parent == ch, w and w.Part0 == hd and w.Part1 == head, string.format("%.2f,%.2f,%.2f", hd.Position.X, hd.Position.Y, hd.Position.Z), #hum:GetAccessories(), acc2.Parent == ch, hd2:FindFirstChild("AccessoryWeld") == nil, string.format("%.3f", head.AssemblyMass - head.Mass), acc.AccessoryType.Name, (pcall(function() hum:AddAccessory(head) end)))
+-- PhysicalProperties: the material's, numbers clamped, CustomPhysicalProperties sets Mass and CurrentPhysicalProperties.
+local pp = PhysicalProperties.new(Enum.Material.Ice)
+local cp = PhysicalProperties.new(5, 3, -1)
+local blk = Instance.new("Part") blk.Size = Vector3.new(2, 2, 2) blk.Material = Enum.Material.Wood
+local m0 = blk.Mass
+blk.CustomPhysicalProperties = PhysicalProperties.new(2, 0.5, 0.5, 4, 2)
+print("pp", pp.Density, pp.Friction, pp.FrictionWeight, typeof(pp), cp.Friction, cp.Elasticity, cp.FrictionWeight, string.format("%.3f %.3f", m0, blk.Mass), blk.CurrentPhysicalProperties.FrictionWeight, blk.CustomPhysicalProperties == PhysicalProperties.new(2, 0.5, 0.5, 4, 2), tostring(cp), (pcall(function() blk.CustomPhysicalProperties = 5 end)))
+blk.CustomPhysicalProperties = nil
+print("pp2", blk.CustomPhysicalProperties, blk.CurrentPhysicalProperties.Density)
+-- BuildRigFromAttachments: Motor6Ds from the RootPart along matching *RigAttachments; the parts placed by them.
+local rig = Instance.new("Model")
+local function part(name, y) local p = Instance.new("Part") p.Name = name p.Size = Vector3.new(1, 1, 1) p.CFrame = CFrame.new(200, y, 0) p.Parent = rig return p end
+local function att(p, name, y) local a = Instance.new("Attachment") a.Name = name a.Position = Vector3.new(0, y, 0) a.Parent = p end
+local hrp, torso, head = part("HumanoidRootPart", 3), part("UpperTorso", 50), part("Head", 80)
+att(hrp, "RootRigAttachment", 0) att(torso, "RootRigAttachment", -0.5) att(torso, "NeckRigAttachment", 0.5) att(head, "NeckRigAttachment", -0.5) att(head, "HatAttachment", 0.5)
+local h2 = Instance.new("Humanoid") h2.Parent = rig rig.Parent = workspace
+h2:BuildRigFromAttachments()
+print("rig", torso:FindFirstChild("Root") and torso.Root.Part0 == hrp, head:FindFirstChild("Neck") and head.Neck.Part0 == torso, string.format("%.2f %.2f", torso.Position.Y, head.Position.Y), #head:GetChildren())
 local SP = game:GetService("StarterPlayer")
 print("sp", SP.CharacterWalkSpeed, SP.CameraMaxZoomDistance, SP.CameraMode.Name, game.Players.LocalPlayer.CameraMinZoomDistance, game.Players.LocalPlayer.MembershipType.Name)
 `);
 frame(2);
 check(said('groups')[0] === 'false true false true true Default#0 Ghosts#1 Walls#2 32 false', `collision groups: registered (also through Workspace), a pair set not to collide, CanCollideWith follows them; an unknown group fails (${said('groups')[0]})`);
 check(said('groups2')[0] === 'Stone Default false true false', `renaming carries its parts; unregistering moves its parts to Default; Default can't go (${said('groups2')[0]})`);
+check(said('qgroups')[0] === 'Back Pane Back Pane Back Pane', `Raycast, Spherecast and GetPartBoundsInRadius skip parts in a group set not to collide with the params' CollisionGroup (Default unless set) (${said('qgroups')[0]})`);
+check(said('acc')[0] === 'true true 100.00,11.10,0.00 2 true true 0.000 Unknown false', `AddAccessory: in the character, an AccessoryWeld from the Handle to the Head, the hat 0.6 + 0.5 over the head's centre; GetAccessories; no match: unattached; worn parts massless; not an accessory: an error (${said('acc')[0]})`);
+check(said('pp')[0] === '0.919 0.02 3 PhysicalProperties 2 0 1 2.800 16.000 4 true 5, 2, 0, 1, 1, 0 false', `PhysicalProperties: a material's; numbers clamped, weights 1; CustomPhysicalProperties sets Mass, CurrentPhysicalProperties; equality; a number isn't one (${said('pp')[0]})`);
+check(said('pp2')[0] === 'nil 0.35', `CustomPhysicalProperties nil: the Material's again (${said('pp2')[0]})`);
+check(said('rig')[0] === 'true true 3.50 4.50 3', `BuildRigFromAttachments: Root and Neck Motor6Ds from the matching RigAttachments, the parts placed by them (${said('rig')[0]})`);
 check(said('sp')[0] === '16 400 Classic 0.5 None', `StarterPlayer and Player camera settings with Roblox's defaults (${said('sp')[0]})`);
+// StarterGui:SetCore / GetCore: the engine's entries (web/corescripts/setcore.js), an unregistered name, and the
+// notification CoreScript's SendNotification building a notification in CoreGui.RobloxGui.
+{ const rg = dm.create('ScreenGui'); rg.props.Name = 'RobloxGui'; dm.setParent(rg, dm.service('CoreGui')); }
+vm.run('SetCore', SETCORE_SCRIPT);
+vm.run('NotificationScript2', NOTIFICATION_SCRIPT);
+frame(2);
+vm.run('once', `
+local be = Instance.new("BindableEvent") local n = 0
+local c = be.Event:Once(function(x) n += x end)
+local c2 = be.Event:connect(function() end)
+be:Fire(1) be:Fire(2)
+task.wait()
+print("once", n, c.Connected, c2.Connected, typeof(c2.disconnect))
+`);
+frame(3);
+check(said('once')[0] === '1 false true function', `RBXScriptSignal:Once runs once and lets go; connect / disconnect (deprecated names) work (${said('once')[0]})`);
+vm.run('setcore', `
+local SG = game:GetService("StarterGui")
+local t0 = SG:GetCore("TopbarEnabled")
+SG:SetCore("TopbarEnabled", false)
+local ok1, e1 = pcall(function() SG:SetCore("NoSuchThing", 1) end)
+local ok2 = pcall(function() SG:SetCore("TopbarEnabled", "yes") end)
+SG:SetCore("SendNotification", { Title = "Hello", Text = "A notification", Duration = 1 })
+print("setcore", t0, SG:GetCore("TopbarEnabled"), ok1, e1, ok2, SG:GetCore("PointsNotificationsActive"))
+`);
+frame(30);
+vm.run('notif', `local f = game:GetService("CoreGui").RobloxGui.NotificationFrame local n = f:FindFirstChild("Notification")
+print("notif", #f:GetChildren(), n and n.NotificationTitle.Text, n and n.NotificationText.Text, n and n.Size.Y.Offset)`);
+frame(2);
+check(said('setcore')[0] === "true false false SetCore: NoSuchThing has not been registered by the CoreScripts false true", `SetCore / GetCore: TopbarEnabled; an unregistered name is an error; a wrong type too; the notification script's entries (${said('setcore')[0]})`);
+check(/^1 Hello A notification \d+$/.test(said('notif')[0] || ''), `SendNotification: Roblox's notification frame with its title and text (its size, slide and lifetime: test/scenarios/notifications.mjs) (${said('notif')[0]})`);
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');
