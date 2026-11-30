@@ -110,6 +110,30 @@ reads (`--mappings-path`, Tiny v2 or Enigma format), so the decompiled output
 uses them; (5) score steps 2-3 against step 1. First check for an existing open
 tool for 2 and 3.
 
+Found (2026-11-30): JEB's open-source androsig plugin does library matching but
+needs JEB (paid); cutlass (strlght/cutlass) applies R8-undo heuristics; RenameAPK
+and ClassNameDeobfuscator are partial; LibID and MatchScope are research tools.
+None is a drop-in.
+
+Progress: the Kotlin standard library the game was built with (2.3.21, Maven
+Central) decompiled as a reference. Most of the 116 renamed classes are its: `o/*`
+are its function interfaces, `j/*` collections, `p/*` internals, `q/*` ranges; the
+game's own code is in `a`, `b`, `f`, `g` (saves and settings, themes, the OpenGL
+renderer, the solver). `match_classes.py` (experimental) fingerprints classes by
+strings, kept supertypes, kept API calls and size, and writes a Tiny v2 mapping for
+JADX. First result is weak: 8 of 37 fingerprintable classes named, about 3 right by
+hand (`kotlin.Unit`, `Intrinsics`, `EmptyList`) and 2-3 wrong. Why: R8 inlines
+library code, strings included, into its callers, so strings stop belonging to one
+class. Structure (inheritance chains, interface arity, method shapes) will have to
+carry more weight.
+
+Blocked: building the game here for the answer key (Gradle on F-Droid's source
+tarball) was refused by the auto-mode check ("Unauthorized Access"), the same kind
+of block Il2CppDumper's build hit; it needs a permission rule from the user, e.g.
+`Bash(/opt/gradle-8.14.6/bin/gradle *)`. Set-up for it is done: Android SDK
+(platform 36, build-tools 36.0.0) in `/opt/android-sdk`, Gradle 8.14.6 in `/opt`,
+F-Droid's source tarball for build 4 (identical to the GitHub source).
+
 ## Checking against source
 
 When a game's source is published, `check_il2cpp_dump.py`,
