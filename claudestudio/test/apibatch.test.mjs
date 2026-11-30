@@ -6,7 +6,6 @@ import createLuau from '../web/luau.mjs';
 import { DataModel, Instance } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
 import SETCORE_SCRIPT from '../web/corescripts/setcore.js';
-import NOTIFICATION_SCRIPT from '../web/corescripts/notifications.js';
 
 const out = [];
 const dm = new DataModel();
@@ -250,10 +249,9 @@ check(said('closest')[0] === '1.00,600.00,0.50 0.50,600.00,2.00 0.20,600.30,0.00
 check(said('rect')[0] === '4, 2, 10, 20 true false', `Rect crosses to the engine and back (ImageLabel.SliceCenter), normalised; a number isn't one (${said('rect')[0]})`);
 check(said('sp')[0] === '16 400 Classic 0.5 None', `StarterPlayer and Player camera settings with Roblox's defaults (${said('sp')[0]})`);
 // StarterGui:SetCore / GetCore: the engine's entries (web/corescripts/setcore.js), an unregistered name, and the
-// notification CoreScript's SendNotification building a notification in CoreGui.RobloxGui.
-{ const rg = dm.create('ScreenGui'); rg.props.Name = 'RobloxGui'; dm.setParent(rg, dm.service('CoreGui')); }
+// SendNotification handing the engine a notification (not one whose Title isn't a string).
+const notes = []; dm.hooks.notify = n => notes.push(n); // (runtime/notifications.js draws them on a page)
 vm.run('SetCore', SETCORE_SCRIPT);
-vm.run('NotificationScript2', NOTIFICATION_SCRIPT);
 frame(2);
 vm.run('once', `
 local be = Instance.new("BindableEvent") local n = 0
@@ -272,14 +270,12 @@ SG:SetCore("TopbarEnabled", false)
 local ok1, e1 = pcall(function() SG:SetCore("NoSuchThing", 1) end)
 local ok2 = pcall(function() SG:SetCore("TopbarEnabled", "yes") end)
 SG:SetCore("SendNotification", { Title = "Hello", Text = "A notification", Duration = 1 })
+SG:SetCore("SendNotification", { Title = 5, Text = "not sent" })
 print("setcore", t0, SG:GetCore("TopbarEnabled"), ok1, e1, ok2, SG:GetCore("PointsNotificationsActive"))
 `);
 frame(30);
-vm.run('notif', `local f = game:GetService("CoreGui").RobloxGui.NotificationFrame local n = f:FindFirstChild("Notification")
-print("notif", #f:GetChildren(), n and n.NotificationTitle.Text, n and n.NotificationText.Text, n and n.Size.Y.Offset)`);
-frame(2);
-check(said('setcore')[0] === "true false false SetCore: NoSuchThing has not been registered by the CoreScripts false true", `SetCore / GetCore: TopbarEnabled; an unregistered name is an error; a wrong type too; the notification script's entries (${said('setcore')[0]})`);
-check(/^1 Hello A notification \d+$/.test(said('notif')[0] || ''), `SendNotification: Roblox's notification frame with its title and text (its size, slide and lifetime: test/scenarios/notifications.mjs) (${said('notif')[0]})`);
+check(said('setcore')[0] === "true false false SetCore: NoSuchThing has not been registered by the CoreScripts false true", `SetCore / GetCore: TopbarEnabled; an unregistered name is an error; a wrong type too; PointsNotificationsActive (${said('setcore')[0]})`);
+check(notes.length === 1 && notes[0].title === 'Hello' && notes[0].text === 'A notification' && notes[0].duration === 1, `SendNotification hands the engine its title, text and duration (${JSON.stringify(notes)})`);
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

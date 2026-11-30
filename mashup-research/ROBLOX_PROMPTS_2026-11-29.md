@@ -51,6 +51,12 @@ PromptHidden(prompt), PromptShown(prompt, inputType), PromptTriggerEnded(prompt,
   Destroying: fade out, then removed after 0.2 s.
 - Indicator: BillboardGui "Indicator" 15 x 15, a round frame (0.07 grey at 0.2) with a 1.5 px white UIStroke at 0.2.
 
+## How Claude Studio draws it (2026-11-30) [Studio]
+Not Roblox's UI any more: the user ruled Claude Studio must not look like Roblox (RESEARCH.md §1), so the CoreScript
+port (`web/corescripts/proximityprompt.js`) and its ring texture are gone. `web/runtime/promptui.js` draws our own card
+(paper card over the part's top, key in a coral badge, ActionText over ObjectText, a coral bar along the foot for
+holds, Lexend). The behaviour above (what shows, holds, ClickablePrompt, indicators, fade) is kept; the look is not.
+
 ## Needed here first
 GuiObject.AutomaticSize (not implemented yet). Images are Roblox's (rbxasset textures): stand-ins drawn by us.
 

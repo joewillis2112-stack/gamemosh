@@ -562,7 +562,9 @@ defineClass('StarterGui', 'Instance', {
     // bar's menu button; ResetButtonCallback and ResetEnabled steer the menu's Reset Character (runtime/menu.js).
     __studioSetCore(self, name, v) { self.dm.coreSettings[name] = v; self.dm.notify(self, 'CoreSettings'); return []; },
     __studioGetCore(self, name) { return [self.dm.coreSettings[name]]; },
+    __studioNotify(self, id, title, text, icon, duration, b1, b2) { if (self.dm.hooks.notify) self.dm.hooks.notify({ id, title: String(title), text: String(text), icon: String(icon || ''), duration: +duration || 5, b1: String(b1 || ''), b2: String(b2 || '') }); return []; },
   },
+  events: ['__NotificationButton', '__NotificationGone'], // (runtime/notifications.js to web/corescripts/setcore.js)
 });
 // TextService:GetTextSize(text, size, font, frameSize) (classes/TextService.yaml): the pixels the text takes in that
 // Enum.Font at that size, wrapped at frameSize.X (runtime/gui.js measures it; without a page, OURS: half the size a

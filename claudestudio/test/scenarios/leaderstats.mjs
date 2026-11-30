@@ -23,11 +23,11 @@ export default async function (t) {
     check(JSON.stringify(s.columns) === '["Wins","Coins","Stage"]', 'columns: IsPrimary first, then Priority, then creation order');
     check(JSON.stringify(s.rows) === JSON.stringify([[me, '3', '1,250', '1']]), 'values with thousands separators');
     const r = await rect();
-    check(s.width === 3 * 66 + 16 + 150 + 33 && Math.abs(r.w - s.width) < 0.5 && Math.abs(r.right - 4) < 0.5 && Math.abs(r.y - 62) < 0.5, `panel at the top right, 4 px in, under the top bar, ${s.width} px wide`);
-    check(Math.abs(r.h - (4 + 20 + 40 + 4)) < 0.5, 'one 40 px row under a 20 px title bar, with 4 px caps');
+    check(s.width === 3 * 72 + 12 + 140 + 30 && Math.abs(r.w - s.width) < 0.5 && Math.abs(r.right - 12) < 0.5 && Math.abs(r.y - 12) < 0.5, `card at the top right, 12 px in, ${s.width} px wide`);
+    check(Math.abs(r.h - (30 + 1 + 36)) < 0.5, 'one 36 px row under a 30 px header (and its hairline)');
   } else {
     check(JSON.stringify(s.columns) === '["Wins"]', 'a phone shows one stat column (the first)');
-    check(s.width === 66 + 16 + 161, `phone panel width ${s.width}`);
+    check(s.width === 72 + 12 + 150, `phone card width ${s.width}`);
   }
 
   // The stage pad: the server script raises Stage once per visit.
@@ -89,14 +89,14 @@ export default async function (t) {
     game.Players.LocalPlayer.Team = r`));
   await t.sim(2);
   s = await state();
-  const teamRow = await t.eval(() => { const e = window.studio.gui.playerList.el.querySelector('[data-pl="team"]'); return e ? [e.getBoundingClientRect().height, getComputedStyle(e).backgroundColor] : null; });
+  const teamRow = await t.eval(() => { const e = window.studio.gui.playerList.el.querySelector('[data-pl="team"]'); return e ? [e.getBoundingClientRect().height, getComputedStyle(e).backgroundColor, e.dataset.color] : null; });
   const statsOf = n => (s.teams.find(x => x.name === n) || {}).stats;
   // (The lab's other players are on no team: they're under Neutral, last.)
   const others = s.rows.map(r => r[0]).filter(n => n !== me).sort().join(), neutralOf = st => ((st.teams.find(x => x.name === 'Neutral') || {}).players || []).slice().sort().join();
   check(JSON.stringify(s.teams.slice(0, 2).map(x => [x.name, x.players])) === JSON.stringify([['Red', [me]], ['Blue', []]]) && s.teams.length === 3 && s.teams[2].name === 'Neutral' && neutralOf(s) === others
     && JSON.stringify(statsOf('Red')) === JSON.stringify(s.rows.find(r => r[0] === me).slice(1)) && statsOf('Blue').every(v => v === '-'),
     `teams in the Teams service's order, the player under Red, its stats summed, Blue empty; the players on no team under Neutral, last (${JSON.stringify(s.teams)})`);
-  check(teamRow && Math.abs(teamRow[0] - 24) < 0.5 && /rgba\(196, 40, 28, 0.5\)/.test(teamRow[1]), `a team row: 24 px, Bright red at 0.5 transparency (${teamRow})`);
+  check(teamRow && Math.abs(teamRow[0] - 28) < 0.5 && /rgba\(196, 40, 28, 0.18\)/.test(teamRow[1]) && teamRow[2] === '196,40,28', `a team row: 28 px, tinted with its TeamColor (Bright red) (${teamRow})`);
   if (t.shot && !phone) await t.shot('leaderstats-teams');
   await t.eval(() => window.studio.vm.run('teams2', `game.Players.LocalPlayer.Neutral = true`)); await t.sim(2);
   s = await state();

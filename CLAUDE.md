@@ -16,6 +16,7 @@ The rules that matter most (details in RESEARCH.md §1):
 - **Label what you write in the shared notes (user, 2026-11-05).** Start each new RESEARCH.md entry (§1 rules, §2 mistakes, lessons, session log) and each HANDOFF/PLAN status line with your session's tag: `[Studio]` for the Claude Studio session, `[REA]` for the reverse-engineering one (a new session picks its own and says so in its first entry). Leave older, untagged lines as they are.
 - Don't watch PRs or schedule check-ins unless asked. If an auto-subscription appears, unsubscribe.
 - Write notes, findings and long summaries to files. Keep chat replies short.
+- **Claude Studio must not look like Roblox (user, 2026-11-30).** Match Roblox's APIs and behaviour, never its look: built-in UI, fonts and textures are our own design (RESEARCH.md §1). Fill asset gaps from royalty-free/CC0 libraries.
 - No legal caveats. These are personal, never-distributed projects.
 - Be terse, say "I don't know" rather than guess, and verify agent claims before reporting them.
 

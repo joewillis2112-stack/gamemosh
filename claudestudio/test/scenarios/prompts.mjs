@@ -1,6 +1,6 @@
-// ProximityPrompts (runtime/prompts.js) with Roblox's own default UI (web/corescripts/proximityprompt.js):
-// - within MaxActivationDistance: PromptShown(Keyboard) on the prompt and the service; the UI in PlayerGui.ProximityPrompts
-//   (a BillboardGui "Prompt" on the part, its ActionText and ObjectText, its frame grown past 72 px by AutomaticSize);
+// ProximityPrompts (runtime/prompts.js) and their default look, Claude Studio's own (runtime/promptui.js):
+// - within MaxActivationDistance: PromptShown(Keyboard) on the prompt and the service; a card at the part with its
+//   ActionText, ObjectText and key, sized to its text; a golden of it; holding fills its bar; a click on it holds it;
 // - E: Triggered(player) and PromptTriggered, released: TriggerEnded; a HoldDuration prompt: PromptButtonHoldBegan, not
 //   triggered before its time, triggered after, PromptButtonHoldEnded on release;
 // - OnePerButton: of two prompts on E, the nearer shows; a wall between the camera and a RequiresLineOfSight prompt hides
@@ -27,33 +27,34 @@ export default async function (t) {
   const me = await t.eval(() => window.studio.dm.services.Players.props.LocalPlayer.props.Name);
   let k = await ev();
   check(k.includes('PromptShown:Open:Keyboard'), `in range: PromptShown(Keyboard) (${k})`);
-  const ui = () => t.eval(() => {
-    const S = window.studio, pg = S.dm.services.Players.props.LocalPlayer.children.find(c => c.ClassName === 'PlayerGui'), g = pg && pg.children.find(c => c.props.Name === 'ProximityPrompts');
-    const out = { gui: !!g, prompts: [], indicators: 0 };
-    if (!g) return out;
-    for (const b of g.children) {
-      if (b.props.Name === 'Indicator') { out.indicators++; continue; }
-      const find = (i, n) => { for (const c of i.children) { if (c.props.Name === n) return c; const f = find(c, n); if (f) return f; } return null; };
-      const frame = b.children.find(c => c.ClassName === 'Frame'), a = find(b, 'ActionText'), o = find(b, 'ObjectText');
-      out.prompts.push({ adornee: b.props.Adornee && b.props.Adornee.props.Name, action: a && a.props.Text, object: o && o.props.Text, width: frame && +frame.props.AbsoluteSize.x.toFixed(1), size: [b.props.Size.xo, b.props.Size.yo] });
-    }
-    return out;
-  });
-  await t.frames(6); // (layout runs as frames draw; the CoreScript reads the frame's AbsoluteSize two RenderSteps later)
+  const ui = () => t.eval(() => window.studio.promptUI.state());
+  await t.sim(12); // (the card fades in over 0.15 s)
   let u = await ui();
-  check(u.gui && u.prompts.length === 1 && u.prompts[0].adornee === 'Door' && u.prompts[0].action === 'Open' && u.prompts[0].object === 'Door', `its UI: PlayerGui.ProximityPrompts, a Prompt on the Door, "Open" / "Door" (${JSON.stringify(u)})`);
-  check(u.prompts[0] && u.prompts[0].width > 72 && u.prompts[0].size[0] === u.prompts[0].width, `the frame grows past 72 px with its text, and the billboard takes its width (${JSON.stringify(u.prompts[0])})`);
-  if (t.shot) { await run(`local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam.CFrame = CFrame.lookAt(Vector3.new(5, 4, 2), Vector3.new(0, 1.5, -6))`); await t.frames(3); await t.shot('prompt'); await run(`workspace.CurrentCamera.CameraType = Enum.CameraType.Custom`); }
+  const p0 = u.prompts[0] || {};
+  check(u.prompts.length === 1 && p0.adornee === 'Door' && p0.action === 'Open' && p0.object === 'Door' && p0.key === 'E', `its card (Claude Studio's own look): on the Door, "Open" / "Door", key E (${JSON.stringify(u)})`);
+  check(p0.w > 72 && p0.h >= 40 && p0.h <= 56, `the card fits its text (${p0.w} x ${p0.h})`);
+  if (t.shot) { await run(`local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam.CFrame = CFrame.lookAt(Vector3.new(5, 4, 2), Vector3.new(0, 1.5, -6))`); await t.frames(3); await t.shot('prompt'); await t.golden('prompt-card'); await run(`workspace.CurrentCamera.CameraType = Enum.CameraType.Custom`); }
   await t.page.keyboard.down('KeyE'); await t.sim(2); await t.page.keyboard.up('KeyE'); await t.sim(2);
   k = await ev();
   check(k.includes(`PromptTriggered:Open:${me}`) && k.includes(`Triggered:${me}`) && k.includes(`PromptTriggerEnded:Open:${me}`), `E: Triggered and PromptTriggered, then TriggerEnded (${k})`);
   await run(`workspace.Door.Open.HoldDuration = 0.5`); await t.sim(2);
-  await t.page.keyboard.down('KeyE'); await t.sim(12); k = await ev(); await t.page.keyboard.up('KeyE'); await t.sim(2);
+  await t.page.keyboard.down('KeyE'); await t.sim(12); k = await ev(); const mid = (await ui()).prompts[0]; await t.page.keyboard.up('KeyE'); await t.sim(2);
+  check(mid && mid.progress > 0.3 && mid.progress < 0.6, `holding 0.2 s of 0.5: the card's bar part filled (${mid && mid.progress})`);
   const k2 = await ev();
   check(k.includes('PromptButtonHoldBegan:Open') && !k.includes('Triggered') && k2.includes('PromptButtonHoldEnded:Open') && !k2.includes('Triggered'), `held 0.2 s of 0.5: HoldBegan, no trigger; let go: HoldEnded (${k} / ${k2})`);
   await t.page.keyboard.down('KeyE'); await t.sim(40); await t.page.keyboard.up('KeyE'); await t.sim(2);
   k = await ev();
   check(k.includes('PromptTriggered:Open') && k.includes('PromptButtonHoldEnded:Open') && k.includes('PromptTriggerEnded:Open'), `held 0.67 s: triggered, then HoldEnded and TriggerEnded (${k})`);
+  // A click on the card holds it (ClickablePrompt); ClickablePrompt false: a click does nothing.
+  await run(`workspace.Door.Open.HoldDuration = 0`); await t.sim(2); await ev();
+  const box = await t.eval(() => { const c = [...window.studio.promptUI.cards.values()][0]; const r = c && c.el.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (box) { await t.page.mouse.click(box.x, box.y); await t.sim(2); }
+  const kc = await ev();
+  await run(`workspace.Door.Open.ClickablePrompt = false`); await t.sim(2);
+  if (box) { await t.page.mouse.click(box.x, box.y); await t.sim(2); }
+  const kn = await ev();
+  check(box && kc.includes(`Triggered:${me}`) && !kn.includes('Triggered'), `a click on the card triggers it; with ClickablePrompt false it doesn't (${kc} / ${kn})`);
+  await run(`workspace.Door.Open.ClickablePrompt = true`); await t.sim(2);
   // OnePerButton, an indicator, Custom.
   await run(`workspace.Door.Open.HoldDuration = 0
     local function part(name, pos) local p = Instance.new("Part") p.Name = name p.Anchored = true p.Size = Vector3.new(2, 2, 2) p.CFrame = CFrame.new(pos) p.Parent = workspace return p end

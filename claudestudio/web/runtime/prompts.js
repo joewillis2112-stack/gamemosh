@@ -1,6 +1,5 @@
 // ProximityPrompts for the local player (web/datamodel.js ProximityPrompt; mashup-research/ROBLOX_PROMPTS_2026-11-29.md):
-// which are shown, their holds and triggers. The default look is Roblox's own CoreScript (web/corescripts), which
-// listens to ProximityPromptService.PromptShown like any script.
+// which are shown, their holds and triggers. The default look is Claude Studio's own (runtime/promptui.js).
 // - Shown: Enabled, under a BasePart, an Attachment, or a Model with a PrimaryPart, in the Workspace, while the
 //   service is Enabled and the character's HumanoidRootPart is within MaxActivationDistance of it; with
 //   RequiresLineOfSight, only while nothing blocks a ray from the camera to it (its own part or model, and the

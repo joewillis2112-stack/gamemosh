@@ -37,9 +37,9 @@ import { ExplosionDrawing } from './runtime/explosions.js';
 import { Ribbons } from './runtime/ribbons.js';
 import { LegacyEffects } from './runtime/legacyeffects.js';
 import { Prompts } from './runtime/prompts.js';
-import PROXIMITY_PROMPT_UI from './corescripts/proximityprompt.js';
+import { PromptUI } from './runtime/promptui.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
-import NOTIFICATION_SCRIPT from './corescripts/notifications.js';
+import { Notifications } from './runtime/notifications.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -232,11 +232,10 @@ async function main() {
   const ribbons = new Ribbons(scene, dm, { world, particles }); // Beams and Trails (runtime/ribbons.js)
   const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
   const prompts = new Prompts(dm, players, { isTouch: controls.isTouch }); // ProximityPrompts shown, held, triggered (runtime/prompts.js)
-  vm.run('ProximityPrompt', PROXIMITY_PROMPT_UI); // their default UI: Roblox's own CoreScript (web/corescripts)
-  // CoreGui.RobloxGui for the CoreScripts' own UI (drawn over the player's: runtime/gui.js); StarterGui:SetCore's entries.
-  { const robloxGui = dm.create('ScreenGui'); Object.assign(robloxGui.props, { Name: 'RobloxGui', ResetOnSpawn: false, DisplayOrder: 10 }); dm.setParent(robloxGui, dm.service('CoreGui')); }
+  const promptUI = new PromptUI(prompts, gui, gui.root); // their default look: Claude Studio's own (runtime/promptui.js)
+  // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
+  const notifications = new Notifications(dm, gui.root);
   vm.run('SetCore', SETCORE_SCRIPT);
-  vm.run('NotificationScript2', NOTIFICATION_SCRIPT); // SendNotification: Roblox's own CoreScript (web/corescripts)
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
   // to 0; a BindableEvent is fired instead.
@@ -303,6 +302,8 @@ async function main() {
     camSync.apply();
     rigs.update(dt);
     gui.update(dt);
+    promptUI.update(dt); // (after the camera: cards at this frame's projection)
+    notifications.update(dt);
     surfaces.update();
     constraintDrawing.update();
     lighting.update();
@@ -343,7 +344,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, notifications, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

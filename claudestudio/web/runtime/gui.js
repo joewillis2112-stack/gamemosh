@@ -65,7 +65,7 @@ export class Gui {
     st.textContent = FONTS.map(([f, file, w, style]) => `@font-face{font-family:'${f}';src:url('${base}${file}') format('woff2');font-weight:${w};font-style:${style || 'normal'};font-display:block}`).join('\n') +
       '\n' + GUI_CSS +
       '\n.cs-sg-measure,.cs-sg-measure .cs-gui{transform:none !important}' + // a SurfaceGui measured for its image
-      '\n.cs-pl-row:hover{background:rgba(255,255,255,0.1)}' + // the player list's row hover (BackgroundOnHover)
+      '\n.cs-pl-row:hover{background:rgba(227,107,69,0.1)}' + // the player list's row hover (runtime/uikit.js accent)
       '\n.cs-tb::placeholder{color:var(--ph);opacity:1}' + // a focused TextBox's PlaceholderText
       '\n.cs-bb-inert *{pointer-events:none !important}' + // a billboard that takes no input (in the Workspace, or not Active)
       '\n.cs-hittest .cs-gui{pointer-events:auto !important}'; // GetGuiObjectsAtPosition: every drawn GuiObject hit-tested
@@ -116,7 +116,7 @@ export class Gui {
     dm.hooks.layoutNow = () => { if (this.dirty || innerWidth !== this.W || innerHeight !== this.H) this.update(); }; // a script reading AbsoluteSize and the like gets the layout as it is now
     this.small = false; // a touch device: the player list shows one stat column
     this.playerList = new PlayerList(dm, players, this.root, () => { this.dirty = true; });
-    this.hotbar = new BackpackHotbar(dm, players, this.root, FONT_MAP.SourceSans[0]); // the CoreGui Backpack (runtime/backpackgui.js)
+    this.hotbar = new BackpackHotbar(dm, players, this.root); // the CoreGui Backpack (runtime/backpackgui.js)
     // TextScaled measures in a box built like the ones drawn (flex, a span inside).
     this.measure = document.createElement('div');
     this.measure.className = 'cs-gui';

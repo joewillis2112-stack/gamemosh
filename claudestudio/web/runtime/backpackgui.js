@@ -1,29 +1,22 @@
-// The Backpack's hotbar: Roblox's CoreGui Backpack, as its CoreScript (Roblox-Client-Tracker
-// scripts/CoreScripts/Modules/BackpackScript.lua, "Backpack Version 5.1", fetched 2026-11-28) lays it out:
-// - slots of ICON_SIZE 60 with ICON_BUFFER 5 between, in a bar at the bottom middle of the screen (Position (0.5, -w/2,
-//   1, -h)); HOTBAR_SLOTS_FULL 10 of them, HOTBAR_SLOTS_MINI 3 on a touch screen under 1024 wide (IS_PHONE); only the
-//   filled ones show, centred (slot:Readjust);
-// - a slot: BACKGROUND_COLOR (31, 31, 31) at slotFadeLocked 0.5 transparency; the tool's TextureId as an icon (0.8 of
-//   it, in the middle) or, with none, its Name (SourceSans 14, white, wrapped); the equipped one edged in
-//   SLOT_EQUIP_COLOR (90, 142, 233), SLOT_EQUIP_THICKNESS 0.1 of the slot; its number (1-9, then 0) at the top left,
-//   0.15 of it, when there's a keyboard; its ToolTip above it while hovered (grey (0.4, 0.4, 0.4), 16 high, its
-//   text's width + 6, 25 up);
-// - a new tool (in the Backpack or the character) takes the lowest empty slot and keeps it; one leaving both clears it;
-// - clicking or tapping a slot, or its number key, equips its tool (the Backpack's tool parented to the character,
-//   others put away), or puts it away if held (Humanoid:UnequipTools); not while typing in a TextBox;
-// - StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) hides it and its keys (Backspace still drops:
-//   runtime/tools.js).
-// Not here (OURS): the inventory (` and the arrow), dragging slots, search, gamepad and VR. Tools beyond the hotbar's
-// slots have none.
+// The Backpack's hotbar (CoreGuiType.Backpack), in Claude Studio's own look (runtime/uikit.js; not Roblox's backpack art):
+// - behaviour as Roblox's: one slot per tool, up to 10 (3 on a touch screen under 1024 wide), only the filled ones shown,
+//   centred at the bottom; a new tool (in the Backpack or the character) takes the lowest empty slot and keeps it; one
+//   leaving both clears it; a click or tap on a slot, or its number key (1-9, then 0, with a keyboard), equips its tool
+//   (the others put away) or puts it away if held; not while typing in a TextBox; SetCoreGuiEnabled(Backpack, false)
+//   hides it and its keys (Backspace still drops: runtime/tools.js);
+// - the look (OURS): 64 px paper tiles 8 apart, 12 px over the bottom edge; the tool's TextureId as its picture or its
+//   Name in Lexend; its number in a small coral disc at the tile's foot corner; the held one lifted 6 px and ringed in
+//   coral; its ToolTip in an ink pill over it while hovered.
+// Not here (OURS): the inventory, dragging slots, search, gamepad and VR. Tools beyond the hotbar's slots have none.
+import { UI, injectKit } from './uikit.js';
 
-const ICON = 60, BUF = 5, FULL = 10, MINI = 3, WIDTH_CUTOFF = 1024, TIP_H = 16, TIP_BUF = 6, TIP_OFF = -25, EQUIP_T = 0.1;
-const BG = 'rgba(31,31,31,0.5)', EQUIP = 'rgb(90,142,233)', TIP_BG = 'rgb(102,102,102)';
+const ICON = 64, BUF = 8, FOOT = 12, LIFT = 6, FULL = 10, MINI = 3, WIDTH_CUTOFF = 1024;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export class BackpackHotbar {
-  // font: the CSS family the GUI draws Enum.Font.SourceSans in.
-  constructor(dm, players, root, font) {
-    Object.assign(this, { dm, players, font });
+  constructor(dm, players, root) {
+    Object.assign(this, { dm, players });
+    injectKit();
     this.imageUrl = id => (/^rbxasset/.test(id) ? null : id); // (as ImageLabels: a file or data URL; Roblox's own ids aren't fetched)
     this.slots = []; // index -> tool (or undefined)
     this.el = document.createElement('div');
@@ -66,21 +59,19 @@ export class BackpackHotbar {
     this.slots.length = Math.min(this.slots.length, this.count);
     const filled = [...this.slots.keys()].filter(i => this.slots[i]);
     if (!enabled || !filled.length) { this.el.style.display = 'none'; this.state = null; return; }
-    const w = BUF + this.count * (ICON + BUF), h = BUF + ICON + BUF, ch = this.character(), font = `'${this.font}'`, mid = filled.length / 2 + 0.5;
+    const w = BUF + this.count * (ICON + BUF), h = LIFT + ICON + FOOT, ch = this.character(), mid = filled.length / 2 + 0.5;
     const key = JSON.stringify([w, touch, filled.map(i => [i, this.slots[i].props.Name, this.slots[i].props.TextureId, this.slots[i].props.ToolTip, this.slots[i].parent === ch])]);
     Object.assign(this.el.style, { display: 'block', width: w + 'px', height: h + 'px', marginLeft: -w / 2 + 'px' });
     if (key === this.state) return;
     this.state = key;
-    const t = EQUIP_T * ICON;
     this.el.innerHTML = filled.map((i, v) => {
       const tool = this.slots[i], P = tool.props, x = w / 2 - ICON / 2 + (ICON + BUF) * (v + 1 - mid), num = i < 9 ? i + 1 : i === this.count - 1 ? 0 : null;
-      const img = P.TextureId ? this.imageUrl(P.TextureId) : null;
-      return `<div data-slot="${i}" style="position:absolute;left:${x}px;top:${BUF}px;width:${ICON}px;height:${ICON}px;background:${BG};pointer-events:auto;cursor:pointer;font-family:${font};color:#fff">` +
-        (img ? `<img src="${esc(img)}" style="position:absolute;left:10%;top:10%;width:80%;height:80%;object-fit:contain;pointer-events:none">` :
-          `<div data-name style="position:absolute;left:1px;top:1px;right:1px;bottom:1px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1;overflow-wrap:anywhere;pointer-events:none">${esc(P.Name)}</div>`) +
-        (tool.parent === ch ? `<div style="position:absolute;inset:0;pointer-events:none"><div style="position:absolute;left:0;top:0;width:${t}px;height:100%;background:${EQUIP}"></div><div style="position:absolute;left:${t}px;top:0;width:${ICON - 2 * t}px;height:${t}px;background:${EQUIP}"></div><div style="position:absolute;right:0;top:0;width:${t}px;height:100%;background:${EQUIP}"></div><div style="position:absolute;left:${t}px;bottom:0;width:${ICON - 2 * t}px;height:${t}px;background:${EQUIP}"></div></div>` : '') +
-        (num !== null && !touch ? `<div data-num style="position:absolute;left:0;top:0;width:${0.15 * ICON}px;height:${0.15 * ICON}px;display:flex;align-items:center;justify-content:center;font-size:14px;line-height:1;pointer-events:none">${num}</div>` : '') +
-        (P.ToolTip ? `<div data-tip style="position:absolute;left:50%;top:${TIP_OFF}px;height:${TIP_H}px;transform:translateX(-50%);padding:0 ${TIP_BUF / 2}px;background:${TIP_BG};font-size:14px;line-height:1;white-space:nowrap;display:none;pointer-events:none">${esc(P.ToolTip)}</div>` : '') +
+      const img = P.TextureId ? this.imageUrl(P.TextureId) : null, held = tool.parent === ch;
+      return `<div data-slot="${i}"${held ? ' data-held="1"' : ''} class="cs-ui cs-ui-card" style="position:absolute;left:${x}px;top:${held ? 0 : LIFT}px;width:${ICON}px;height:${ICON}px;pointer-events:auto;cursor:pointer;${held ? `box-shadow:inset 0 0 0 3px ${UI.accent},0 8px 18px rgba(227,107,69,0.45)` : ''}">` +
+        (img ? `<img src="${esc(img)}" style="position:absolute;left:12%;top:12%;width:76%;height:76%;object-fit:contain;pointer-events:none">` :
+          `<div data-name style="position:absolute;inset:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;font-weight:500;line-height:1.1;overflow-wrap:anywhere;pointer-events:none">${esc(P.Name)}</div>`) +
+        (num !== null && !touch ? `<div data-num style="position:absolute;right:-5px;bottom:-5px;width:20px;height:20px;border-radius:50%;background:${UI.accent};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;line-height:1;pointer-events:none;box-shadow:0 0 0 2px ${UI.paperSolid}">${num}</div>` : '') +
+        (P.ToolTip ? `<div data-tip style="position:absolute;left:50%;bottom:${ICON + 8}px;transform:translateX(-50%);padding:4px 10px;border-radius:999px;background:${UI.ink};color:${UI.paperSolid};font-size:12px;line-height:1.2;white-space:nowrap;display:none;pointer-events:none">${esc(P.ToolTip)}</div>` : '') +
         '</div>';
     }).join('');
     this.tips();

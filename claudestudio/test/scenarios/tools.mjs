@@ -31,15 +31,15 @@ export default async function (t) {
   // The hotbar (runtime/backpackgui.js): a slot per tool in order, numbered on a keyboard; a number key or a click
   // equips, again puts away; its ToolTip on hover; three slots at most on a phone.
   const bar = () => t.eval(() => { const el = document.querySelector('.cs-hotbar'); if (!el || el.style.display === 'none') return null;
-    return [...el.querySelectorAll('[data-slot]')].map(s => ({ i: +s.dataset.slot, text: s.innerText.trim().replace(/\s+/g, ' '), name: s.querySelector('[data-name]')?.innerText, num: s.querySelector('[data-num]')?.innerText || '', x: s.getBoundingClientRect().x, eq: [...s.querySelectorAll('div')].some(d => d.style.background === 'rgb(90, 142, 233)') })); });
+    return [...el.querySelectorAll('[data-slot]')].map(s => ({ i: +s.dataset.slot, text: s.innerText.trim().replace(/\s+/g, ' '), name: s.querySelector('[data-name]')?.innerText, num: s.querySelector('[data-num]')?.innerText || '', x: s.getBoundingClientRect().x, eq: s.dataset.held === '1' })); });
   const phone = await t.eval(() => window.studio.controls.isTouch);
   const hb = await bar();
-  check(hb && hb.length === 3 && hb.map(x => x.name).join(',') === 'Sword,Wand,Spell' && hb.map(x => x.num).join('') === (phone ? '' : '123') && hb[1].x - hb[0].x === 65, `hotbar: ${hb && hb.map(x => (x.num ? x.num + ' ' : '') + x.name).join(' | ')}, 65 px apart, ${phone ? 'no numbers on a phone' : 'numbered'}`);
+  check(hb && hb.length === 3 && hb.map(x => x.name).join(',') === 'Sword,Wand,Spell' && hb.map(x => x.num).join('') === (phone ? '' : '123') && hb[1].x - hb[0].x === 72, `hotbar: ${hb && hb.map(x => (x.num ? x.num + ' ' : '') + x.name).join(' | ')}, 72 px apart, ${phone ? 'no numbers on a phone' : 'numbered'}`);
   await key('Digit1'); await t.sim(2);
   const b1 = await bar(), in1 = await t.eval(() => window.studio.players.model.children.some(c => c.props.Name === 'Sword'));
   await key('Digit1'); await t.sim(2);
   const in2 = await t.eval(() => window.studio.players.model.children.some(c => c.props.Name === 'Sword'));
-  check(in1 && b1[0].eq && !b1[1].eq && !in2, `key 1 equips the Sword (its slot edged blue), 1 again puts it away`);
+  check(in1 && b1[0].eq && !b1[1].eq && !in2, `key 1 equips the Sword (its slot marked held), 1 again puts it away`);
   await t.eval(() => document.querySelector('.cs-hotbar [data-slot="2"]').click()); await t.sim(2);
   const in3 = await t.eval(() => window.studio.players.model.children.find(c => c.ClassName === 'Tool')?.props.Name);
   await t.eval(() => document.querySelector('.cs-hotbar [data-slot="2"]').click()); await t.sim(2);

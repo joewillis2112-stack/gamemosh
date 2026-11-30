@@ -1,26 +1,16 @@
-// The player list: Roblox's CoreGui PlayerList showing each player's leaderstats.
-// Layout, colours, fonts, column order, row order and number formatting follow
-// Roblox's own CoreScripts (the legacy desktop path at v0.719, before the code
-// moved into a closed package): mashup-research/ROBLOX_GUI_2026-10-09.md §7.
-// Ours where Roblox is unknown or doesn't apply: the abbreviation format
-// (NumberLocalization isn't published), no status icons or player dropdown, and
-// the phone layout (the desktop panel with one stat column, Roblox's small-screen cap).
+// The player list (CoreGuiType.PlayerList) showing each player's leaderstats. Behaviour as Roblox's (its CoreScripts at
+// v0.719, mashup-research/ROBLOX_GUI_2026-10-09.md §7): column order (IsPrimary, Priority, first seen; at most 4, 1 on a
+// phone), row order, number formatting, team groups, Tab, SetCoreGuiEnabled. The look is Claude Studio's own
+// (runtime/uikit.js; not Roblox's): a paper card 12 px in from the top right; a header row of the column names in small
+// capitals; 36 px rows, the local player's name in coral; teams as rows tinted with their TeamColor, a stripe of it down
+// the left. Ours where Roblox is unknown: the abbreviation format, no status icons or player dropdown.
 
 import { BrickColor } from '../brickcolor.js';
+import { UI, injectKit } from './uikit.js';
 
-// LayoutValues (CreateLayoutValues.lua, desktop).
-const L = {
-  pad: 4, topBar: 58, rowH: 40, titleH: 20, capH: 4, statW: 66, extra: 16, teamH: 24, teamPad: 15, teamAlpha: 0.5,
-  entryBase: 150, entryPerStat: 11, maxStats: 4, maxStatsSmall: 1,
-  iconPad: 12, icon: 16, headerPad: 15, statPad: 4, dropDown: 304,
-};
-// UIBlox's Builder Sans sizes: BaseSize 16 × 1.26, Footer = CaptionSmall (10/16),
-// CaptionHeader/CaptionBody = 12/16. Builder Sans isn't open; Nunito stands in.
-const BASE = 16 * 1.26, HEADER_PX = BASE * 10 / 16, NAME_PX = BASE * 12 / 16;
-const FAMILY = "'Nunito', Arimo, sans-serif";
-// Theme (UIBlox dark): panel BackgroundUIContrast black at 0.3 transparency;
-// TextEmphasis white (local player), TextDefault Pumice, TextMuted white at 0.3.
-const PANEL = 'rgba(0,0,0,0.7)', EMPHASIS = '#ffffff', DEFAULT = 'rgb(189,190,190)', MUTED = 'rgba(255,255,255,0.7)'; // row hover: .cs-pl-row in gui.js
+const L = { pad: 12, rowH: 36, headH: 30, statW: 72, extra: 12, teamH: 28, teamPad: 16, teamAlpha: 0.82, entryBase: 140, entryPerStat: 10, maxStats: 4, maxStatsSmall: 1, namePad: 16, dropDown: 304 };
+const HEADER_PX = 11, NAME_PX = 14, FAMILY = UI.font;
+const EMPHASIS = UI.accentDark, DEFAULT = UI.ink, MUTED = UI.muted; // row hover: .cs-pl-row in gui.js
 const STAT_CLASSES = new Set(['StringValue', 'IntValue', 'BoolValue', 'NumberValue', 'DoubleConstrainedValue', 'IntConstrainedValue']);
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -64,7 +54,9 @@ export class PlayerList {
     this.addIds = new Map(); this.nextId = 0; // stat name -> first-seen order (Roblox's addId)
     this.setVisible = true;                   // the Tab toggle (desktop)
     this.el = document.createElement('div');
-    Object.assign(this.el.style, { position: 'absolute', top: L.pad + L.topBar + 'px', right: L.pad + 'px', zIndex: '1000', pointerEvents: 'auto', fontFamily: FAMILY, display: 'none', userSelect: 'none' });
+    injectKit();
+    this.el.className = 'cs-ui cs-ui-card';
+    Object.assign(this.el.style, { position: 'absolute', top: L.pad + 'px', right: L.pad + 'px', zIndex: '1000', pointerEvents: 'auto', fontFamily: FAMILY, overflow: 'hidden', display: 'none', userSelect: 'none' });
     // Input on the panel stays on the panel, as CoreGui sinks it.
     for (const t of ['pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'wheel']) this.el.addEventListener(t, ev => ev.stopPropagation(), { passive: true });
     root.appendChild(this.el);
@@ -114,13 +106,12 @@ export class PlayerList {
     const width = n * L.statW + L.extra + entry;
     const local = this.players.player;
     const cell = (w, txt, align, color, weight, px, pad) => `<div style="flex:none;width:${w}px;box-sizing:border-box;${pad ? `padding-left:${pad}px;` : ''}text-align:${align};color:${color};font-weight:${weight};font-size:${px}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(txt)}</div>`;
-    let h = `<div style="height:${L.capH}px;background:${PANEL};border-radius:${L.capH}px ${L.capH}px 0 0"></div>`;
+    let h = '';
     if (n) {
-      // The title bar: its contents sit 2 px up, into the rounded cap.
-      h += `<div data-pl="title" style="height:${L.titleH}px;background:${PANEL}"><div style="position:relative;top:-2px;height:100%;display:flex;align-items:center">` +
-        cell(entry, 'Players', 'left', MUTED, 500, HEADER_PX, L.headerPad) + cols.map(c => cell(L.statW, c.name, 'center', MUTED, 500, HEADER_PX)).join('') + '</div></div>';
+      h += `<div data-pl="title" style="height:${L.headH}px;display:flex;align-items:center;border-bottom:1px solid ${UI.line};letter-spacing:0.06em;text-transform:uppercase">` +
+        cell(entry, 'Players', 'left', MUTED, 600, HEADER_PX, L.namePad) + cols.map(c => cell(L.statW, c.name, 'center', MUTED, 600, HEADER_PX)).join('') + '</div>';
     }
-    h += `<div style="background:${PANEL};max-height:${Math.max(0, Math.floor(H / 2) - 2 * L.capH - (n ? L.titleH : 0))}px;overflow-y:auto;scrollbar-width:thin">`;
+    h += `<div style="max-height:${Math.max(0, Math.floor(H / 2) - (n ? L.headH : 0))}px;overflow-y:auto;scrollbar-width:thin">`;
     // Teams (TeamListContainer, TeamListView, TeamEntryView at v0.719): each Team in the Teams service, in its order (OURS:
     // Roblox's LeaderboardStore, which orders them, isn't published), as a 24 px row in its TeamColor at 0.5
     // transparency across the panel, its name white (CaptionHeader) 15 px in, its players' stats summed in the columns
@@ -132,25 +123,25 @@ export class PlayerList {
       ? [...teams.map(tm => ({ name: tm.props.Name, color: tm.props.TeamColor || NEUTRAL, players: rows.filter(p => teamOf(p) === tm), team: true })), { name: 'Neutral', color: NEUTRAL, players: rows.filter(p => !teamOf(p)), team: false }].filter(g => g.team || g.players.length)
       : [{ name: null, players: rows }];
     const sum = (ps, name) => { let t, any = false; for (const p of ps) { const v = +this.statOf(p, name); if (this.statOf(p, name) !== undefined && Number.isFinite(v)) { t = (t || 0) + v; any = true; } } return any ? t : undefined; };
-    const nameW = Math.max(0, entry - L.iconPad * 2 - L.icon);
+    const nameW = Math.max(0, entry - L.namePad);
     for (const g of groups) {
       if (g.name !== null) {
-        const bg = `rgba(${Math.round(g.color.r * 255)},${Math.round(g.color.g * 255)},${Math.round(g.color.b * 255)},${1 - L.teamAlpha})`;
-        h += `<div data-pl="team" data-name="${esc(g.name)}" style="height:${L.teamH}px;display:flex;align-items:center;background:${bg}">` +
-          cell(entry, g.name, 'left', EMPHASIS, 500, NAME_PX, L.teamPad) + cols.map(c => cell(L.statW, formatStat(sum(g.players, c.name)), 'center', EMPHASIS, 500, NAME_PX, L.statPad)).join('') +
+        const rgb = `${Math.round(g.color.r * 255)},${Math.round(g.color.g * 255)},${Math.round(g.color.b * 255)}`;
+        h += `<div data-pl="team" data-name="${esc(g.name)}" data-color="${rgb}" style="height:${L.teamH}px;display:flex;align-items:center;background:rgba(${rgb},${(1 - L.teamAlpha).toFixed(2)});box-shadow:inset 4px 0 0 rgb(${rgb})">` +
+          cell(entry, g.name, 'left', UI.ink, 600, 13, L.teamPad) + cols.map(c => cell(L.statW, formatStat(sum(g.players, c.name)), 'center', UI.ink, 600, 13)).join('') +
           `<div style="flex:none;width:${L.extra}px"></div></div>`;
       }
       g.players.forEach((p, i) => {
-        const me = p === local, color = me ? EMPHASIS : DEFAULT, weight = me ? 500 : 400;
-        if (i > 0) h += '<div data-pl="divider" style="height:1px;background:rgba(255,255,255,0.2)"></div>';
+        const me = p === local, color = me ? EMPHASIS : DEFAULT, weight = me ? 600 : 400;
+        if (i > 0) h += `<div data-pl="divider" style="height:1px;background:${UI.line}"></div>`;
         h += `<div data-pl="row" data-name="${esc(p.props.Name)}" class="cs-pl-row" style="height:${L.rowH}px;display:flex;align-items:center">` +
-          `<div style="flex:none;width:${entry}px;display:flex;align-items:center;padding-left:${L.iconPad}px;box-sizing:border-box"><div style="flex:none;width:${L.icon}px;height:${L.icon}px;margin-right:${L.iconPad}px"></div>` +
+          `<div style="flex:none;width:${entry}px;padding-left:${L.namePad}px;box-sizing:border-box;display:flex">` +
           cell(nameW, p.props.DisplayName || p.props.Name, 'left', color, weight, NAME_PX) + '</div>' +
-          cols.map(c => cell(L.statW, formatStat(this.statOf(p, c.name)), 'center', color, 500, NAME_PX, L.statPad)).join('') +
+          cols.map(c => cell(L.statW, formatStat(this.statOf(p, c.name)), 'center', color, me ? 600 : 500, NAME_PX)).join('') +
           `<div style="flex:none;width:${L.extra}px"></div></div>`;
       });
     }
-    h += `</div><div style="height:${L.capH}px;background:${PANEL};border-radius:0 0 ${L.capH}px ${L.capH}px"></div>`;
+    h += `</div>`;
     if (h !== this.html) { this.el.innerHTML = h; this.html = h; }
     Object.assign(this.el.style, { display: 'block', width: width + 'px' });
     this.state = { width, entry, columns: cols.map(c => c.name), rows: rows.map(p => [p.props.Name, ...cols.map(c => formatStat(this.statOf(p, c.name)))]),

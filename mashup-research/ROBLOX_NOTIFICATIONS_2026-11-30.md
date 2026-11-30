@@ -25,13 +25,17 @@ Sources (fetched 2026-11-30):
   (BindableFunction only), Button1, Button2, AutoLocalize.
 
 ## How Claude Studio runs it
-- `web/corescripts/notifications.js`: the SendNotification part, Roblox's code as it is; left out and marked: badge,
+- [Studio] 2026-11-30, later: the port of Roblox's toast is gone (the user ruled Claude Studio must not look like
+  Roblox, RESEARCH.md §1). `web/runtime/notifications.js` draws our own cards (paper, coral stripe, Lexend) at the top
+  centre, newest on top. Behaviour kept from the notes above: Title and Text required, Icon, Duration (5), Callback
+  (BindableFunction only) with Button1 / Button2, at most 3 (a new one sends the oldest away). `web/corescripts/setcore.js`
+  registers SendNotification and invokes the callback.
+- Earlier, `web/corescripts/notifications.js` ran the SendNotification part as Roblox's code; left out then: badge,
   points, friend, teleport, graphics-quality notifications, the popup, VR, translation, gamepad selection, the
-  client-toast redirect (`FFlagClientToastNotificationsEnabled` and `GetFFlagClientToastNotificationsRedirect`, taken as
-  off: I don't know which path live Roblox takes today).
+  client-toast redirect.
 - Engine pieces it needed and didn't have: CoreGui (drawn over PlayerGui), StarterGui SetCore / GetCore / RegisterSetCore
   / RegisterGetCore, TextService:GetTextSize, GuiObject TweenPosition / TweenSize / TweenSizeAndPosition, Enum.FontSize
   and the FontSize / TextWrap members, RBXScriptSignal `connect` and `Once` (Once was missing outright), AbsoluteSize /
   TextFits current when read.
-- `web/corescripts/setcore.js` (OURS): TopbarEnabled (hides the menu button) and ResetButtonCallback (kept; no Reset
-  Character in the menu yet).
+- `web/corescripts/setcore.js` (OURS): TopbarEnabled (hides the menu button) and ResetButtonCallback (Reset Character
+  in the menu follows it).
