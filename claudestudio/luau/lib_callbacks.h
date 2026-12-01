@@ -420,6 +420,19 @@ function lib.methods.BindReceiptHandler(self, kind, handler, filter)
   return conn
 end
 
+-- DataModel:BindToClose(fn): "Bound functions are called in parallel and run at the same time", each passed an
+-- Enum.CloseReason (classes/DataModel.yaml); the engine fires __Close as the session ends (DataModel:close).
+local closeFns, closeHooked = {}, false
+function lib.methods.BindToClose(self, fn)
+  member(self, "DataModel", "BindToClose")
+  if type(fn) ~= "function" then error("BindToClose: function expected", 2) end
+  table.insert(closeFns, fn)
+  if not closeHooked then
+    closeHooked = true
+    self.__Close:Connect(function(reason) for _, f in ipairs(table.clone(closeFns)) do task.spawn(f, reason) end end)
+  end
+end
+
 -- task.synchronize / task.desynchronize (libraries/task.yaml): "Only scripts which are descendants of an Actor may call
 -- this method. If a script outside of an Actor calls this method, an error will be raised." Here every script runs in
 -- the serial phase and there's no parallel one (OURS), so inside an Actor both return at once. A ModuleScript may call

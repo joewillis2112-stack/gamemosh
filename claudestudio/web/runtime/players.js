@@ -52,6 +52,7 @@ export class Players {
     // Its containers: PlayerScripts gets StarterPlayerScripts once, on joining.
     for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts', 'StarterGear']) this.dm.setParent(new Instance(this.dm, c), p);
     p.props.LocaleId = this.dm.service('LocalizationService').props.RobloxLocaleId; // (the browser's)
+    p.props.CharacterAppearanceId = p.props.UserId; // ("By default, this property is the UserId")
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterPlayerScripts'), p.children.find(c => c.ClassName === 'PlayerScripts'));
     this.dm.setParent(p, this.service);
     this.service.props.LocalPlayer = p;
@@ -142,6 +143,10 @@ export class Players {
     if (pack) { for (const c of pack.children.slice()) this.dm.destroy(c); this.copyInto(this.dm.service('StarterPack'), pack); this.copyInto(player.children.find(c => c.ClassName === 'StarterGear'), pack); }
     this.onSpawn && this.onSpawn(model);
     this.dm.fire(player, 'CharacterAdded', [model]);
+    // Its appearance loads with it (OURS): CharacterAppearanceLoaded right after ("4. The character appearance
+    // initializes. 5. Player.CharacterAppearanceLoaded fires.").
+    player.appearanceLoaded = true;
+    this.dm.fire(player, 'CharacterAppearanceLoaded', [model]);
   }
 
   copyInto(from, to) { if (from && to) for (const c of from.children) { const k = this.dm.clone(c); if (k) this.dm.setParent(k, to); } }
@@ -229,6 +234,9 @@ export class Players {
   // After the character steps: root part, events, touches, death and respawn.
   postStep(t) {
     this.time = t;
+    // Player.Idled: two minutes after the last input, then every 30 seconds while idle (dm.lastActive: the page's input).
+    const me = this.player, idle = (this.dm.clock || 0) - (this.dm.lastActive ?? 0);
+    if (me && idle >= 120) { const n = Math.floor((idle - 120) / 30); if (this.idledAt !== n) { this.idledAt = n; this.dm.fire(me, 'Idled', [idle]); } } else this.idledAt = -1;
     if (this.spawnFF && t >= this.spawnFF.until) { const f = this.spawnFF.ff; this.spawnFF = null; if (!f.destroyed && f.parent) this.dm.destroy(f); }
     if (this.pendingSpawn) { this.pendingSpawn = false; this.spawn(this.player); return; }
     if (!this.humanoid) return;

@@ -130,6 +130,7 @@ export const ENUMS = {
   VibrationMotor: { Large: 0, Small: 1, LeftTrigger: 2, RightTrigger: 3, LeftHand: 4, RightHand: 5 },
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
+  CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
   ThumbnailType: { HeadShot: 0, AvatarBust: 1, AvatarThumbnail: 2 },
   ThumbnailSize: { Size48x48: 0, Size180x180: 1, Size420x420: 2, Size60x60: 3, Size100x100: 4, Size150x150: 5, Size352x352: 6 },
   Limb: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5, Unknown: 6 },
@@ -366,10 +367,23 @@ defineClass('Debris', 'Instance', {
 });
 // The place's ids (classes/DataModel.yaml), as for a place never published (OURS: Roblox gives an unpublished place its
 // template's PlaceId): JobId "Defaults to an empty string in Studio"; PlaceVersion "is 0 for all unpublished experiences".
+// IsLoaded: true (OURS: scripts start once the place has loaded; the Loaded event has fired by then, so it doesn't fire
+// again). FindService "does not create the service ... it returns nil instead. If className is not a valid service
+// name, the method throws". ServiceAdded fires as a service is made (dm.service). BindToClose (luau/lib_callbacks.h):
+// the bound functions run, "in parallel", with an Enum.CloseReason when the session ends (dm.close: the page going away);
+// Close fires then too. OURS: a closing page can't wait 30 seconds, so a bound function gets until its first yield.
+const serviceName = (method, name) => { if (!CLASSES[name] || !CLASSES[name].service) throw new Error(`${method}: '${name}' is not a valid Service name`); return name; };
 defineClass('DataModel', 'Instance', {
   creatable: false,
   props: { PlaceId: ['number', 0], GameId: ['number', 0], JobId: ['string', ''], PlaceVersion: ['number', 0], CreatorId: ['number', 0], CreatorType: ['Enum.CreatorType', 'User'], PrivateServerId: ['string', ''], PrivateServerOwnerId: ['number', 0] },
-  methods: { GetService(self, name) { return [self.dm.service(name)]; } },
+  methods: {
+    GetService(self, name) { return [self.dm.service(name)]; },
+    FindService(self, name) { return [self.dm.services[serviceName('FindService', name)] || null]; },
+    IsLoaded() { return [true]; },
+    BindToClose() { return []; }, // (luau/lib_callbacks.h)
+  },
+  events: ['Loaded', 'Close', 'ServiceAdded', 'ServiceRemoving', '__Close'],
+  aliases: { getService: 'GetService', service: 'GetService' }, // (deprecated names)
 });
 // Collision groups (classes/PhysicsService.yaml, WorldRoot's newer copies of the same calls; docs workspace/collisions):
 // "Default" and up to 32 groups in all, each colliding with every group until CollisionGroupSetCollidable says not. A
@@ -545,8 +559,12 @@ defineClass('TweenService', 'Instance', {
   },
 });
 // Roblox's standard containers. Nothing replicates (one local session), so they only hold things.
-for (const name of ['ReplicatedStorage', 'ReplicatedFirst', 'ServerStorage', 'ServerScriptService', 'StarterPack'])
+for (const name of ['ReplicatedStorage', 'ServerStorage', 'ServerScriptService', 'StarterPack'])
   defineClass(name, 'Instance', { creatable: false, service: true });
+// ReplicatedFirst (classes/ReplicatedFirst.yaml): its LocalScripts run before the game has loaded (web/luau.js), as a
+// custom loading screen's do. There's no default loading screen here (OURS), so RemoveDefaultLoadingScreen has nothing
+// to remove (its other members are RobloxScriptSecurity: not for game scripts).
+defineClass('ReplicatedFirst', 'Instance', { creatable: false, service: true, methods: { RemoveDefaultLoadingScreen() { return []; } } });
 // StarterPlayer (classes/StarterPlayer.yaml; defaults from the API dump): a joining player takes its camera and control
 // settings, and each spawned character's Humanoid its Character* ones (runtime/players.js). Kept, not acted on: the
 // Dev* movement and camera modes, the display distances, LoadCharacterAppearance, UserEmotesEnabled.
@@ -588,9 +606,26 @@ defineClass('StarterGui', 'Instance', {
 // TextService:GetTextSize(text, size, font, frameSize) (classes/TextService.yaml): the pixels the text takes in that
 // Enum.Font at that size, wrapped at frameSize.X (runtime/gui.js measures it; without a page, OURS: half the size a
 // character, one line per line).
+// TextService:FilterStringAsync(text, fromUserId, context) "always yields" and "throws if fromUserId is not online on the
+// current server"; its TextFilterResult hands the text out. There's no filter here (OURS: one player, no Roblox text
+// service), so the text comes back as it went in; GetChatForUserAsync "is deprecated and returns an empty string".
+defineClass('TextFilterResult', 'Instance', {
+  creatable: false,
+  methods: {
+    GetNonChatStringForBroadcastAsync(self) { return self.dm.defer(self, [self.text]); },
+    GetNonChatStringForUserAsync(self) { return self.dm.defer(self, [self.text]); },
+    GetChatForUserAsync(self) { return self.dm.defer(self, ['']); },
+  },
+});
 defineClass('TextService', 'Instance', {
   creatable: false, service: true,
   methods: {
+    FilterStringAsync(self, text, fromUserId) {
+      if (typeof text !== 'string') throw new Error('FilterStringAsync: stringToFilter must be a string');
+      if (!playerByUserId(self.dm, fromUserId)) throw new Error(`FilterStringAsync: user ${fromUserId} is not in this server`);
+      const r = new Instance(self.dm, 'TextFilterResult'); r.text = text;
+      return self.dm.defer(self, [r]);
+    },
     GetTextSize(self, text, size, font, frame) {
       if (typeof text !== 'string') throw new Error('Argument 1 missing or nil');
       size = +size || 0; const fontName = enumName(font) || 'Legacy', maxW = frame instanceof V2 ? frame.x : Infinity;
@@ -1555,7 +1590,10 @@ defineClass('Player', 'Instance', {
     HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], CanLoadCharacterAppearance: ['bool', true], MembershipType: ['Enum.MembershipType', 'None'], AccountAge: ['number', 0],
     // LocaleId: the browser's (LocalizationService); FollowUserId "0 if the player did not follow anyone in".
     LocaleId: ['string', 'en-us'], FollowUserId: ['number', 0],
+    // CharacterAppearanceId: the UserId by default (runtime/players.js); ReplicationFocus: kept (one machine).
+    CharacterAppearanceId: ['number', 0], ReplicationFocus: ['Instance', null], HasVerifiedBadge: ['bool', false],
   },
+  aliases: { userId: 'UserId' }, // (deprecated)
   methods: {
     LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; },
     GetMouse(self) { return [self.dm.mouseOf(self)]; },
@@ -1569,8 +1607,45 @@ defineClass('Player', 'Instance', {
     GetFriendsOnline(self) { return friendsOnline(self, 'GetFriendsOnline'); }, GetFriendsOnlineAsync(self) { return friendsOnline(self, 'GetFriendsOnlineAsync'); },
     GetJoinData() { return [new LuaTable([])]; },
     GetNetworkPing() { return [0]; },
+    // Kick(message?): the local player's session ends behind a notice (dm.hooks.kick, runtime/disconnect.js: OURS look);
+    // another player leaves the game. "the custom message can be at most 500 bytes long. If the message is longer, it's
+    // discarded and the user sees the default notice message instead" (OURS: the default's wording).
+    Kick(self, message) {
+      const dm = self.dm, msg = typeof message === 'string' && new TextEncoder().encode(message).length <= 500 && message !== '' ? message : 'You were removed from this game.';
+      if (self.kicked) return [];
+      self.kicked = true;
+      if (self === localPlayer(dm)) { if (dm.hooks.kick) dm.hooks.kick(msg); }
+      else { dm.fire(dm.service('Players'), 'PlayerRemoving', [self]); if (self.props.Character && !self.props.Character.destroyed) dm.destroy(self.props.Character); dm.setParent(self, null); }
+      return [];
+    },
+    // DistanceFromCharacter(point): "the distance between the character's head and the given Vector3 point, or 0 if the
+    // player has no Character" (OURS: 0 too without a Head).
+    DistanceFromCharacter(self, p) {
+      const ch = self.props.Character, head = ch && !ch.destroyed && ch.children.find(c => c.props.Name === 'Head' && c.props.CFrame);
+      if (!head || !(p instanceof V3)) return [0];
+      const c = head.props.CFrame; return [Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z)];
+    },
+    // HasAppearanceLoaded: whether the character's appearance has loaded (OURS: it loads with the character, so once
+    // there's one); CharacterAppearanceLoaded fires right after CharacterAdded (runtime/players.js).
+    HasAppearanceLoaded(self) { return [!!self.appearanceLoaded]; },
+    // ClearCharacterAppearance: "removes all Accessory, Shirt, Pants, CharacterMesh, and BodyColors" (and the T-shirt):
+    // here the accessories and BodyColors (OURS: no clothing classes yet; "The character's body part colors and face will
+    // remain unchanged").
+    ClearCharacterAppearance(self) {
+      const ch = self.props.Character;
+      if (ch && !ch.destroyed) for (const c of ch.children.slice()) if (isA(c.ClassName, 'Accoutrement') || c.ClassName === 'BodyColors') self.dm.destroy(c);
+      return [];
+    },
+    // Move(direction, relativeToCamera): the character's Humanoid:Move.
+    Move(self, dir, rel) { const ch = self.props.Character, hum = ch && ch.children.find(c => c.ClassName === 'Humanoid'); if (hum) methodOf('Humanoid', 'Move')(hum, dir, rel); return []; },
+    IsVerified() { return [false]; }, // ("will always return false in Studio")
+    RequestStreamAroundAsync(self) { return self.dm.defer(self, []); }, // (no streaming: everything is here)
+    LoadCharacterAsync(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return self.dm.defer(self, []); },
   },
-  events: ['CharacterAdded', 'CharacterRemoving'],
+  // Chatted: when a chat bar sends a message (not yet: no chat). Idled(time): "approximately two minutes after the engine
+  // classifies the player as idle ... continues to fire every 30 seconds" (runtime/players.js; time: seconds since the
+  // last input, UNSURE). OnTeleport: no teleports here.
+  events: ['CharacterAdded', 'CharacterRemoving', 'CharacterAppearanceLoaded', 'Chatted', 'Idled', 'OnTeleport'],
 });
 // The player's Mouse (runtime/mouse.js moves it and fires its events): X, Y in pixels under the top bar; Hit, Target,
 // TargetSurface and Origin worked out when read (DataModel.readout): the ray through X, Y from the camera, 1000 studs,
@@ -2810,6 +2885,7 @@ export class DataModel {
       this.setParent(s, this.game);
       if (name === 'StarterPlayer') for (const f of ['StarterPlayerScripts', 'StarterCharacterScripts']) this.setParent(new Instance(this, f), s);
       if (name === 'LocalizationService') s.props.RobloxLocaleId = s.props.SystemLocaleId = localeOf(this);
+      this.fire(this.game, 'ServiceAdded', [s]);
     }
     return this.services[name];
   }
@@ -2827,6 +2903,13 @@ export class DataModel {
     const ev = '__async' + (this.nextAsync = (this.nextAsync || 0) + 1);
     (this.deferred || (this.deferred = [])).push([inst, ev, vals]);
     return new Yield(inst, ev);
+  }
+  /** The session ends (the page going away): Close fires, and BindToClose's functions run with the reason. */
+  close(reason = 'Unknown') {
+    if (this.closed) return;
+    this.closed = true;
+    this.fire(this.game, 'Close', []);
+    this.fire(this.game, '__Close', [enumItem('CloseReason', reason)]);
   }
   flushDeferred() {
     if (this.receiptsDue) { this.receiptsDue = false; deliverReceipts(this); } // (MarketplaceService: after a purchase, or a handler set)
@@ -3494,7 +3577,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -3713,7 +3796,7 @@ export function makeHost(dm, log = console.log) {
     },
     call(h, method) {
       const inst = dm.byHandle[h];
-      const fn = lookup(inst.ClassName, 'methods', method);
+      const fn = lookup(inst.ClassName, 'methods', method) || lookup(inst.ClassName, 'methods', lookup(inst.ClassName, 'aliases', method)); // (a deprecated name: DataModel:getService)
       if (!fn) { host.err(`${method} is not a valid member of ${inst.ClassName}`); return 1; }
       let res;
       try { res = fn(inst, ...host.readArgs(host.args)); } catch (e) { host.err(e.message); return 1; }
