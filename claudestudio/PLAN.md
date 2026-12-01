@@ -632,6 +632,35 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
     - [Studio] **9-slice, GUI hit tests, closest points (2026-11-30).** Rect crosses between Luau and the engine (and is an attribute type, as in Roblox). ImageLabel / ImageButton ScaleType Slice: SliceCenter cuts the image in nine, the corners kept, edges and centre stretched, the edges SliceScale times their pixels (a CSS border image; ImageColor3 through a multiplied overlay cut the same way; OURS: inside an ImageRect, or under a UIGradient, it stretches instead). PlayerGui / StarterGui / LayerCollector:GetGuiObjectsAtPosition: the browser's own hit test of the drawn GUI, topmost first. BasePart:GetClosestPointOnSurface for blocks, balls and cylinders (wedges and meshes by their boxes, OURS). Tests: `test/scenarios/gui-slice.mjs`, `test/apibatch.test.mjs`.
     - [Studio] **Test runner (2026-11-30).** The spawn ForceField is off in scenarios unless `--spawnff` (its sparkles move between frames); `t.waitLog(text)` waits for a place's ready log, then restarts the player's animations so shots don't depend on load time.
     - [Studio] **Overhead names and health (2026-12-01).** Each Humanoid's name and health bar over its Model's part named Head (`runtime/overhead.js`), in our own look: Lexend on a paper pill, a teal bar (coral under a third) on a dark track; not Roblox's white outlined text or green bar. DisplayName (else the Model's Name); DisplayDistanceType Viewer (the local character's distances) / Subject / None, Name/HealthDisplayDistance (0 hides), HealthDisplayType, NameOcclusion (a ray from the camera; the Model's own parts don't block; an NPC counts as an enemy). The local player's own name isn't shown. Roblox's pages give these members no prose (2026-12-01), so the rules are its known behaviour; UNSURE: distance from the camera or the viewer's character, and whose NameOcclusion counts (the subject's here). OURS: fades over the last 10% of the distance; the occlusion ray is cast ten times a second, and at once after a camera cut or a teleport (as for BillboardGuis). Test `test/scenarios/overhead.mjs`, golden `overhead-tag`.
+    - [Studio] **Platform services, offline (2026-12-01)** (`mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md`). `game:GetService` returned nil for the services games call at startup, so those scripts died on their first line. Built from the creator-docs YAML:
+      - **MarketplaceService:**
+        - The Prompt*Purchase methods open a test-purchase card in our own look (`runtime/purchases.js`). Buy and Cancel, then OK after buying; Escape cancels; the Finished events fire on closing.
+        - ProcessReceipt, and BindReceiptHandler (filtered, then catch-all, then ProcessReceipt), run in Luau (lib_callbacks.h). NotProcessedYet or an error leaves a receipt unresolved; it is delivered again with the next purchase, or when a handler is next set. With no handler set, receipts are auto-acknowledged.
+        - Also: UserOwnsGamePassAsync, PlayerOwnsAsset(Async), GetProductInfo(Async), GetDeveloperProductsAsync (StandardPages).
+      - **The place's store:** products, passes and badges are the place's own (`dm.store`, saved as `store` in the place file). Test purchases and awards persist in the browser's per-place storage.
+      - **BadgeService:**
+        - AwardBadge(Async), UserHasBadge(Async), CheckUserBadgesAsync (10 at most), GetBadgeInfoAsync, IsDisabled, IsLegal.
+        - A "Badge earned" notification, unless SetCore BadgesNotificationsActive is false.
+      - **TeleportService:** nowhere to go. TeleportAsync errors; the deprecated calls fire TeleportInitFailed. TeleportOptions, and the teleport data and settings calls.
+      - **The DataModel's ids:** as an unpublished place (PlaceId 0, JobId "").
+      - **Smaller services:**
+        - PolicyService: the 11 documented keys.
+        - Groups and friends, on Player and GroupService: none (rank 0, role "Guest").
+        - SocialService: no invites.
+        - MessagingService: this server's subscribers get { Data, Sent } next frame; 1-80 character topics, 1kB messages.
+        - LogService: MessageOut for every line, GetLogHistory (512), Output / Info / Warn / Error / Log with `{key}` templates, ClearOutput.
+        - LocalizationService: the browser's locale and region.
+        - VRService, HapticService, GamepadService, AnalyticsService.
+      - **StarterGear:** a Player child, copied into the Backpack on each spawn.
+      - **Not yet:**
+        - the editor panel for the store
+        - translators and LocalizationTables
+        - GetUserBadgesAsync (needs DateTime)
+        - LogService's structured error table and Logger
+        - subscriptions, bundles, Premium, Robux transfers
+        - MemoryStoreService
+        - TextChatService and Chat
+      - **Tests:** `test/platform.test.mjs` (45; mutation-checked on receipt resolution and auto-acknowledge), `test/scenarios/purchases.mjs` (desktop and phone goldens).
     - [Studio] **Drawn constraints (2026-11-28).** Constraint.Color (a BrickColor; UNSURE: its default, Medium stone grey here) and Visible: a Visible rope, rod or spring is drawn as a tube of its Thickness in its Color (`web/runtime/constraintdraw.js`), rebuilt each frame from its attachments. A rope hangs as a catenary of its Length when slack (OURS: Roblox doesn't document its drawn sag), straight when taut, folding when one end is straight above the other; a spring is a helix of Coils (0 to 8) turns of Radius. Other constraints aren't drawn (OURS). Tests: `test/constraintdraw.test.mjs` (the rope's length, ends and catenary shape from its own points; the spring's turns and radius; 3 of 3 mutations caught), `constraints.mjs` (drawn sag, rod, coils, Color, Visible false, destroyed; golden `constraints-drawn`, now with shots in the suite).
     - [Studio] PlaneConstraint (2026-11-28): Attachment1 kept on the plane through Attachment0 whose normal is its primary axis ("Both parent assemblies remain free to translate and rotate unless otherwise constrained"): a 6DoF joint with only that axis locked. `constraints.mjs`: a block thrown along the plane and across it, and spun, keeps to the plane exactly (z 200.000), slides 2.50, falls freely and turns 1.50 rad in half a second.
     - Not yet: a Motor's DesiredAngle/MaxVelocity driving CurrentAngle, BreakJointsOnDeath, the character's parts drawn as themselves (a script's Transparency or Color on them), a script setting Transform (overwritten next frame), the editor's move tool on welded parts (it moves the whole assembly, as a CFrame set; UNSURE whether Studio's drag does).

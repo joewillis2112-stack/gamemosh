@@ -41,6 +41,7 @@ import { PromptUI } from './runtime/promptui.js';
 import { Overhead } from './runtime/overhead.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
+import { Purchases } from './runtime/purchases.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -80,6 +81,7 @@ async function main() {
     const ns = 'cs-ds:' + placeSrc + ':', ls = window.localStorage; ls.getItem(ns);
     dm.hooks.storage = { get: k => ls.getItem(ns + k), set: (k, v) => ls.setItem(ns + k, v), remove: k => ls.removeItem(ns + k), keys: () => Object.keys(ls).filter(k => k.startsWith(ns)).map(k => k.slice(ns.length)) };
   } catch { /* (no storage: in memory) */ }
+  dm.hooks.locale = () => navigator.language; // (LocalizationService, Player.LocaleId)
   if (placeSrc === 'session' || placeSrc.endsWith('.json')) {
     const file = placeSrc === 'session' ? JSON.parse(sessionStorage.getItem('studio.place') || 'null') : await (await fetch(placeSrc)).json();
     for (const w of loadPlace(dm, file)) console.warn(w); // its Lighting children are in the file
@@ -238,6 +240,7 @@ async function main() {
   const overhead = new Overhead(dm, players, gui); // each Humanoid's name and health over its Head (runtime/overhead.js)
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
+  const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
   vm.run('SetCore', SETCORE_SCRIPT);
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
@@ -348,7 +351,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

@@ -50,7 +50,8 @@ export class Players {
       AutoJumpEnabled: SP.AutoJumpEnabled, CanLoadCharacterAppearance: SP.LoadCharacterAppearance });
     this.player = p;
     // Its containers: PlayerScripts gets StarterPlayerScripts once, on joining.
-    for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts']) this.dm.setParent(new Instance(this.dm, c), p);
+    for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts', 'StarterGear']) this.dm.setParent(new Instance(this.dm, c), p);
+    p.props.LocaleId = this.dm.service('LocalizationService').props.RobloxLocaleId; // (the browser's)
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterPlayerScripts'), p.children.find(c => c.ClassName === 'PlayerScripts'));
     this.dm.setParent(p, this.service);
     this.service.props.LocalPlayer = p;
@@ -130,14 +131,15 @@ export class Players {
     const cam = this.dm.workspace.props.CurrentCamera; // Roblox's camera scripts follow the new Humanoid
     if (cam && !cam.destroyed) this.dm.set(cam, 'CameraSubject', hum);
     // Each spawn: PlayerGui is emptied (except ScreenGuis with ResetOnSpawn off)
-    // and refilled from StarterGui; the Backpack from StarterPack.
+    // and refilled from StarterGui; the Backpack from StarterPack and the player's StarterGear.
     const gui = player.children.find(c => c.ClassName === 'PlayerGui'), pack = player.children.find(c => c.ClassName === 'Backpack');
     if (gui) {
       const kept = new Set(gui.children.filter(c => c.props.ResetOnSpawn === false).map(c => c.props.Name));
       for (const c of gui.children.slice()) if (c.props.ResetOnSpawn !== false) this.dm.destroy(c);
       for (const c of this.dm.service('StarterGui').children) if (!(c.props.ResetOnSpawn === false && kept.has(c.props.Name))) { const k = this.dm.clone(c); if (k) this.dm.setParent(k, gui); }
     }
-    if (pack) { for (const c of pack.children.slice()) this.dm.destroy(c); this.copyInto(this.dm.service('StarterPack'), pack); }
+    // "When a player spawns, the contents of that player's StarterGear is copied into the player's Backpack" (OURS: after StarterPack's).
+    if (pack) { for (const c of pack.children.slice()) this.dm.destroy(c); this.copyInto(this.dm.service('StarterPack'), pack); this.copyInto(player.children.find(c => c.ClassName === 'StarterGear'), pack); }
     this.onSpawn && this.onSpawn(model);
     this.dm.fire(player, 'CharacterAdded', [model]);
   }

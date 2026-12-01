@@ -3,8 +3,8 @@
 // or hides the menu button. SendNotification checks its table as Roblox's notification script does (nothing happens
 // unless Title and Text are strings; Icon, Duration, Button1 / Button2 and a BindableFunction Callback are optional)
 // and hands it to runtime/notifications.js, which draws it in Claude Studio's own look; a pressed button comes back as
-// StarterGui.__NotificationButton and the Callback is invoked with the button's text. PointsNotificationsActive and
-// BadgesNotificationsActive are kept (no points or badges here).
+// StarterGui.__NotificationButton and the Callback is invoked with the button's text. PointsNotificationsActive is kept
+// (no points here); BadgesNotificationsActive also tells the engine whether a badge award shows a notification.
 export default String.raw`--!nonstrict
 local StarterGui = game:GetService("StarterGui")
 
@@ -54,7 +54,7 @@ end)
 StarterGui.__NotificationGone:Connect(function(id) callbacks[id] = nil end)
 local points, badges = true, true
 StarterGui:RegisterSetCore("PointsNotificationsActive", function(v) if type(v) == "boolean" then points = v end end)
-StarterGui:RegisterSetCore("BadgesNotificationsActive", function(v) if type(v) == "boolean" then badges = v end end)
+StarterGui:RegisterSetCore("BadgesNotificationsActive", function(v) if type(v) == "boolean" then badges = v StarterGui:__studioSetCore("BadgesNotificationsActive", v) end end) -- [Claude Studio] (BadgeService's notification reads it)
 StarterGui:RegisterGetCore("PointsNotificationsActive", function() return points end)
 StarterGui:RegisterGetCore("BadgesNotificationsActive", function() return badges end)
 `;
