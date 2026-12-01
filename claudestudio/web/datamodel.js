@@ -2609,6 +2609,9 @@ defineClass('AnalyticsService', 'Instance', {
   creatable: false, service: true,
   methods: Object.fromEntries(['LogCustomEvent', 'LogEconomyEvent', 'LogFunnelStepEvent', 'LogOnboardingFunnelStepEvent', 'LogProgressionEvent', 'LogProgressionStartEvent', 'LogProgressionCompleteEvent', 'LogProgressionFailEvent'].map(n => [n, () => []])),
 });
+// Actor (classes/Actor.yaml): a Model whose scripts may use task.synchronize / desynchronize (Parallel Luau; OURS: they
+// run serially, as every script here does). Not yet: its messages (SendMessage, BindToMessage).
+defineClass('Actor', 'Model', {});
 // StarterGear: "a child of each Player object"; "When a player spawns, the contents of that player's StarterGear is
 // copied into the player's Backpack" (runtime/players.js; OURS: after StarterPack's).
 defineClass('StarterGear', 'Instance', {});

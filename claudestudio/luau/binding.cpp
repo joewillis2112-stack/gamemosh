@@ -616,6 +616,26 @@ static int l_time(lua_State* L) { lua_pushnumber(L, now_s); return 1; }
 static int l_tick(lua_State* L) { lua_pushnumber(L, js_unix_time()); return 1; }
 EM_JS(double, js_elapsed, (), { return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000; });
 static int l_elapsedTime(lua_State* L) { lua_pushnumber(L, js_elapsed()); return 1; }
+// collectgarbage: "Roblox's Luau sandbox only allows the count option to be used (the total memory in use by Luau, in
+// kilobytes)" (globals/LuaGlobals.yaml; the error's text is OURS).
+static int l_collectgarbage(lua_State* L) {
+    const char* op = luaL_optstring(L, 1, "collect");
+    if (strcmp(op, "count")) luaL_error(L, "collectgarbage must be called with 'count'; use gcinfo() instead");
+    lua_pushnumber(L, lua_gc(L, LUA_GCCOUNT, 0) + lua_gc(L, LUA_GCCOUNTB, 0) / 1024.0);
+    return 1;
+}
+// debug.profilebegin(label) / profileend: MicroProfiler labels (libraries/debug.yaml); there's no profiler here, so they're
+// accepted and do nothing (OURS). debug.setmemorycategory(tag) returns "the name of the current thread's previous memory
+// category"; resetmemorycategory resets it (OURS: one category for every thread, "" until one is set).
+static std::string g_memcat;
+static int l_profilebegin(lua_State* L) { luaL_checkstring(L, 1); return 0; }
+static int l_profileend(lua_State* L) { return 0; }
+static int l_setmemorycategory(lua_State* L) { std::string old = g_memcat; g_memcat = luaL_checkstring(L, 1); lua_pushstring(L, old.c_str()); return 1; }
+static int l_resetmemorycategory(lua_State* L) { g_memcat.clear(); return 0; }
+// printidentity(prefix = "Current identity is"): a game script's identity, 2 (OURS, UNSURE). version(): Roblox's
+// "Generation.Version.Patch.Commit" form; Claude Studio has none of Roblox's numbers (OURS: 0.0.0.0).
+static int l_printidentity(lua_State* L) { std::string s = luaL_optstring(L, 1, "Current identity is"); s += " 2"; js_print(s.c_str(), 0); return 0; }
+static int l_version(lua_State* L) { lua_pushstring(L, "0.0.0.0"); return 1; }
 static int l_warn(lua_State* L) { return g_print(L, 1); }
 
 // ------------------------------------------------------------------ Vector3
@@ -1127,6 +1147,15 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_getglobal(L0, "pcall"); lua_setglobal(L0, "ypcall");
     lua_pushcfunction(L0, l_elapsedTime, "elapsedTime");
     lua_setglobal(L0, "elapsedTime");
+    lua_pushcfunction(L0, l_collectgarbage, "collectgarbage"); lua_setglobal(L0, "collectgarbage");
+    lua_pushcfunction(L0, l_printidentity, "printidentity"); lua_setglobal(L0, "printidentity");
+    lua_pushcfunction(L0, l_version, "version"); lua_setglobal(L0, "version");
+    lua_getglobal(L0, "debug");
+    lua_pushcfunction(L0, l_profilebegin, "profilebegin"); lua_setfield(L0, -2, "profilebegin");
+    lua_pushcfunction(L0, l_profileend, "profileend"); lua_setfield(L0, -2, "profileend");
+    lua_pushcfunction(L0, l_setmemorycategory, "setmemorycategory"); lua_setfield(L0, -2, "setmemorycategory");
+    lua_pushcfunction(L0, l_resetmemorycategory, "resetmemorycategory"); lua_setfield(L0, -2, "resetmemorycategory");
+    lua_pop(L0, 1);
 
     push_instance(L0, js_global("game"));
     lua_setglobal(L0, "game");
@@ -1205,6 +1234,10 @@ end)";
         lua_getfield(L0, -1, "methods");
         for (const char* k : { "GetPartBoundsInBox", "GetPartBoundsInRadius", "GetPartsInPart", "Blockcast", "Spherecast", "Shapecast" }) { lua_getref(L0, raycast_lib_ref); lua_getfield(L0, -1, k); lua_remove(L0, -2); lua_setfield(L0, -2, k); }
         lua_pop(L0, 1);
+        // task.synchronize / desynchronize (Parallel Luau) are written in Luau (lib_callbacks.h): they need the calling script.
+        lua_getglobal(L0, "task");
+        for (const char* k : { "synchronize", "desynchronize" }) { lua_getfield(L0, -2, k); lua_setfield(L0, -2, k); }
+        lua_pop(L0, 1);
         callbacks_ref = lua_ref(L0, -1);
         lua_pop(L0, 1);
     }
@@ -1216,7 +1249,7 @@ end)";
         lua_setfield(L0, idx < 0 ? idx - 1 : idx, "__metatable");
         lua_setreadonly(L0, idx, true);
     };
-    for (const char* mt : { INST_MT, SIGNAL_MT, CONN_MT, COLOR_MT, ENUMITEM_MT, ENUM_MT, CFRAME_MT, TWEENINFO_MT, UDIM_MT, UDIM2_MT, VEC2_MT, BRICKCOLOR_MT, RECT_MT, REGION3_MT, FONT_MT }) { luaL_getmetatable(L0, mt); lock(-1); lua_pop(L0, 1); }
+    for (const char* mt : { INST_MT, SIGNAL_MT, CONN_MT, COLOR_MT, ENUMITEM_MT, ENUM_MT, CFRAME_MT, TWEENINFO_MT, UDIM_MT, UDIM2_MT, VEC2_MT, BRICKCOLOR_MT, RECT_MT, REGION3_MT, FONT_MT, RANDOM_MT, DATETIME_MT }) { luaL_getmetatable(L0, mt); lock(-1); lua_pop(L0, 1); }
     lua_pushvector(L0, 0, 0, 0); lua_getmetatable(L0, -1); lock(-1); lua_pop(L0, 2);
     lua_getglobal(L0, "Enum"); lua_getmetatable(L0, -1); lock(-1); lua_pop(L0, 2);
 

@@ -674,9 +674,15 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - UnixTimestamp(Millis), ToUniversalTime / ToLocalTime, ToIsoDate (round-trips).
         - FormatUniversalTime / FormatLocalTime with every composite and elemental token. en-us only (OURS: other locales format as en-us).
         - Years 1400-9999. Equality by milliseconds.
-      - **Globals:** `ypcall` (pcall) and `elapsedTime`.
+      - **Globals:**
+        - `ypcall` (pcall), `elapsedTime`.
+        - `collectgarbage` ("count" only, as Roblox's sandbox).
+        - `debug.profilebegin` / `profileend` / `setmemorycategory` / `resetmemorycategory` (no profiler: accepted).
+        - `printidentity` (identity 2, UNSURE), `version` ("0.0.0.0").
+        - `task.synchronize` / `desynchronize`: they error outside an Actor; inside one they return at once (everything runs serially).
+        - The `Actor` class (a Model; its messages not yet).
       - **Not yet:** DateTime crossing to the engine (GetUserBadgesAsync), Axes, Faces, Vector3int16, Region3int16, other locales' formats.
-      - **Tests:** `test/datatypes.test.mjs` (31; local times checked in New York's zone, in summer and winter).
+      - **Tests:** `test/datatypes.test.mjs` (35; local times checked in New York's zone, in summer and winter).
     - [Studio] **Drawn constraints (2026-11-28).** Constraint.Color (a BrickColor; UNSURE: its default, Medium stone grey here) and Visible: a Visible rope, rod or spring is drawn as a tube of its Thickness in its Color (`web/runtime/constraintdraw.js`), rebuilt each frame from its attachments. A rope hangs as a catenary of its Length when slack (OURS: Roblox doesn't document its drawn sag), straight when taut, folding when one end is straight above the other; a spring is a helix of Coils (0 to 8) turns of Radius. Other constraints aren't drawn (OURS). Tests: `test/constraintdraw.test.mjs` (the rope's length, ends and catenary shape from its own points; the spring's turns and radius; 3 of 3 mutations caught), `constraints.mjs` (drawn sag, rod, coils, Color, Visible false, destroyed; golden `constraints-drawn`, now with shots in the suite).
     - [Studio] PlaneConstraint (2026-11-28): Attachment1 kept on the plane through Attachment0 whose normal is its primary axis ("Both parent assemblies remain free to translate and rotate unless otherwise constrained"): a 6DoF joint with only that axis locked. `constraints.mjs`: a block thrown along the plane and across it, and spun, keeps to the plane exactly (z 200.000), slides 2.50, falls freely and turns 1.50 rad in half a second.
     - Not yet: a Motor's DesiredAngle/MaxVelocity driving CurrentAngle, BreakJointsOnDeath, the character's parts drawn as themselves (a script's Transparency or Color on them), a script setting Transform (overwritten next frame), the editor's move tool on welded parts (it moves the whole assembly, as a CFrame set; UNSURE whether Studio's drag does).
