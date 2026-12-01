@@ -4,7 +4,8 @@
 // rests on it; the character stands on it; Air carves a hole the ball then
 // falls through; the cell helpers and
 // material colours answer as Roblox's do; each material is drawn with its own map (runtime/terrain.js TerrainMaps:
-// the 21 solid materials' layers loaded, every ground vertex tagged with its material).
+// the 21 solid materials' layers loaded, every ground vertex tagged with its material); its roughness from its map (a
+// glossy Glacier).
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -63,5 +64,21 @@ export default async function (t) {
   check(tex.loaded === 21 && tex.normals === 21 && tex.orm === 21 && tex.on && want.every(m => tex.mats.includes(m)), `textured: 21 material maps, 21 normal maps and 21 roughness/metal maps loaded, the ground's vertices tagged Grass, Sand, Rock and Ground (${JSON.stringify(tex)})`);
   await t.frames(2);
   await t.golden('terrain');
+  // Roughness from the maps: a Glacier slab (its map ~0.2) looking towards the sun shows a highlight that the same slab
+  // with every layer at the material's one roughness (the map swapped for a neutral one) doesn't.
+  await E(() => window.studio.vm.run('rough', `workspace.Terrain:FillBlock(CFrame.new(200, 2, -40), Vector3.new(60, 4, 60), Enum.Material.Glacier)
+    local c = workspace.CurrentCamera local sun = game.Lighting:GetSunDirection() local d = Vector3.new(sun.X, 0, sun.Z).Unit
+    c.CFrame = CFrame.lookAt(Vector3.new(200, 12, -40) - d * 30, Vector3.new(200, 4, -40) + d * 10)`));
+  await t.sim(10);
+  const peak = () => E(async () => { const S = window.studio; S.frames(2); await S.scene.whenReadyAsync(); S.frames(2);
+    const c = document.getElementById('c'), g = S.scene.getEngine()._gl, W = c.width, H = c.height, px = new Uint8Array(W * H * 4);
+    g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px); let mx = 0;
+    for (let y = 0; y < H * 0.45; y += 2) for (let x = 0; x < W; x += 2) { const i = (y * W + x) * 4; mx = Math.max(mx, 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]); }
+    return Math.round(mx); }); // (the lower part of the screen: the slab)
+  const glossy = await peak();
+  await E(() => { const o = window.studio.world.terrain.maps.orm, z = o.getSize(), d = new Uint8Array(z.width * z.height * o.depth * 4);
+    for (let k = 0; k < d.length; k += 4) { d[k] = 255; d[k + 1] = 235; d[k + 2] = 0; d[k + 3] = 255; } o.update(d); });
+  const matte = await peak();
+  check(glossy > matte + 25, `roughness from the maps: Glacier's highlight (peak ${glossy}) over the same slab at one roughness (${matte})`);
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
 }
