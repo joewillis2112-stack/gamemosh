@@ -79,6 +79,7 @@ run --noshots --phone --scenario test/scenarios/contextactions.mjs
 run --noshots --scenario test/scenarios/seats.mjs
 run --noshots --scenario test/scenarios/autosize.mjs
 run --noshots --scenario test/scenarios/prompts.mjs
+run --scenario test/scenarios/overhead.mjs
 run --noshots --scenario test/scenarios/gui-extras.mjs
 run --noshots --scenario test/scenarios/gui-flex.mjs
 run --noshots --scenario test/scenarios/gui-slice.mjs

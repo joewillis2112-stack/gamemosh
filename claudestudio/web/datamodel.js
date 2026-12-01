@@ -1632,8 +1632,9 @@ defineClass('Humanoid', 'Instance', {
     HipHeight: ['number', 2], Jump: ['bool', false], MoveDirection: ['Vector3', [0, 0, 0]], FloorMaterial: ['Enum.Material', 'Air'],
     WalkToPoint: ['Vector3', [0, 0, 0]], WalkToPart: ['Instance', null],
     PlatformStand: ['bool', false], Sit: ['bool', false], SeatPart: ['Instance', null], EvaluateStateMachine: ['bool', true], BreakJointsOnDeath: ['bool', true], RequiresNeck: ['bool', true],
-    // RootPart (read-only): its character's HumanoidRootPart. Kept (OURS: not acted on yet): AutoRotate, CameraOffset,
-    // DisplayName, the name and health display settings, TargetPoint, AutomaticScalingEnabled.
+    // RootPart (read-only): its character's HumanoidRootPart. DisplayName and the name and health display settings:
+    // the name and bar over its Head (runtime/overhead.js). Kept (OURS: not acted on yet): AutoRotate, CameraOffset,
+    // TargetPoint, AutomaticScalingEnabled.
     RootPart: ['Instance', null], AutoRotate: ['bool', true], CameraOffset: ['Vector3', [0, 0, 0]], DisplayName: ['string', ''], TargetPoint: ['Vector3', [0, 0, 0]], AutomaticScalingEnabled: ['bool', true],
     DisplayDistanceType: ['Enum.HumanoidDisplayDistanceType', 'Viewer'], NameDisplayDistance: ['number', 100], HealthDisplayDistance: ['number', 100], HealthDisplayType: ['Enum.HumanoidHealthDisplayType', 'DisplayWhenDamaged'], NameOcclusion: ['Enum.NameOcclusion', 'OccludeAll'],
   },
