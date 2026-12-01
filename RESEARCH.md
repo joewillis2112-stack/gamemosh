@@ -876,3 +876,4 @@ A working log for this repo. It records common themes, what has been learned, mi
 
 - [Studio] 2026-12-01: Material ForceField in our own look (emissive glow, fresnel edges, drifting bands, double-sided; a MaterialPlugin on the part's PBR material); suite 41 all green (147), pushed.
 - [Studio] 2026-12-01: overhead names and health bars in our own look, Glass refraction (high/ultra tiers). Suite 43 flagged the tools-held golden flipping on the name tags' occlusion cache after a camera cut; fixed (rays recast on a cut, for BillboardGuis too); suite 44 all green (149), pushed.
+- [Studio] 2026-12-01: terrain roughness and metalness from the CC0 ORM maps (triplanar; Glacier and Ice glossy; no AO, Babylon has no hook for it). Suite 45: only the terrain and editor-terrain-phone goldens moved, on terrain surfaces alone (mean 0.09/255); re-saved, re-run matches. Pushed.
