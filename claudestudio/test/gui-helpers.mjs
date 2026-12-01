@@ -42,7 +42,8 @@ export function helpers(t) {
   // tick, a frame runs after each step (the GUI lays out again, as it does every frame in a live game).
   const drag = async (x, y, dx, dy, { n = 6, id = 1, hold = 150, step = 20, tick = false } = {}) => {
     await touch('touchStart', [{ x, y, id }]);
-    for (let i = 1; i <= n; i++) { await touch('touchMove', [{ x: x + dx * i / n, y: y + dy * i / n, id }]); await t.page.waitForTimeout(step); if (tick) await t.sim(1, 'live'); }
+    // (no wait after the last move: a flick lifts at once; a wait there under load outran the fling's 60 ms window)
+    for (let i = 1; i <= n; i++) { await touch('touchMove', [{ x: x + dx * i / n, y: y + dy * i / n, id }]); if (i < n) await t.page.waitForTimeout(step); if (tick) await t.sim(1, 'live'); }
     if (hold) await t.page.waitForTimeout(hold);
     await touch('touchEnd', []);
     await t.page.waitForTimeout(60);
