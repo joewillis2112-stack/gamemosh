@@ -27,7 +27,8 @@ export class Overhead {
     Object.assign(this.layer.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', zIndex: '0', pointerEvents: 'none' });
     gui.root.insertBefore(this.layer, gui.root.firstChild); // under SurfaceGuis, billboards and ScreenGuis
     this.tags = new Map(); // humanoid -> { el, pill, name, bar, fill }
-    this.list = []; this.scan = 0;
+    this.list = []; this.scan = 0; this.clock = 0;
+    this.occ = new Map(); // humanoid -> { t, hid }: the last occlusion ray's answer
   }
   // Humanoids that can show a name: [humanoid, model, head], found in the Workspace's Models and Folders (a few times
   // a second: placing them is per frame).
@@ -67,7 +68,8 @@ export class Overhead {
   /** Each frame, after the camera. */
   update(dt) {
     const V = this.gui.view;
-    if ((this.scan -= dt) <= 0) { this.scan = 0.25; this.list = this.subjects(); }
+    this.clock += dt;
+    if ((this.scan -= dt) <= 0) { this.scan = 0.25; this.list = this.subjects(); const live = new Set(this.list.map(s => s[0])); for (const h of [...this.occ.keys()]) if (!live.has(h)) this.occ.delete(h); }
     const eye = V && V.eye && V.eye(), viewer = this.players.hasCharacter ? this.players.humanoid : this.dm.service('Players').props.LocalPlayer;
     const seen = new Set();
     for (const [hum, model, head] of this.list) {
@@ -82,7 +84,7 @@ export class Overhead {
       const showName = nameD > 0 && d <= nameD, showHealth = ht !== 'AlwaysOff' && (ht === 'AlwaysOn' || hurt) && healthD > 0 && d <= healthD;
       if (!showName && !showHealth) continue;
       const occ = en(H.NameOcclusion);
-      if ((occ === 'OccludeAll' || (occ === 'EnemyOcclusion' && this.enemy(model))) && V.occluded(eye, at, [model])) continue;
+      if ((occ === 'OccludeAll' || (occ === 'EnemyOcclusion' && this.enemy(model))) && this.hidden(hum, eye, at, model)) continue;
       const s = V.project(at);
       if (!s || s.x < -100 || s.x > innerWidth + 100 || s.y < -60 || s.y > innerHeight + 60) continue;
       let t = this.tags.get(hum);
@@ -103,6 +105,15 @@ export class Overhead {
       t.el.style.display = 'flex';
     }
     for (const [hum, t] of [...this.tags]) if (!seen.has(hum)) { if (hum.destroyed || !this.list.some(s => s[0] === hum)) { t.el.remove(); this.tags.delete(hum); } else t.el.style.display = 'none'; }
+  }
+  // Whether a part stands between the camera and the head: a ray through the Workspace, so asked at most every 0.1 s
+  // per Humanoid (as BillboardGuis are, runtime/gui.js).
+  hidden(hum, eye, at, model) {
+    const now = this.clock, c = this.occ.get(hum);
+    if (c && now - c.t < 0.1) return c.hid;
+    const hid = this.gui.view.occluded(eye, at, [model]);
+    this.occ.set(hum, { t: now, hid });
+    return hid;
   }
   /** What's drawn (tests): each shown tag's text, whether its name and bar show, health fraction, page place. */
   state() {

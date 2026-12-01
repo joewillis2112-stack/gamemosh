@@ -7,6 +7,9 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { Vector3, Color3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.js';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
+import { Constants } from '@babylonjs/core/Engines/constants.js';
+import { tier } from './quality.js';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate.js';
 import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShapeConvexHull } from '@babylonjs/core/Physics/v2/physicsShape.js';
@@ -43,7 +46,7 @@ const MATERIALS = {
   SmoothPlastic: { roughness: 0.38, metallic: 0 },
   Metal: { roughness: 0.32, metallic: 0.9 },
   Neon: { roughness: 0.5, metallic: 0, emissive: 1.6 },
-  Glass: { roughness: 0.05, metallic: 0 }, // glossy, reflecting the sky (OURS: no refraction yet); Transparency shows through as on any part
+  Glass: { roughness: 0.05, metallic: 0 }, // glossy, reflecting the sky; see-through Glass bends what's behind it on tiers that can afford it (World.glassLook)
 };
 // Textured materials and their tiles: runtime/materialtiles.js (shared with Terrain).
 // Unlisted Roblox materials render as Plastic.
@@ -117,6 +120,8 @@ export class World {
   constructor(scene, dm, shadows, { quality = 'high' } = {}) {
     this.scene = scene;
     this.texRes = TEXTURE_RES[quality] || '1k';
+    this.glassScale = tier(quality).glassRefraction || 0;
+    this.glassMats = new Set(); // materials refracting the glass target
     this.dm = dm;
     this.shadows = shadows;
     this.parts = new Map(); // Instance -> { mesh, mat, agg, shape, decals, meshPart, special }
@@ -182,7 +187,55 @@ export class World {
       if (mp.textureFor !== P.TextureID) { mp.textures = [new Texture(this.resolveUrl(P.TextureID), this.scene, false, false)]; mp.textureFor = P.TextureID; }
       m.albedoTexture = mp.textures[0]; m.albedoColor = Color3.White(); m.emissiveColor = Color3.Black();
     }
+    this.glassLook(inst, e, m);
     target.material = m;
+  }
+  // See-through Glass (0 < Transparency < 1) on a tier with glassRefraction: drawn opaque, showing the scene behind it
+  // bent through its thickness (an image of the opaque scene, glassTarget), Transparency of it and the rest the part's
+  // own surface; as in Roblox, other see-through things behind Glass don't show through it. Lower tiers, and MeshParts
+  // and SpecialMeshes: blended by Transparency as any part. OURS: index of refraction 1.2, thickness the part's
+  // thinnest side up to 1 stud; Color doesn't tint what's seen through (Roblox blends, so neither do we).
+  refracting(inst, e) {
+    const P = inst.props;
+    return this.glassScale > 0 && P.Material === 'Glass' && P.Transparency > 0 && P.Transparency < 1 && !e.meshPart && !e.special && inst.ClassName !== 'NegateOperation';
+  }
+  glassLook(inst, e, m = e.mat) {
+    if (!m) return;
+    const on = this.refracting(inst, e), ss = m.subSurface;
+    if (!on && !m.glass) return;
+    m.glass = on;
+    ss.isRefractionEnabled = on;
+    if (on) {
+      const P = inst.props;
+      ss.refractionTexture = this.glassTarget();
+      ss.refractionIntensity = P.Transparency;
+      ss.volumeIndexOfRefraction = 1.2;
+      ss.useAlbedoToTintRefraction = false;
+      ss.minimumThickness = 0; ss.maximumThickness = Math.min(1, P.Size.x, P.Size.y, P.Size.z); ss.useThicknessAsDepth = true;
+      this.glassMats.add(m);
+    } else { ss.refractionTexture = null; this.glassMats.delete(m); }
+    this.glassActive();
+  }
+  // The opaque scene as the camera sees it, for Glass to refract: one shared image, glassScale of the screen, drawn
+  // each frame only while some Glass refracts.
+  glassTarget() {
+    if (!this.glassRT) {
+      const rt = this.glassRT = new RenderTargetTexture('glassScene', { ratio: this.glassScale }, this.scene, false, undefined, Constants.TEXTURETYPE_HALF_FLOAT);
+      rt.ignoreCameraViewport = true;
+      rt.gammaSpace = false;
+      rt.disableImageProcessing = true;
+      rt.renderParticles = rt.renderSprites = true;
+      rt.renderListPredicate = mesh => mesh.isEnabled() && mesh.isVisible && mesh.visibility >= 1 && !(mesh.material && (mesh.material.glass || mesh.material.needAlphaBlendingForMesh?.(mesh)));
+      rt.onBeforeBindObservable.add(t => { this.scene.clearColor.toLinearSpaceToRef(t.clearColor); t.clearColor.a = 0; });
+    }
+    return this.glassRT;
+  }
+  glassActive() {
+    const rt = this.glassRT, list = this.scene.customRenderTargets;
+    if (!rt) return;
+    const want = this.glassMats.size > 0, has = list.includes(rt);
+    if (want && !has) list.push(rt);
+    else if (!want && has) list.splice(list.indexOf(rt), 1);
   }
   // One set of textures per material, shared by every part that uses it.
   materialTextures(name) {
@@ -494,6 +547,12 @@ export class World {
   /** A new fidelity tier: MeshParts of a multi-resolution model reload at its texture resolution
    *  (and the other resolutions' files are let go). */
   setTier(name) {
+    const g = tier(name).glassRefraction || 0;
+    if (g !== this.glassScale) {
+      this.glassScale = g;
+      if (this.glassRT) { const list = this.scene.customRenderTargets; if (list.includes(this.glassRT)) list.splice(list.indexOf(this.glassRT), 1); this.glassRT.dispose(); this.glassRT = null; }
+      for (const [inst, e] of this.parts) if (e.mat && (e.mat.glass || inst.props.Material === 'Glass')) { this.glassLook(inst, e); this.visibility(inst, e); }
+    }
     const res = TEXTURE_RES[name] || '1k';
     if (res === this.texRes) return;
     this.texRes = res;
@@ -724,7 +783,8 @@ export class World {
       for (const m of e.special.render) { m.visibility = 1 - P.Transparency; m.isVisible = on; }
       return;
     }
-    e.mesh.visibility = 1 - P.Transparency;
+    this.glassLook(inst, e);
+    e.mesh.visibility = e.mat && e.mat.glass ? 1 : 1 - P.Transparency; // (refracting Glass shows through by its refraction)
     e.mesh.isVisible = P.Transparency < 1 && this.inWorkspace(inst);
   }
 
