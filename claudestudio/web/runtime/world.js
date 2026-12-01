@@ -18,6 +18,7 @@ import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
 import { TEXTURED } from './materialtiles.js';
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
@@ -45,7 +46,29 @@ const MATERIALS = {
   Glass: { roughness: 0.05, metallic: 0 }, // glossy, reflecting the sky (OURS: no refraction yet); Transparency shows through as on any part
 };
 // Textured materials and their tiles: runtime/materialtiles.js (shared with Terrain).
-// Unlisted Roblox materials (ForceField: a shader, not maps) render as Plastic.
+// Unlisted Roblox materials render as Plastic.
+// Material ForceField (OURS, the look; not Roblox's hex scanlines): the part glows in its Color, see-through in the
+// middle and brighter and more solid at its edges (a fresnel term), with soft bands drifting across it in game time.
+// Transparency fades it as on any part. Added to a part's material only once it is ForceField.
+class ForceFieldLook extends MaterialPluginBase {
+  constructor(material, clock) { super(material, 'ForceFieldLook', 210, { FORCEFIELDLOOK: false }); this.on = false; this.clock = clock; this._enable(true); }
+  set(on) { if (on !== this.on) { this.on = on; this.markAllDefinesAsDirty(); } }
+  prepareDefines(defines) { defines.FORCEFIELDLOOK = this.on; }
+  getClassName() { return 'ForceFieldLook'; }
+  getUniforms() { return { ubo: [{ name: 'ffTime', size: 1, type: 'float' }], fragment: '#ifdef FORCEFIELDLOOK\nuniform float ffTime;\n#endif' }; }
+  bindForSubMesh(ubo) { if (this.on) ubo.updateFloat('ffTime', this.clock()); }
+  getCustomCode(type) {
+    if (type !== 'fragment') return null;
+    return { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: `#ifdef FORCEFIELDLOOK
+{
+  float ffF = pow(1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0), 2.0);
+  float ffB = 0.5 + 0.5 * sin(dot(vPositionW, vec3(1.0, 0.7, 0.4)) * 3.0 - ffTime * 2.0);
+  finalColor.rgb *= (0.5 + 1.5 * ffF) * (0.75 + 0.25 * ffB);
+  finalColor.a *= clamp(0.12 + 0.88 * ffF, 0.0, 1.0) * (0.65 + 0.35 * ffB);
+}
+#endif` };
+  }
+}
 
 // Decal faces: where each NormalId face sits on the unit box, and how to turn
 // a plane (which faces -Z) to lie on it. [position, rotation (x, y, z)].
@@ -132,6 +155,9 @@ export class World {
       m.metallic = m.roughness = 1; // the map's values as they are
       m.emissiveColor = Color3.Black();
       this.studUVs(e.mesh, P.Size, T.tile);
+    } else if (P.Material === 'ForceField') {
+      m.albedoTexture = m.bumpTexture = m.metallicTexture = null;
+      m.albedoColor = color.scale(0.2); m.roughness = 0.4; m.metallic = 0; m.emissiveColor = color;
     } else {
       m.albedoTexture = m.bumpTexture = m.metallicTexture = null;
       m.albedoColor = color;
@@ -139,13 +165,17 @@ export class World {
       m.metallic = r.metallic;
       m.emissiveColor = r.emissive ? color.scale(r.emissive) : Color3.Black();
     }
+    const ff = P.Material === 'ForceField' && target === e.mesh;
+    if (ff || m.ffLook) (m.ffLook || (m.ffLook = new ForceFieldLook(m, () => this.dm.clock || 0))).set(ff);
     // A union showing its parts' own colours: they're in the vertex colours, the material stays white.
     if (target !== e.mesh && e.meshPart.colored) { m.albedoColor = Color3.White(); if (r.emissive) m.emissiveColor = Color3.White().scale(r.emissive * 0.5); }
     // A negated part shows as Studio shows it: pink and see-through.
     if (inst.ClassName === 'NegateOperation') { m.albedoColor = new Color3(1, 0.4, 0.75).toLinearSpace(); m.alpha = 0.5; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; }
+    else if (ff) { m.alpha = 0.999; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; } // blended: its alpha is the shader's
     else if (m.alpha !== 1) { m.alpha = 1; m.transparencyMode = null; }
     // An editable mesh can have bent (non-planar) faces whose triangles face either way: draw both sides, lit as such.
     if (target !== e.mesh) { m.backFaceCulling = false; m.twoSidedLighting = true; }
+    else if (ff || m.ffLook) { m.backFaceCulling = !ff; m.twoSidedLighting = ff; } // a ForceField glows as a shell: its far side shows through
     // An editable mesh with a TextureID (painted in the editor) shows the image as it is.
     if (target !== e.mesh && P.TextureID) {
       const mp = e.meshPart;
