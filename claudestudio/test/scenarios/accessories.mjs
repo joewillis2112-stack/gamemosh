@@ -25,7 +25,8 @@ export default async function (t) {
     const S = window.studio, ch = S.players.model, acc = ch.children.find(c => c.props.Name === n), h = acc && acc.children.find(c => c.props.Name === 'Handle'), head = ch.children.find(c => c.props.Name === 'Head');
     if (!h) return null;
     const a = h.props.CFrame, b = head.props.CFrame, e = S.world.parts.get(h), att = nm => head.children.find(c => c.props.Name === nm).props.CFrame.y;
-    return { d: [a.x - b.x, a.y - b.y, a.z - b.z], body: !!(e && e.body), held: !!h.held, hat: att('HatAttachment'), hair: att('HairAttachment') };
+    const l = b.inverse().mul(a); // in the head's own frame (an R15 walk turns the head; the cap turns with it)
+    return { d: [l.x, l.y, l.z], body: !!(e && e.body), held: !!h.held, hat: att('HatAttachment'), hair: att('HairAttachment') };
   }, name);
   const o0 = await offset('Cap');
   await t.page.keyboard.down('KeyW'); await t.sim(60, 'live'); await t.page.keyboard.up('KeyW'); await t.sim(5, 'live');

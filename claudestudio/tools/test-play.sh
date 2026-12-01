@@ -59,8 +59,8 @@ run --noshots --phone --place places/surfacegui-lab.luau --scenario test/scenari
 run --place places/constraints-lab.luau --scenario test/scenarios/constraints.mjs
 run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
-run --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
-run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
+run --place places/tools-lab.luau --character assets/characters/character-a.glb --scenario test/scenarios/tools.mjs
+run --noshots --phone --place places/tools-lab.luau --character assets/characters/character-a.glb --scenario test/scenarios/tools.mjs
 run --noshots --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
 run --noshots --scenario test/scenarios/input.mjs
@@ -115,9 +115,9 @@ run --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mj
 run --phone --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
 run --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
 run --phone --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
-run --scenario test/scenarios/charmaker.mjs
-run --scenario test/scenarios/charmaker2.mjs
-run --phone --scenario test/scenarios/charmaker2.mjs
+run --character assets/characters/character-a.glb --scenario test/scenarios/charmaker.mjs
+run --character assets/characters/character-a.glb --scenario test/scenarios/charmaker2.mjs
+run --phone --character assets/characters/character-a.glb --scenario test/scenarios/charmaker2.mjs
 node tools/rigmesh.mjs test/fixtures/stage2/male-adventurer-tripo.glb build/stage2/male-rigged.glb --reference test/fixtures/characters/male-adventurer.png >/dev/null && run --noshots --character build/stage2/male-rigged.glb --scenario test/scenarios/feet.mjs
 run --place places/lights-lab.luau --scenario test/scenarios/lights.mjs
 run --phone --place places/lights-lab.luau --scenario test/scenarios/lights.mjs
@@ -125,8 +125,8 @@ run --place places/particles-lab.luau --scenario test/scenarios/particles.mjs
 run --phone --place places/particles-lab.luau --scenario test/scenarios/particles.mjs
 run --quality low --place places/particles-lab.luau --scenario test/scenarios/particles.mjs
 run --quality ultra --place places/particles-lab.luau --scenario test/scenarios/particles.mjs
-run --scenario test/scenarios/highlights.mjs
-run --phone --scenario test/scenarios/highlights.mjs
+run --character assets/characters/character-a.glb --scenario test/scenarios/highlights.mjs
+run --phone --character assets/characters/character-a.glb --scenario test/scenarios/highlights.mjs
 run --place places/styles-lab.luau --scenario test/scenarios/styles.mjs
 run --phone --place places/styles-lab.luau --scenario test/scenarios/styles.mjs
 run --quality low --place places/styles-lab.luau --scenario test/scenarios/styles.mjs
@@ -141,7 +141,7 @@ run --place places/lighting-lab.luau --scenario test/scenarios/posteffects.mjs
 run --phone --place places/lighting-lab.luau --scenario test/scenarios/posteffects.mjs
 run --scenario test/scenarios/camera.mjs
 run --phone --scenario test/scenarios/camera.mjs
-run --scenario test/scenarios/animation.mjs
+run --character assets/characters/character-a.glb --scenario test/scenarios/animation.mjs
 run --scenario test/scenarios/terrain.mjs
 run --noshots --quality low --scenario test/scenarios/terrain.mjs
 run --page editor --scenario test/scenarios/editor.mjs

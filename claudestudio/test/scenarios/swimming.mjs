@@ -9,7 +9,8 @@ export default async function (t) {
   const st = () => t.eval(() => { const S = window.studio, c = S.player, p = c.holder.position, w = h => c.water(p.x, c.footY + h, p.z); return { foot: c.footY, z: p.z, vy: c.vy, swimming: !!c.swimming, grounded: c.grounded, waist: w(c.p.Height * 0.5), chest: w(c.p.Height * 0.75), floor: S.players.humanoid.props.FloorMaterial }; });
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const logs = tag => t.logs.filter(l => l.includes(`[luau] ${tag}`)).pop() || '';
-  const place = async (x, y, z) => { await run(`game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(${x}, ${y}, ${z})`); await t.eval(() => { const c = window.studio.camera; c.yaw = 0; c.lastCamPos = null; }); };
+  // (y: where R6's root would be, 3 studs over the feet; any body's feet land where R6's would)
+  const place = async (x, y, z) => { const h = await t.eval(() => window.studio.player.rootHeight); await run(`game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(${x}, ${y - 3 + h}, ${z})`); await t.eval(() => { const c = window.studio.camera; c.yaw = 0; c.lastCamPos = null; }); };
   await t.sim(30);
   const dry = await st();
   check(!dry.swimming && dry.grounded && dry.floor !== 'Water', `on dry land: not swimming (FloorMaterial ${dry.floor})`);

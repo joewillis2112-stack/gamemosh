@@ -40,10 +40,15 @@ export default async function (t) {
   };
   const matches = (s, name) => { const T = TIERS[name]; return s.tier === name && s.shadow === T.shadow && s.cascades === T.cascades && s.msaa === T.msaa && s.ssao === T.ssao && s.rays === 'studioSunRays' + T.taps && s.sky === T.sky && s.skyTex === T.sky && s.skyShared && s.lights === T.lights && s.localShadow === T.localShadow && s.soft === T.soft && s.particlesQ === T.soft; };
   const grab = name => t.eval(async name => {
-    const S = window.studio; S.frames(2); await S.scene.whenReadyAsync(); S.frames(2);
+    const S = window.studio; S.restartAnimations && S.restartAnimations(); // (the idle from its start: shots taken at different times compare alike)
+    // (the emitter's particles cleared and held: they build up over the run and, from the camera behind the
+    // character, show over the wall; the comparison is of what the tiers draw)
+    S.vm.run('grab', 'local e = workspace.WallBack:FindFirstChildOfClass("ParticleEmitter") if e then e.Enabled = false e:Clear() end');
+    S.frames(2); await S.scene.whenReadyAsync(); S.frames(2);
     const c = document.getElementById('c'), g = S.scene.getEngine()._gl, px = new Uint8Array(c.width * c.height * 4);
     g.readPixels(0, 0, c.width, c.height, g.RGBA, g.UNSIGNED_BYTE, px);
     (window.shots_ = window.shots_ || {})[name] = { w: c.width, h: c.height, px };
+    S.vm.run('grab2', 'local e = workspace.WallBack:FindFirstChildOfClass("ParticleEmitter") if e then e.Enabled = true end');
   }, name);
   const counts = () => t.eval(() => { const sc = window.studio.scene; return { materials: sc.materials.length, textures: sc.textures.length, meshes: sc.meshes.length, posts: sc.postProcesses.filter(Boolean).length, lights: sc.lights.length }; });
 
@@ -129,7 +134,7 @@ export default async function (t) {
 
   // The choice survives a reload (saved for the player).
   t.logs.length = 0;
-  await t.page.reload();
+  await t.page.reload({ timeout: 120000 }); // (as long as the ready wait below: a heavy tier can hold up the load event)
   await t.page.waitForFunction(() => window.studio && window.studio.ready, null, { timeout: 120000 });
   await waitReady();
   s = await state();
