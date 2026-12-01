@@ -21,31 +21,27 @@ import { TEXTURED } from './materialtiles.js';
 // assets/materials (the parts' CC0 maps, runtime/materialtiles.js), one layer each of a texture array, laid on
 // triplanar in world studs at the material's tile and multiplied into the vertex colour as parts do (0.5 in the map is
 // the material's colour). A triangle takes one material, its mesher's (the dominant one at its last vertex); colours
-// still blend across. Layers with no map stay neutral. Normal and roughness maps aren't laid on yet.
-const MAP = 512, NEUTRAL = 186; // 186: 0.5 linear in the maps' encoding (no change)
+// still blend across. Layers with no map stay neutral. The normal maps too (two channels at NMAP px, laid on the same way,
+// UDN-blended into the surface normal at NORMAL_STRENGTH); roughness maps aren't laid on yet.
+const MAP = 512, NEUTRAL = 186, NMAP = 256, NORMAL_STRENGTH = 0.8; // 186: 0.5 linear in the maps' encoding (no change)
 export const TERRAIN_TILES = TERRAIN_MATERIALS.map(m => (TEXTURED[m] ? TEXTURED[m].tile : 8));
 const loadImage = url => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
 async function terrainLayers() {
-  const data = new Uint8Array(MAP * MAP * TERRAIN_MATERIALS.length).fill(NEUTRAL);
-  const imgs = await Promise.all(TERRAIN_MATERIALS.map(m => TEXTURED[m] ? loadImage(`../assets/materials/${m}/albedo.jpg`) : null));
-  const c = document.createElement('canvas'); c.width = c.height = MAP;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  imgs.forEach((im, i) => {
-    if (!im) return;
-    g.drawImage(im, 0, 0, MAP, MAP);
-    const px = g.getImageData(0, 0, MAP, MAP).data, o = i * MAP * MAP;
-    for (let k = 0; k < MAP * MAP; k++) data[o + k] = px[k * 4];
-  });
-  return { data, loaded: imgs.filter(Boolean).length };
+  const L = TERRAIN_MATERIALS.length, data = new Uint8Array(MAP * MAP * L).fill(NEUTRAL), normals = new Uint8Array(NMAP * NMAP * L * 2).fill(128);
+  const [imgs, nimgs] = await Promise.all(['albedo', 'normal'].map(k => Promise.all(TERRAIN_MATERIALS.map(m => TEXTURED[m] ? loadImage(`../assets/materials/${m}/${k}.jpg`) : null))));
+  const read = (im, n) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, n, n); return g.getImageData(0, 0, n, n).data; };
+  imgs.forEach((im, i) => { if (!im) return; const px = read(im, MAP), o = i * MAP * MAP; for (let k = 0; k < MAP * MAP; k++) data[o + k] = px[k * 4]; });
+  nimgs.forEach((im, i) => { if (!im) return; const px = read(im, NMAP), o = i * NMAP * NMAP * 2; for (let k = 0; k < NMAP * NMAP; k++) { normals[o + 2 * k] = px[k * 4]; normals[o + 2 * k + 1] = px[k * 4 + 1]; } });
+  return { data, normals, loaded: imgs.filter(Boolean).length, normalsLoaded: nimgs.filter(Boolean).length };
 }
 class TerrainMaps extends MaterialPluginBase {
-  constructor(material) { super(material, 'TerrainMaps', 200, { TERRAINMAPS: false }); this.tex = null; this._enable(true); }
-  setTexture(t) { this.tex = t; this.markAllDefinesAsDirty(); }
+  constructor(material) { super(material, 'TerrainMaps', 200, { TERRAINMAPS: false }); this.tex = null; this.nrm = null; this._enable(true); }
+  setTextures(t, n) { this.tex = t; this.nrm = n; this.markAllDefinesAsDirty(); }
   prepareDefines(defines) { defines.TERRAINMAPS = !!this.tex; }
   getClassName() { return 'TerrainMaps'; }
-  getSamplers(samplers) { samplers.push('terrainMaps'); }
+  getSamplers(samplers) { samplers.push('terrainMaps', 'terrainNormals'); }
   getAttributes(attributes) { attributes.push('terrainMat'); }
-  bindForSubMesh(ubo) { if (this.tex) ubo.setTexture('terrainMaps', this.tex); }
+  bindForSubMesh(ubo) { if (this.tex) { ubo.setTexture('terrainMaps', this.tex); ubo.setTexture('terrainNormals', this.nrm); } }
   getCustomCode(type) {
     if (type === 'vertex') return {
       CUSTOM_VERTEX_DEFINITIONS: '#ifdef TERRAINMAPS\nattribute float terrainMat;\nflat varying float vTerrainMat;\n#endif',
@@ -53,13 +49,20 @@ class TerrainMaps extends MaterialPluginBase {
     };
     const n = TERRAIN_TILES.length;
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef TERRAINMAPS\nuniform highp sampler2DArray terrainMaps;\nflat varying float vTerrainMat;\nconst float TERRAIN_TILES[${n}] = float[${n}](${TERRAIN_TILES.map(t => t.toFixed(1)).join(', ')});\n#endif`,
+      CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef TERRAINMAPS\nuniform highp sampler2DArray terrainMaps;\nuniform highp sampler2DArray terrainNormals;\nflat varying float vTerrainMat;\nconst float TERRAIN_TILES[${n}] = float[${n}](${TERRAIN_TILES.map(t => t.toFixed(1)).join(', ')});\n#endif`,
       CUSTOM_FRAGMENT_UPDATE_ALPHA: `#ifdef TERRAINMAPS
 {
   vec3 tp = vPositionW / TERRAIN_TILES[int(vTerrainMat + 0.5)];
   vec3 tw = pow(abs(normalize(vNormalW)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
   float tg = texture(terrainMaps, vec3(tp.zy, vTerrainMat)).r * tw.x + texture(terrainMaps, vec3(tp.xz, vTerrainMat)).r * tw.y + texture(terrainMaps, vec3(tp.xy, vTerrainMat)).r * tw.z;
   surfaceAlbedo *= pow(tg, 2.2) * 2.0;
+  // Normals: each plane's tangent normal UDN-blended onto the surface's (whiteout-style, swizzled per plane).
+  vec3 tN = normalW;
+  vec2 nX = (texture(terrainNormals, vec3(tp.zy, vTerrainMat)).rg * 2.0 - 1.0) * ${NORMAL_STRENGTH.toFixed(2)};
+  vec2 nY = (texture(terrainNormals, vec3(tp.xz, vTerrainMat)).rg * 2.0 - 1.0) * ${NORMAL_STRENGTH.toFixed(2)};
+  vec2 nZ = (texture(terrainNormals, vec3(tp.xy, vTerrainMat)).rg * 2.0 - 1.0) * ${NORMAL_STRENGTH.toFixed(2)};
+  vec3 bX = vec3(nX + tN.zy, tN.x), bY = vec3(nY + tN.xz, tN.y), bZ = vec3(nZ + tN.xy, tN.z);
+  normalW = normalize(bX.zyx * tw.x + bY.xzy * tw.y + bZ.xyz * tw.z);
 }
 #endif`,
     };
@@ -75,10 +78,10 @@ export class TerrainView {
     this.solidMat = new PBRMaterial('terrain', scene);
     this.solidMat.albedoColor = Color3.White(); this.solidMat.roughness = 0.92; this.solidMat.metallic = 0;
     this.maps = new TerrainMaps(this.solidMat); this.mapsLoaded = 0; // (tests: how many layers have a map)
-    this.ready = terrainLayers().then(({ data, loaded }) => { // (tools/play.mjs waits on it before a golden)
-      const tex = new RawTexture2DArray(data, MAP, MAP, TERRAIN_MATERIALS.length, 6 /* TEXTUREFORMAT_R */, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
-      tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; tex.anisotropicFilteringLevel = 8;
-      this.maps.setTexture(tex); this.mapsLoaded = loaded;
+    this.ready = terrainLayers().then(({ data, normals, loaded, normalsLoaded }) => { // (tools/play.mjs waits on it before a golden)
+      const arr = (d, n, fmt) => { const t = new RawTexture2DArray(d, n, n, TERRAIN_MATERIALS.length, fmt, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = 8; return t; };
+      this.maps.setTextures(arr(data, MAP, 6 /* TEXTUREFORMAT_R */), arr(normals, NMAP, 7 /* TEXTUREFORMAT_RG */));
+      this.mapsLoaded = loaded; this.normalsLoaded = normalsLoaded;
     });
     this.waterMat = new PBRMaterial('terrainWater', scene);
     this.waterMat.metallic = 0; this.waterMat.roughness = 0.08; this.waterMat.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; this.waterMat.backFaceCulling = false;

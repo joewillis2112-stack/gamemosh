@@ -55,10 +55,12 @@ export default async function (t) {
   const tex = await E(() => {
     const v = window.studio.world.terrain, mats = new Set();
     for (const e of v.chunks.values()) if (e.solid) for (const m of e.solid.getVerticesData('terrainMat') || []) mats.add(m);
-    return { loaded: v.mapsLoaded, on: !!v.maps.tex, mats: [...mats].sort((a, b) => a - b) };
+    return { loaded: v.mapsLoaded, normals: v.normalsLoaded, on: !!(v.maps.tex && v.maps.nrm), ready: [...v.chunks.values()].every(e => !e.solid || e.solid.isReady(true)), mats: [...mats].sort((a, b) => a - b) };
   });
   const want = ['Grass', 'Sand', 'Rock', 'Ground'].map(n => ['Air', 'Water', 'Grass', 'Slate', 'Concrete', 'Brick', 'Sand', 'WoodPlanks', 'Rock', 'Glacier', 'Snow', 'Sandstone', 'Mud', 'Basalt', 'Ground'].indexOf(n));
-  check(tex.loaded === 21 && tex.on && want.every(m => tex.mats.includes(m)), `textured: 21 material maps loaded, the ground's vertices tagged Grass, Sand, Rock and Ground (${JSON.stringify(tex)})`);
+  const shaderErrors = t.logs.filter(l => /Error compiling effect|SHADER ERROR/.test(l)).length;
+  check(shaderErrors === 0, `terrain's shader compiles (${shaderErrors} errors logged)`);
+  check(tex.loaded === 21 && tex.normals === 21 && tex.on && want.every(m => tex.mats.includes(m)), `textured: 21 material maps and 21 normal maps loaded, the ground's vertices tagged Grass, Sand, Rock and Ground (${JSON.stringify(tex)})`);
   await t.frames(2);
   await t.golden('terrain');
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
