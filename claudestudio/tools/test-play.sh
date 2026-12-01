@@ -91,6 +91,7 @@ run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swi
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
 run --place places/materials-lab.luau --scenario test/scenarios/materials.mjs
 run --place places/materials2-lab.luau --scenario test/scenarios/materials2.mjs
+run --scenario test/scenarios/glass.mjs
 run --noshots --scenario test/scenarios/defaults.mjs
 run --noshots --phone --scenario test/scenarios/defaults.mjs
 run --noshots --place places/obby.luau --scenario test/scenarios/obby.mjs

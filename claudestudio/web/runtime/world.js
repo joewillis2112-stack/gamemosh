@@ -203,7 +203,9 @@ export class World {
     if (!m) return;
     const on = this.refracting(inst, e), ss = m.subSurface;
     if (!on && !m.glass) return;
+    const was = m.glass;
     m.glass = on;
+    if (was !== on && !e.meshPart && !e.special) e.mesh.visibility = on ? 1 : 1 - inst.props.Transparency; // (a Material or tier change)
     ss.isRefractionEnabled = on;
     if (on) {
       const P = inst.props;
@@ -226,6 +228,7 @@ export class World {
       rt.disableImageProcessing = true;
       rt.renderParticles = rt.renderSprites = true;
       rt.renderListPredicate = mesh => mesh.isEnabled() && mesh.isVisible && mesh.visibility >= 1 && !(mesh.material && (mesh.material.glass || mesh.material.needAlphaBlendingForMesh?.(mesh)));
+      rt.clearColor = this.scene.clearColor.clone();
       rt.onBeforeBindObservable.add(t => { this.scene.clearColor.toLinearSpaceToRef(t.clearColor); t.clearColor.a = 0; });
     }
     return this.glassRT;
