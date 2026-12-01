@@ -115,24 +115,45 @@ needs JEB (paid); cutlass (strlght/cutlass) applies R8-undo heuristics; RenameAP
 and ClassNameDeobfuscator are partial; LibID and MatchScope are research tools.
 None is a drop-in.
 
-Progress: the Kotlin standard library the game was built with (2.3.21, Maven
-Central) decompiled as a reference. Most of the 116 renamed classes are its: `o/*`
-are its function interfaces, `j/*` collections, `p/*` internals, `q/*` ranges; the
-game's own code is in `a`, `b`, `f`, `g` (saves and settings, themes, the OpenGL
-renderer, the solver). `match_classes.py` (experimental) fingerprints classes by
-strings, kept supertypes, kept API calls and size, and writes a Tiny v2 mapping for
-JADX. First result is weak: 8 of 37 fingerprintable classes named, about 3 right by
-hand (`kotlin.Unit`, `Intrinsics`, `EmptyList`) and 2-3 wrong. Why: R8 inlines
-library code, strings included, into its callers, so strings stop belonging to one
-class. Structure (inheritance chains, interface arity, method shapes) will have to
-carry more weight.
+Answer key (2026-12-01): the game builds reproducibly, so building F-Droid's source
+tarball here (Gradle 8.14.6, Android SDK 36, `/opt/android-sdk`) gave a
+`classes.dex` byte-identical to F-Droid's (same SHA-256), and the build's
+`mapping.txt` is the exact list of original names. `score_mapping.py mapping.txt
+guesses.json` scores any attempt against it. 134 classes were renamed (18 more
+deleted): the game's 55 (packages `a`-`h`), the rest Kotlin's standard library.
 
-Blocked: building the game here for the answer key (Gradle on F-Droid's source
-tarball) was refused by the auto-mode check ("Unauthorized Access"), the same kind
-of block Il2CppDumper's build hit; it needs a permission rule from the user, e.g.
-`Bash(/opt/gradle-8.14.6/bin/gradle *)`. Set-up for it is done: Android SDK
-(platform 36, build-tools 36.0.0) in `/opt/android-sdk`, Gradle 8.14.6 in `/opt`,
-F-Droid's source tarball for build 4 (identical to the GitHub source).
+**`align_classes.py`: library names by order.** R8 hands out short names in order:
+packages get letters in the order of their original names, and classes within a
+package in the order of their type descriptors (`b.a` GameSave, `b.b` Palettes,
+`b.c` Settings; `Function1;` sorts after `Function19;`). So a renamed library
+package is an in-order subset of the real package. The tool reads both sides from
+Dalvik bytecode (the library converted with `d8`), fingerprints each class
+(interface/enum/abstract, framework supertypes and interfaces, field types,
+method shapes with primitive types, method names R8 can't change such as `size`
+or `iterator`, framework calls, strings, depth in an inheritance chain), and lines
+packages and classes up in order by dynamic programming, scoring how much of each
+renamed class the library class explains (R8 only removes and inlines). Output: a
+Tiny v2 mapping JADX applies (`--mappings-path`).
+
+    d8 --release --min-api 24 --no-desugaring --output ref/ kotlin-stdlib-2.3.21.jar
+    python3 -I align_classes.py game.apk ref/classes.dex --out names.tiny --json names.json \
+        --gap 0.002 --pkg-min 0.05 --min 0.5
+    jadx -d out/ --mappings-path names.tiny game.apk
+
+Twist Cubee, against the answer key: 48 classes named, 33 right (69%), none of the
+game's own classes given a library name. Of the 15 wrong, 7 are one shift in
+`kotlin.jvm.functions`: R8 deleted `Function2` and left the other function
+interfaces empty, so nothing tells them apart and the alignment skipped `Function9`
+instead. Steps that got it there: containment instead of overlap (25% -> 51%),
+annotation types out of the reference, a small cost for unpaired library classes
+so a 22-class package fits a 24-class package over a 100-class one, primitive
+types and field types kept in fingerprints, inheritance depth (-> 69%). Matching
+by strings alone (the first try) scored 25% precision, 1% recall: R8 inlines
+library code, strings included, into its callers.
+
+Not yet: naming the game's own classes (no reference exists; that is analyst
+work: strings, API calls, callers), a confidence mark for ties like the function
+interfaces, other libraries (AndroidX), more test apps.
 
 ## Checking against source
 
