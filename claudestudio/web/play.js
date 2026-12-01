@@ -88,9 +88,11 @@ async function main() {
   }
 
   // The player joins after the place's scripts (as in Roblox) and spawns on a SpawnLocation.
-  // The character: the blocky default, or another rigged to its nodes (character maker stage 2).
+  // The character: our default, an R15 body (KayKit's Rogue through tools/kaykit.mjs: not Roblox-shaped,
+  // RESEARCH.md §1), or another file: ?character=assets/characters/character-a.glb is the blocky R6-like
+  // model, or one rigged to its nodes (character maker stage 2).
   // 'session': the one the maker just handed over (a data URL in sessionStorage).
-  let charSrc = q.get('character') || '../assets/characters/character-a.glb';
+  let charSrc = q.get('character') || '../assets/characters/kaykit/rogue.glb';
   if (charSrc === 'session') {
     const d = sessionStorage.getItem('studio.character');
     if (!d) throw new Error('no character was handed over');

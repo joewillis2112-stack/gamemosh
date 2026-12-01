@@ -21,7 +21,12 @@
   "headRoundness": 0.9,
   "taper": 0.2,
   "chest": 0.2,
-  "segments": 6
+  "segments": 6,
+  "face": 1,
+  "heightScale": 1,
+  "widthScale": 1,
+  "depthScale": 1,
+  "headScale": 1
  },
  "hrpHeight": 3.8125,
  "height": 7.0575,

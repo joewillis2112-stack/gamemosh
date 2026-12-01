@@ -25,8 +25,8 @@ U="${1:-}"
 fail=0
 run() { echo "== $*"; out=$(timeout 1800 node tools/play.mjs $U "$@" 2>&1); code=$?; echo "$out" | grep -v '^\s*- \|^\s*\[\|^shot '; [ $code -ne 0 ] && { echo "FAILED ($code): $*"; fail=1; }; }
 run --scenario test/scenarios/move.mjs
-run --noshots --scenario test/scenarios/feet.mjs
-run --noshots --scenario test/scenarios/rig.mjs
+run --noshots --character assets/characters/character-a.glb --scenario test/scenarios/feet.mjs
+run --noshots --character assets/characters/character-a.glb --scenario test/scenarios/rig.mjs
 run --noshots --scenario test/scenarios/desktop.mjs
 run --phone --scenario test/scenarios/touch.mjs
 run --noshots --place places/movement-lab.luau --scenario test/scenarios/slopes.mjs
@@ -42,7 +42,7 @@ run --noshots --scenario test/scenarios/runservice.mjs
 run --noshots --scenario test/scenarios/platforms.mjs
 run --noshots --scenario test/scenarios/physics.mjs
 run --noshots --scenario test/scenarios/joints.mjs
-run --noshots --scenario test/scenarios/charbody.mjs
+run --noshots --character assets/characters/character-a.glb --scenario test/scenarios/charbody.mjs
 run --noshots --character assets/characters/r15/studio.glb --scenario test/scenarios/charbody-r15.mjs
 run --noshots --body chibi --quality low --scenario test/scenarios/charbody-r15.mjs
 run --place places/bodies-lab.luau --scenario test/scenarios/bodies.mjs
@@ -90,6 +90,8 @@ run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swi
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
 run --place places/materials-lab.luau --scenario test/scenarios/materials.mjs
 run --place places/materials2-lab.luau --scenario test/scenarios/materials2.mjs
+run --place places/glass-lab.luau --scenario test/scenarios/glass.mjs
+run --noshots --quality low --place places/glass-lab.luau --scenario test/scenarios/glass.mjs
 run --noshots --scenario test/scenarios/defaults.mjs
 run --noshots --phone --scenario test/scenarios/defaults.mjs
 run --noshots --place places/obby.luau --scenario test/scenarios/obby.mjs
@@ -141,6 +143,7 @@ run --scenario test/scenarios/camera.mjs
 run --phone --scenario test/scenarios/camera.mjs
 run --scenario test/scenarios/animation.mjs
 run --scenario test/scenarios/terrain.mjs
+run --noshots --quality low --scenario test/scenarios/terrain.mjs
 run --page editor --scenario test/scenarios/editor.mjs
 run --page editor --phone --scenario test/scenarios/editor.mjs
 run --page editor --scenario test/scenarios/editor-modal.mjs
@@ -178,6 +181,8 @@ else echo "glTF fidelity skipped (run tools/fetch-fidelity.sh first)"; fi
 timeout 600 node test/text.test.mjs | tail -1 | grep -q PASS && echo "text outlines test PASS" || { echo "FAILED: text outlines test"; fail=1; }
 timeout 600 node test/quality.test.mjs | tail -1 | grep -q PASS && echo "graphics quality test PASS" || { echo "FAILED: graphics quality test"; fail=1; }
 timeout 600 node test/bodygen.test.mjs | tail -1 | grep -q PASS && echo "generated bodies test PASS" || { echo "FAILED: generated bodies test"; fail=1; }
+timeout 600 node test/kaykit.test.mjs | tail -1 | grep -q PASS && echo "KayKit bodies test PASS" || { echo "FAILED: KayKit bodies test"; fail=1; }
+timeout 600 node tools/turntable.mjs assets/characters/kaykit/rogue.glb --height 5 --golden rogue --out build/turntable >/dev/null && echo "default character turntable PASS" || { echo "FAILED: default character turntable (goldens/rogue)"; fail=1; }
 timeout 600 node test/pathfinding.test.mjs | tail -1 | grep -q PASS && echo "pathfinding test PASS" || { echo "FAILED: pathfinding test"; fail=1; }
 timeout 600 node test/constraintdraw.test.mjs | tail -1 | grep -q PASS && echo "drawn constraints test PASS" || { echo "FAILED: drawn constraints test"; fail=1; }
 timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events and remotes test PASS" || { echo "FAILED: events and remotes test"; fail=1; }

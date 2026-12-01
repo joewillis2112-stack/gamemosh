@@ -17,6 +17,7 @@
 //
 // `high` and `phone` keep the numbers each system used before tiers existed, except
 // SunRays, which phones now draw too (8 taps; it used to be skipped there).
+// terrainTex: [texture size, normal maps] for terrain's materials (runtime/terraintex.js).
 // sunShadowBias: [bias, normalBias]; bigger shadow texels need more to keep the
 // ground free of acne stripes.
 export const TIERS = {
@@ -25,24 +26,28 @@ export const TIERS = {
     ssao: 0, sunRayTaps: 6, skySize: 64,
     maxLights: 4, localShadowLights: 0, localShadowSize: 512,
     particleLights: 0, particleCollisionRays: 0, softParticles: false,
+    terrainTex: [128, false],
   },
   phone: {
     sunShadowSize: 1024, sunCascades: 2, sunShadowFilter: 'low', sunShadowBias: [0.004, 0.02], sunShadowDistance: 400, msaa: 1,
     ssao: 0.5, sunRayTaps: 8, skySize: 128,
     maxLights: 6, localShadowLights: 2, localShadowSize: 512,
     particleLights: 2, particleCollisionRays: 400, softParticles: false,
+    terrainTex: [256, false],
   },
   high: {
     sunShadowSize: 2048, sunCascades: 4, sunShadowFilter: 'high', sunShadowBias: [0.004, 0.02], sunShadowDistance: 400, msaa: 4,
     ssao: 1, sunRayTaps: 12, skySize: 256,
     maxLights: 10, localShadowLights: 4, localShadowSize: 1024,
     particleLights: 6, particleCollisionRays: 3000, softParticles: true,
+    terrainTex: [512, true],
   },
   ultra: {
     sunShadowSize: 4096, sunCascades: 4, sunShadowFilter: 'high', sunShadowBias: [0.004, 0.02], sunShadowDistance: 400, msaa: 4,
     ssao: 1, sunRayTaps: 16, skySize: 512,
     maxLights: 14, localShadowLights: 8, localShadowSize: 2048,
     particleLights: 12, particleCollisionRays: 12000, softParticles: true,
+    terrainTex: [512, true],
   },
 };
 export const TIER_NAMES = Object.keys(TIERS);

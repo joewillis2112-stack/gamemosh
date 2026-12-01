@@ -63,11 +63,22 @@ const api = {
   get variant() { return variant; },
   async frames(n, input = null) { if (noShots) return; await page.evaluate(([n, input, g]) => window[g].frames(n, input), [n, input, G]); },
   async sim(n, input = null) { await page.evaluate(([n, input]) => window.studio.sim(n, input), [n, input]); },
-  async shot(name) { if (noShots) return null; const f = path.join(outDir, name + variant + '.png'); await page.screenshot({ path: f, timeout: 300000 }); console.log('shot', f); return f; },
+  // Terrain's texture maps load in the background (runtime/terrain.js): a shot waits for them and their shaders
+  // (whenReadyAsync compiles without rendering a frame, so the scene doesn't move on).
+  async settle() {
+    await page.evaluate(async g => {
+      const w = window[g].world, p = w && w.terrain && w.terrain.texReady; if (!p) return;
+      await p;
+      // (whenReadyAsync skips meshes not drawn yet; asking each ground mesh compiles its shader without drawing a frame)
+      for (const e of w.terrain.chunks.values()) for (let k = 0; e.solid && k < 300 && !e.solid.isReady(true); k++) await new Promise(r => setTimeout(r, 20));
+    }, G);
+  },
+  async shot(name) { if (noShots) return null; await api.settle(); const f = path.join(outDir, name + variant + '.png'); await page.screenshot({ path: f, timeout: 300000 }); console.log('shot', f); return f; },
   // Screenshot compared with goldens/play/<name>.png (saved if missing or with --update).
   // { text: true } for GUI shots: text antialiasing at edges doesn't count (golden.mjs).
   async golden(name, opts = {}) {
     if (noShots) return;
+    await api.settle();
     const buf = await page.screenshot({ timeout: 300000 });
     const r = checkGolden(path.join('goldens/play', name + variant + '.png'), buf, { update: args.includes('--update'), diffBase: path.join(outDir, name + variant), text: !!opts.text });
     if (r.saved) console.log('golden saved', name);

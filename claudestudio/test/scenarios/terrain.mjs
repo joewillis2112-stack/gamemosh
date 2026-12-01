@@ -48,6 +48,27 @@ export default async function (t) {
   const after = await E(() => [...window.studio.dm.workspace.children].find(c => c.props.Name === 'Ball').props.CFrame.y);
   check(Math.abs(after - 1) < 0.3, `Air carves the slab; the ball drops through to the baseplate (y ${ballY.toFixed(1)} -> ${after.toFixed(1)})`);
 
+  // Texture maps (runtime/terraintex.js): the materials' own maps, as layers, at the tier's size; every
+  // ground triangle carries its corners' layers (Grass under the hill, Rock under the slab) and barycentrics.
+  const tex = await E(async () => {
+    const S = window.studio, tv = S.world.terrain; await tv.texReady; await S.scene.whenReadyAsync(); // (compiles the shaders, no frame drawn)
+    const meshes = [...tv.chunks.values()].map(e => e.solid).filter(Boolean);
+    for (const m of meshes) for (let k = 0; k < 300 && !m.isReady(true); k++) await new Promise(r => setTimeout(r, 20)); // (compiles its shader)
+    const layers = new Set(), bad = [];
+    for (const m of meshes) {
+      const L = m.getVerticesData('terrainMats'), B = m.getVerticesData('terrainBary'), P = m.getVerticesData('position');
+      if (!L || !B || L.length !== P.length) { bad.push(m.name + ' attributes'); continue; }
+      for (let i = 0; i < L.length; i += 9) { for (let k = 0; k < 3; k++) layers.add(L[i + k]); if (B[i] + B[i + 4] + B[i + 8] !== 3) bad.push(m.name + ' bary'); }
+      const d = m.subMeshes[0].materialDefines; if (!d || !d.STUDIO_TERRAIN) bad.push(m.name + ' define'); // (what its shader was compiled with)
+    }
+    const a = tv.texPlugin.tex && tv.texPlugin.tex.albedo;
+    return { key: tv.texKey, size: a && a.getSize().width, depth: a && a.depth, normals: !!(tv.texPlugin.tex && tv.texPlugin.tex.normal), layers: [...layers].sort((x, y) => x - y), bad: bad.slice(0, 5), quality: S.R.quality };
+  });
+  const want = { low: [128, false], phone: [256, false], high: [512, true], ultra: [512, true] }[tex.quality];
+  check(tex.size === want[0] && tex.normals === want[1] && tex.depth === 21, `terrain maps: 21 layers at ${want[0]} px${want[1] ? ' with normal maps' : ', albedo and AO'} on ${tex.quality} (${tex.size} px, ${tex.depth} layers, normals ${tex.normals})`);
+  // Layers: TERRAIN_MATERIALS without Air and Water, so Grass is 0, Rock 6, Sand 4, Ground 12.
+  check(!tex.bad.length && [0, 4, 6, 12].every(l => tex.layers.includes(l)), `every ground triangle carries its corners' layers and barycentrics, textured (layers ${tex.layers}; ${tex.bad.join(', ') || 'none bad'})`);
+
   await E(() => window.studio.vm.run('cam', 'local c = workspace.CurrentCamera c.CameraType = Enum.CameraType.Scriptable c.CFrame = CFrame.lookAt(Vector3.new(0, 30, 10), Vector3.new(0, 0, -36))'));
   await t.frames(2);
   await t.golden('terrain');

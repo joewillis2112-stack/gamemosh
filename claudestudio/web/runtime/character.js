@@ -8,7 +8,7 @@ import { PhysicsRaycastResult } from '@babylonjs/core/Physics/physicsRaycastResu
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { POSES, poseRotations, posePeriod } from './poses.js';
 import { applySkin } from './skin.js';
-import { r15Rig, loadR15Clips, addR15Clips, overlayR15 } from './r15clips.js';
+import { r15Rig, loadR15Clips, addR15Clips, addR15Die, overlayR15 } from './r15clips.js';
 import { colorGroup, toLinear } from './bodygen.js';
 import { nodeOfJoint, offsetToNode } from '../animation.js';
 import '@babylonjs/loaders/glTF/2.0/index.js';
@@ -299,7 +299,7 @@ export class Character {
     }
     // Jump and fall: held poses (the pack has no clips), shared with the turntable gate.
     const restOf = name => { const n = this.anim.nodes.find(n => n.name === name); return n && this.anim.rest.get(n).q; };
-    if (rig) addR15Clips(this.anim, rig, clips); // Roblox's own idle, walk, run, jump, fall... about each joint
+    if (rig) { addR15Clips(this.anim, rig, clips); addR15Die(this.anim, rig); } // Roblox's own idle, walk, run, jump, fall... about each joint; our fall on death
     else for (const name of Object.keys(POSES)) this.anim.addPose(name, t => poseRotations(name, restOf, t), posePeriod(name));
     // Hip-to-sole distance in studs: the leg's pivot height (soles are at y 0).
     const leg = rig ? rig.get('LeftUpperLeg').node : res.transformNodes.concat(res.meshes).find(n => n.name === 'leg-left');

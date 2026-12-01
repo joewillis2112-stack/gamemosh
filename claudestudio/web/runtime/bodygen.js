@@ -35,12 +35,14 @@ export const BODY_PRESETS = {
 /** The BodyShape class's properties (Claude Studio's own, web/datamodel.js): each shape parameter but
  *  segments (the tier's), capitalised: [property, parameter]. Their defaults are the studio preset's. */
 export const SHAPE_PROPS = Object.keys(BODY_PRESETS.studio).filter(k => k !== 'segments').map(k => [k[0].toUpperCase() + k.slice(1), k]);
-/** Roblox's six body colours (BodyColors, HumanoidDescription), and ours when a body is given none: our
- *  studio body's grey (sRGB). */
+/** Roblox's six body colours (BodyColors, HumanoidDescription), and ours when a body is given none (sRGB):
+ *  the UI kit's palette (runtime/uikit.js), a warm sand head and arms, a teal top, ink legs, so a body
+ *  given no colours reads as dressed and as ours (a light grey mannequin read as Roblox's blank avatar). */
 export const BODY_COLORS = ['Head', 'Torso', 'LeftArm', 'RightArm', 'LeftLeg', 'RightLeg'];
-export const DEFAULT_BODY_COLOR = [0.821, 0.821, 0.827];
+const SAND = [0.906, 0.765, 0.627], TEAL = [0.169, 0.549, 0.510], INK = [0.231, 0.204, 0.188];
+export const DEFAULT_BODY_COLORS = { Head: SAND, Torso: TEAL, LeftArm: SAND, RightArm: SAND, LeftLeg: INK, RightLeg: INK };
 /** A body's six colours (sRGB 0-1): its params.colors, the default for any not given. */
-export const bodyColors = params => Object.fromEntries(BODY_COLORS.map(g => [g, (params.colors && params.colors[g]) || DEFAULT_BODY_COLOR]));
+export const bodyColors = params => Object.fromEntries(BODY_COLORS.map(g => [g, (params.colors && params.colors[g]) || DEFAULT_BODY_COLORS[g]]));
 /** A body's parameters from a HumanoidDescription's properties and its BodyShape's (plain prop objects,
  *  either may be null): the shape over `base`, the description's four scales and six colours (Color3s
  *  with r, g, b). ProportionScale and BodyTypeScale blend towards Roblox's own bodies' proportions,
@@ -175,20 +177,22 @@ export function partMesh(size, { roundness = 0.5, taper = 0, segments = 6, exten
 }
 
 const flat = c => c.m.map(x => +x.toFixed(6));
-/** Our face (OURS: not Roblox's decal face): two eyes and a smile, small dark rounded shapes set into the
- *  head's front (-Z) surface, sized and placed by the head's own size, so any head wears it. Its colour
- *  stays when the body is recoloured. Returns a mesh in the head's frame (with colours), or null. */
+/** Our face (OURS, and drawn not to read as Roblox's: its classic face is two tall ovals and a smile arc):
+ *  round eyes under flat brows and a short straight mouth, small dark rounded shapes set into the head's
+ *  front (-Z) surface, sized and placed by the head's own size, so any head wears it. Its colour stays
+ *  when the body is recoloured. Returns a mesh in the head's frame (with colours), or null. */
 export const FACE_COLOR = [20 / 255, 20 / 255, 26 / 255]; // (on the 1/255 grid: it reads back as itself)
-/** The face's pieces (two eyes, five for the smile) and their detail at a body's segments: small, so few. */
-export const FACE_BITS = 7;
+/** The face's pieces (two eyes, two brows, a mouth) and their detail at a body's segments: small, so few. */
+export const FACE_BITS = 5;
 export const faceSegments = segments => segments >= 6 ? 3 : 2;
 export function faceMesh(size, roundness, segments) {
   const [w, h, d] = size, half = [w / 2, h / 2, d / 2], r = Math.max(1e-4, roundness * Math.min(...half)), inner = half.map(v => Math.max(0, v - r));
   // The head's front surface at (x, y): the rounded box's -Z side.
   const frontZ = (x, y) => { const dx = Math.max(0, Math.abs(x) - inner[0]), dy = Math.max(0, Math.abs(y) - inner[1]); return -(inner[2] + Math.sqrt(Math.max(0, r * r - dx * dx - dy * dy))); };
-  const t = Math.min(w, h) * 0.06, bits = [];
-  for (const sx of [-1, 1]) bits.push({ size: [w * 0.11, h * 0.17, t], at: [sx * w * 0.2, h * 0.08] });
-  for (let k = -2; k <= 2; k++) { const x = k * w * 0.055; bits.push({ size: [w * 0.075, h * 0.045, t * 0.8], at: [x, -h * 0.2 + h * 0.06 * (k / 2) ** 2] }); } // a smile
+  const t = Math.min(w, h) * 0.06, e = Math.min(w, h) * 0.13, bits = [];
+  for (const sx of [-1, 1]) bits.push({ size: [e, e, t], at: [sx * w * 0.21, h * 0.02] }); // round eyes, set wide
+  for (const sx of [-1, 1]) bits.push({ size: [w * 0.17, h * 0.035, t * 0.7], at: [sx * w * 0.22, h * 0.17] }); // flat brows
+  bits.push({ size: [w * 0.13, h * 0.03, t * 0.7], at: [0, -h * 0.19] }); // a short straight mouth
   const out = { positions: [], normals: [], uvs: [], indices: [], colors: [] }, [cr, cg, cb] = FACE_COLOR.map(toLinear);
   for (const bit of bits) {
     const m = partMesh(bit.size, { roundness: 1, segments: faceSegments(segments) }), base = out.positions.length / 3;

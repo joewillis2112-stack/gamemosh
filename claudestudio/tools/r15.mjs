@@ -3,7 +3,7 @@
 // MeshParts (standard joint positions, so one set of animations fits every body; UNSURE which set
 // Roblox uses in play), their RigAttachments making Roblox's joints (C0 = Part0's RigAttachment, C1 =
 // Part1's), their meshes ("version 2.00"/"3.00" .mesh: positions, normals, UVs, triangles).
-// Writes assets/characters/r15/<name>.json (parts, sizes, rest CFrames, attachments, joints) and
+// Writes .cache/r15/out/<name>.json (parts, sizes, rest CFrames, attachments, joints) and
 // <name>.glb (a node per part at its rest pose under the HumanoidRootPart, turned to face +Z as glTF
 // characters do). The head isn't in a bundle (the classic head is a built-in shape): drawn here.
 //   node tools/r15.mjs [bundleId=109] [name=robloxboy]
@@ -15,7 +15,7 @@ import { CF } from '../web/cframe.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const [bundle = '109', name = 'robloxboy'] = process.argv.slice(2);
-const CACHE = path.join(ROOT, '.cache/r15'), OUT = path.join(ROOT, 'assets/characters/r15');
+const CACHE = path.join(ROOT, '.cache/r15'), OUT = path.join(ROOT, '.cache/r15/out'); // (a reference only: Roblox's own body never goes in assets/, RESEARCH.md §1)
 fs.mkdirSync(CACHE, { recursive: true }); fs.mkdirSync(OUT, { recursive: true });
 
 async function get(url, file) {

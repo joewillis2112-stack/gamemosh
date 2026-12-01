@@ -37,8 +37,9 @@ const enc = new TextEncoder();
 // A node may name a skin (node.skin: an index into `skins`); its mesh then carries joints (Uint16 x4
 // per vertex: indices into the skin's joints) and weights (Float32 x4). skins: [{ joints: [node index],
 // inverseBindMatrices: Float32Array of 16 per joint, column-major }]. A mesh may carry colors (RGBA float x4
-// per vertex: COLOR_0, multiplied by the material's colour).
-export function glbBytes(nodes, roots, { color = [0.64, 0.64, 0.65, 1], roughness = 0.8, skins = [] } = {}) {
+// per vertex: COLOR_0, multiplied by the material's colour). image: { bytes, mimeType } is the material's
+// base colour texture (nearest filtering: a palette atlas, as KayKit's, keeps its flat colours).
+export function glbBytes(nodes, roots, { color = [0.64, 0.64, 0.65, 1], roughness = 0.8, skins = [], image = null, doubleSided = false } = {}) {
   const gNodes = [], meshes = [], accessors = [], views = [], chunks = [];
   let off = 0;
   const view = (arr, target) => {
@@ -69,8 +70,9 @@ export function glbBytes(nodes, roots, { color = [0.64, 0.64, 0.65, 1], roughnes
     }
     gNodes.push(g);
   }
+  const img = image ? { images: [{ bufferView: view(image.bytes), mimeType: image.mimeType }], samplers: [{ magFilter: 9728, minFilter: 9728 }], textures: [{ source: 0, sampler: 0 }] } : {};
   const gSkins = skins.map(k => ({ joints: k.joints, inverseBindMatrices: acc(k.inverseBindMatrices, 'MAT4', 5126, k.joints.length, {}, null) }));
-  const gltf = { asset: { version: '2.0', generator: 'claudestudio glb.js' }, scene: 0, scenes: [{ nodes: roots }], nodes: gNodes, meshes, ...(gSkins.length ? { skins: gSkins } : {}), accessors, bufferViews: views, buffers: [{ byteLength: off }], materials: [{ name: 'body', pbrMetallicRoughness: { baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness } }] };
+  const gltf = { asset: { version: '2.0', generator: 'claudestudio glb.js' }, scene: 0, scenes: [{ nodes: roots }], nodes: gNodes, meshes, ...(gSkins.length ? { skins: gSkins } : {}), accessors, bufferViews: views, buffers: [{ byteLength: off }], ...img, materials: [{ name: 'body', ...(doubleSided ? { doubleSided: true } : {}), pbrMetallicRoughness: { baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness, ...(image ? { baseColorTexture: { index: 0 } } : {}) } }] };
   let js = enc.encode(JSON.stringify(gltf));
   const jpad = (4 - js.length % 4) % 4;
   const out = new Uint8Array(12 + 8 + js.length + jpad + 8 + off), dv = new DataView(out.buffer);

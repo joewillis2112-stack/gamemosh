@@ -83,3 +83,31 @@ export function addR15Clips(anim, rig, clips) {
     anim.clips[state] = { channels, from: 0, to: Math.max(seq.length, 1 / 60) * 60, fps: 60, loop: seq.loop !== false, sample: t => sampleSequence(seq, Math.min(t, seq.length)) };
   }
 }
+
+/** Death on an R15 body (OURS, as the R6 model's die clip is its file's own): over 0.6 s the body tips over
+ *  backwards (the Root joint turned, everything below it with it), the arms falling open; then it holds. It
+ *  turns about the ground behind its deepest part (head or chest), so it lands on its back with nothing
+ *  passing through the ground on the way (deadLift, which lifts a pose out of the ground, has nothing to do). */
+export const R15_DIE_TIME = 0.6;
+export function addR15Die(anim, rig) {
+  const pivotY = -rig.get('HumanoidRootPart').node.position.y; // the ground, in the Root joint's frame
+  const back = Math.max(...['Head', 'UpperTorso', 'LowerTorso'].map(n => rig.get(n).size[2] / 2)); // its deepest half-depth, behind
+  const ease = t => { const u = Math.min(1, t / R15_DIE_TIME); return 1 - (1 - u) * (1 - u); };
+  const turn = (ax, a) => { const s = Math.sin(a / 2); return CF.fromQuat(0, 0, 0, ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(a / 2)); };
+  const about = (R, y, z) => new CF([0, y, z, 1, 0, 0, 0, 1, 0, 0, 0, 1]).mul(R).mul(new CF([0, -y, -z, 1, 0, 0, 0, 1, 0, 0, 0, 1]));
+  const T = (name, t) => {
+    const e = ease(t);
+    if (name === 'LowerTorso') return about(turn([1, 0, 0], e * Math.PI / 2), pivotY, back * e * e); // backwards: the top moves to +Z, behind (it faces -Z); the pivot slides from under the hips to behind the back, so the feet stay down
+    if (name === 'LeftUpperArm') return turn([0, 0, 1], -e * 1.1); // (its left is -X: down to out is a turn about -Z)
+    if (name === 'RightUpperArm') return turn([0, 0, 1], e * 1.1);
+    return new CF();
+  };
+  const channels = [];
+  for (const [name, part] of rig) {
+    if (!part.joint) continue;
+    channels.push({ target: part.node, path: 'rotationQuaternion', at: t => placeNode(part, T(name, t)).q });
+    channels.push({ target: part.node, path: 'position', at: t => placeNode(part, T(name, t)).p });
+  }
+  anim.clips.die = { channels, from: 0, to: R15_DIE_TIME * 60, fps: 60, loop: false };
+}
+

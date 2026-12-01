@@ -1,4 +1,5 @@
 // An R15 character (run with --character assets/characters/r15/studio.glb, or --body <preset>: a generated body:
+import { FACE_BITS } from '../../web/runtime/bodygen.js';
 // runtime/bodygen.js; Roblox's own R15 clips: runtime/r15clips.js), as scripts see it:
 // - Humanoid.RigType is R15; R15's 15 parts beside the HumanoidRootPart, each Motor6D in its Part1,
 //   named and joined as R15's (Root, Waist, Neck, Shoulders, Elbows, Wrists, Hips, Knees, Ankles);
@@ -22,7 +23,7 @@ export default async function (t) {
   const detail = await t.eval(() => ({ body: new URLSearchParams(location.search).has('body'), tier: window.studio.R.quality, tris: window.studio.player.meshes.reduce((n, m) => n + (m.getTotalIndices ? m.getTotalIndices() / 3 : 0), 0) }));
   if (detail.body) {
     const seg = { low: 3, phone: 4, high: 6, ultra: 8 }[detail.tier];
-    const fs = seg >= 6 ? 3 : 2, face = 7 * 6 * (2 * fs) ** 2 * 2; // the face's seven small pieces (bodygen.js faceMesh)
+    const fs = seg >= 6 ? 3 : 2, face = FACE_BITS * 6 * (2 * fs) ** 2 * 2; // the face's small pieces (bodygen.js faceMesh)
     check(detail.tris === 15 * 6 * (2 * seg) ** 2 * 2 + face, `a generated body at the ${detail.tier} tier's detail (${detail.tris} triangles; ${seg} segments, the face ${face})`);
     // High and ultra: one skinned mesh whose 16 bones are the animated joint nodes; below, a rigid mesh per part.
     const sk = await t.eval(() => { const p = window.studio.player, m = p.meshes.filter(x => x.skeleton); const bones = m[0] ? m[0].skeleton.bones : []; return { skinned: m.length, bones: bones.length, linked: bones.filter(b => { const n = b.getTransformNode(); return n && p.rig.has(n.name) && p.rig.get(n.name).node === n; }).length }; });

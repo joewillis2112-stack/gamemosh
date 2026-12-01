@@ -44,7 +44,7 @@ import { creatableClasses } from './datamodel.js';
 import { Rigs } from './runtime/rigs.js';
 import { newMeshPart } from './modeling/editable.js';
 import { CF } from './cframe.js';
-import { makeBody, BODY_COLORS, DEFAULT_BODY_COLOR } from './runtime/bodygen.js';
+import { makeBody, BODY_COLORS, DEFAULT_BODY_COLORS } from './runtime/bodygen.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('c');
@@ -147,16 +147,16 @@ async function main() {
     // A dummy as Roblox's Rig Builder makes one: a Model with a Humanoid (and its Animator) and an
     // invisible, anchored HumanoidRootPart standing on the floor. R6: the blocky character, 3 studs up.
     // R15: a generated body (runtime/rigs.js) from a HumanoidDescription under the Humanoid with a
-    // BodyShape in it (our studio body, in its grey), to shape in Properties.
+    // BodyShape in it (our studio body, in its default colours), to shape in Properties.
     const f = camera.forward(), at = camera.pos.add(f.scale(12));
     const hit = dm.raycast(new V3(at.x, at.y + 50, at.z), new V3(0, -1000, 0));
     const floor = hit.length ? hit[1].y : 0;
-    const body = kind === 'R15' ? makeBody({}) : null, grey = new C3(...DEFAULT_BODY_COLOR);
+    const body = kind === 'R15' ? makeBody({}) : null;
     const rig = this.history.run('Insert Rig', tx => {
       const m = tx.create('Model', null, { Name: 'Rig' });
       const hum = tx.create('Humanoid', m, kind === 'R15' ? { RigType: 'R15' } : {}); tx.create('Animator', hum);
       if (body) {
-        const d = tx.create('HumanoidDescription', hum, Object.fromEntries(BODY_COLORS.map(g => [g + 'Color', grey])));
+        const d = tx.create('HumanoidDescription', hum, Object.fromEntries(BODY_COLORS.map(g => [g + 'Color', new C3(...DEFAULT_BODY_COLORS[g])])));
         tx.create('BodyShape', d);
       }
       const root = tx.create('Part', m, { Name: 'HumanoidRootPart', Size: body ? new V3(...body.parts.HumanoidRootPart.size) : new V3(2, 2, 1), Transparency: 1, Anchored: true, CanCollide: false });

@@ -12,28 +12,29 @@ export default async function (t) {
   });
   const near = (a, b, e = 0.05) => a.every((v, i) => Math.abs(v - b[i]) <= e);
 
-  // Root CFrame: 3 studs above the feet, facing -X (Angles(0, 90°, 0)).
-  await t.eval(() => window.studio.vm.run('tp', `
+  // Root CFrame: the root's own height above the feet (R6's 3; an R15 body's own), facing -X (Angles(0, 90°, 0)).
+  const h = await t.eval(() => window.studio.player.rootHeight);
+  await t.eval(h => window.studio.vm.run('tp', `
     local root = game.Players.LocalPlayer.Character.HumanoidRootPart
-    root.CFrame = CFrame.new(20, 3, 10) * CFrame.Angles(0, math.rad(90), 0)
-  `));
+    root.CFrame = CFrame.new(20, ${h}, 10) * CFrame.Angles(0, math.rad(90), 0)
+  `), h);
   await t.sim(10);
   let s = await S();
   check(near(s.foot, [20, 0, 10]), `root CFrame moves the feet to (20, 0, 10): ${s.foot.map(v => v.toFixed(2))}`);
   check(near(s.look, [-1, 0]), `and faces -X: ${s.look.map(v => v.toFixed(2))}`);
 
   // Model:PivotTo on the character (its PrimaryPart is the root), facing +Z.
-  await t.eval(() => window.studio.vm.run('pivot', `
+  await t.eval(h => window.studio.vm.run('pivot', `
     local c = game.Players.LocalPlayer.Character
-    c:PivotTo(CFrame.lookAt(Vector3.new(-10, 3, -5), Vector3.new(-10, 3, 100)))
-  `));
+    c:PivotTo(CFrame.lookAt(Vector3.new(-10, ${h}, -5), Vector3.new(-10, ${h}, 100)))
+  `), h);
   await t.sim(10);
   s = await S();
   check(near(s.foot, [-10, 0, -5]), `PivotTo moves the feet to (-10, 0, -5): ${s.foot.map(v => v.toFixed(2))}`);
   check(near(s.look, [0, 1]), `and faces +Z: ${s.look.map(v => v.toFixed(2))}`);
 
   // Position alone keeps the facing.
-  await t.eval(() => window.studio.vm.run('pos', `game.Players.LocalPlayer.Character.HumanoidRootPart.Position = Vector3.new(0, 3, 30)`));
+  await t.eval(h => window.studio.vm.run('pos', `game.Players.LocalPlayer.Character.HumanoidRootPart.Position = Vector3.new(0, ${h}, 30)`), h);
   await t.sim(10);
   s = await S();
   check(near(s.foot, [0, 0, 30]) && near(s.look, [0, 1]), `Position keeps the facing: ${s.foot.map(v => v.toFixed(2))} ${s.look.map(v => v.toFixed(2))}`);
