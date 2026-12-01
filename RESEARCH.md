@@ -638,6 +638,10 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] The GUI root (`gui.root`) has `pointer-events: none`, and children inherit it. A new full-screen card or modal must set `pointerEvents: 'auto'` itself, as notifications.js does on its cards. The purchase dialog's Buy click went straight through to the game until it did.
   - [Studio] Node tests that read prints by tag (`said('tag')`) need a different tag for every print in the file. Two checks failed only because a later chunk reused 'ginfo' and 'dev'.
   - [Studio] In the node harness each Async call (a `dm.defer`) resumes one frame later. A chunk making N of them in a row needs at least N frames before its prints are read: `run(name, src, frames)`.
+  - [Studio] `tools/api-gaps.mjs` only looks at classes. It never saw that the `Random` and `DateTime` globals were missing, though `Random.new()` is in a large share of Roblox scripts; nor `debug.profilebegin` or `collectgarbage`. `tools/global-gaps.mjs <cdocs>/content/en-us/reference/engine` asks the VM for every global, library function and datatype constructor the docs list. Run both when hunting gaps.
+  - [Studio] Before adding a member found in the API dump, check its `Security`. ReplicatedFirst's IsDefaultLoadingGuiRemoved and five siblings are RobloxScriptSecurity: Roblox's own scripts only. I built them, then removed them. Only `"None"` is for game scripts.
+  - [Studio] Class `aliases` (deprecated names, e.g. Player.userId) were applied on property reads and writes but not on method calls: the host's `call` used the raw name. `game:getService` failed until `call` looked through the aliases too.
+  - [Studio] A Luau rebuild (emscripten) and a batch of Node tests, run while the full suite runs, slow the suite a lot: suite 46 was at run 38 of 150 after half an hour. Write code while a suite runs, but hold rebuilds and test batches for the gaps between runs.
 
 ## 5. Ways to work that held up
 
