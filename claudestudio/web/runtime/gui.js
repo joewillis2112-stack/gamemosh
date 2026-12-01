@@ -28,6 +28,11 @@ import { faceFrame, toWorld, canvasPoint, surfaceMatrix, measure, raster } from 
 import { ENUM_FONTS, fontFromEnum, cssFont } from '../fonts.js';
 
 export const GUI_INSET = 58;
+// Whether a cached occlusion ray ({ t, eye, at, hid }) must be cast again: ten times a second, and at once when the
+// camera or the point jumped (a cut, a teleport: 2 studs, more than walking moves in 0.1 s), so a cut never shows
+// the last view's answer. Used by BillboardGuis here and the overhead names (runtime/overhead.js).
+const far2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 > 4;
+export function occlusionStale(c, now, eye, at) { return !c || now - c.t > 0.1 || far2(c.eye, eye) || far2(c.at, at); }
 // Every family in assets/fonts (families.json: its files, weights and licences).
 import FAMILIES from '../../assets/fonts/families.json' with { type: 'json' };
 // The GUI's own rule for its boxes (also drawn into SurfaceGuis' images).
@@ -222,8 +227,8 @@ export class Gui {
     if (-(d[0] * back[0] + d[1] * back[1] + d[2] * back[2]) <= 0.05) return null; // behind the camera
     const s = V.project(at); if (!s) return null;
     if (!P.AlwaysOnTop) { // (checked ten times a second)
-      const c = this.bbOcc.get(bb);
-      if (!c || now - c.t > 0.1) this.bbOcc.set(bb, { t: now, hid: V.occluded([C.x, C.y, C.z], at, [topModel(ad)]) });
+      const eye = [C.x, C.y, C.z];
+      if (occlusionStale(this.bbOcc.get(bb), now, eye, at)) this.bbOcc.set(bb, { t: now, eye, at, hid: V.occluded(eye, at, [topModel(ad)]) });
       if (this.bbOcc.get(bb).hid) return null;
     }
     let sd = Math.max(dist, P.DistanceLowerLimit); if (P.DistanceUpperLimit >= 0) sd = Math.min(sd, P.DistanceUpperLimit);

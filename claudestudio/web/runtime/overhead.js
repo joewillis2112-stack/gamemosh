@@ -15,6 +15,7 @@
 //   the local player's team; an NPC counts as one); NoOcclusion never.
 // - OURS: it fades out over the last 10% of its distance; nearer tags draw over farther ones.
 import { UI, injectKit } from './uikit.js';
+import { occlusionStale } from './gui.js';
 
 const en = v => (v && v.name) || v;
 const FADE = 0.1;
@@ -106,13 +107,13 @@ export class Overhead {
     }
     for (const [hum, t] of [...this.tags]) if (!seen.has(hum)) { if (hum.destroyed || !this.list.some(s => s[0] === hum)) { t.el.remove(); this.tags.delete(hum); } else t.el.style.display = 'none'; }
   }
-  // Whether a part stands between the camera and the head: a ray through the Workspace, so asked at most every 0.1 s
-  // per Humanoid (as BillboardGuis are, runtime/gui.js).
+  // Whether a part stands between the camera and the head: a ray through the Workspace, so asked ten times a second
+  // per Humanoid, and at once after a cut (as BillboardGuis are: runtime/gui.js occlusionStale).
   hidden(hum, eye, at, model) {
     const now = this.clock, c = this.occ.get(hum);
-    if (c && now - c.t < 0.1) return c.hid;
+    if (!occlusionStale(c, now, eye, at)) return c.hid;
     const hid = this.gui.view.occluded(eye, at, [model]);
-    this.occ.set(hum, { t: now, hid });
+    this.occ.set(hum, { t: now, eye, at, hid });
     return hid;
   }
   /** What's drawn (tests): each shown tag's text, whether its name and bar show, health fraction, page place. */

@@ -4,7 +4,8 @@
 // - health: none at full (DisplayWhenDamaged), a bar at the damaged fraction (coral when low), AlwaysOff / AlwaysOn;
 // - distance: Viewer uses the local character's NameDisplayDistance, Subject its own, None hides, 0 hides; fades near
 //   the limit;
-// - NameOcclusion: a wall hides it (OccludeAll, EnemyOcclusion for an NPC), not with NoOcclusion;
+// - NameOcclusion: a wall hides it (OccludeAll, EnemyOcclusion for an NPC), not with NoOcclusion; a camera cut asks
+//   again at once;
 // - without a Head, or out of the Workspace: gone. A golden of a damaged NPC's tag.
 export default async function (t) {
   const fail = [];
@@ -61,6 +62,10 @@ export default async function (t) {
   // Occlusion: a wall between the camera and the head.
   await run(`local w = Instance.new("Part") w.Name = "Wall" w.Anchored = true w.Size = Vector3.new(12, 12, 1) w.CFrame = CFrame.new(0, 5, -10) w.Parent = workspace`);
   const all = await tags();
+  // A cut (the camera jumps) asks again at once, not up to 0.1 s later: past the wall's end, shown the next tick; back
+  // behind it, hidden the next tick.
+  const cutTo = async at => { await t.eval(s => window.studio.vm.run('overhead', s), `workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(${at}), Vector3.new(0, 5, -20))`); await t.sim(1); return (await tags()).length; };
+  const cut = [await cutTo('20, 6, -20'), await cutTo('0, 6, 0')];
   await run(`workspace.Guard.Humanoid.NameOcclusion = Enum.NameOcclusion.NoOcclusion`);
   const no = await tags();
   await run(`workspace.Guard.Humanoid.NameOcclusion = Enum.NameOcclusion.EnemyOcclusion`);
@@ -68,6 +73,7 @@ export default async function (t) {
   await run(`workspace.Wall:Destroy() workspace.Guard.Humanoid.NameOcclusion = Enum.NameOcclusion.OccludeAll`);
   const clear = await tags();
   check(all.length === 0 && no.length === 1 && enemy.length === 0 && clear.length === 1, `behind a wall: OccludeAll hides it, NoOcclusion doesn't, EnemyOcclusion hides an NPC's; wall gone, shown (${[all, no, enemy, clear].map(x => x.length)})`);
+  check(cut[0] === 1 && cut[1] === 0, `a camera cut: past the wall shown, back behind it hidden, each the next tick (${cut})`);
   // Its own parts don't hide it: a part of the Guard's in front of the head.
   await run(`local p = Instance.new("Part") p.Name = "Shield" p.Anchored = true p.Size = Vector3.new(4, 4, 0.5) p.CFrame = CFrame.new(0, 5, -17) p.Parent = workspace.Guard`);
   check((await tags()).length === 1, `the Model's own parts don't occlude its name`);
