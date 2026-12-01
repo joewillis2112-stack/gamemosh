@@ -189,6 +189,7 @@ timeout 600 node test/tags.test.mjs | tail -1 | grep -q PASS && echo "attributes
 timeout 600 node test/sound.test.mjs | tail -1 | grep -q PASS && echo "sound clock test PASS" || { echo "FAILED: sound clock test"; fail=1; }
 timeout 600 node test/apibatch.test.mjs | tail -1 | grep -q PASS && echo "HttpService, values, BindToRenderStep, Model box test PASS" || { echo "FAILED: HttpService, values, BindToRenderStep, Model box test"; fail=1; }
 timeout 600 node test/platform.test.mjs | tail -1 | grep -q PASS && echo "platform services test PASS" || { echo "FAILED: platform services test"; fail=1; }
+timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }

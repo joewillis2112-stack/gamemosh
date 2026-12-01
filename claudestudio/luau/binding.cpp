@@ -176,6 +176,7 @@ static EnumItem* to_enum(lua_State* L, int idx) {
     return ok ? (EnumItem*)lua_touserdata(L, idx) : nullptr;
 }
 #include "more_types.h"
+#include "time_types.h"
 
 static int to_instance(lua_State* L, int idx) {
     if (lua_type(L, idx) != LUA_TUSERDATA) return 0;
@@ -613,6 +614,8 @@ static int l_print(lua_State* L) { return g_print(L, 0); }
 EM_JS(double, js_unix_time, (), { return Date.now() / 1000; });
 static int l_time(lua_State* L) { lua_pushnumber(L, now_s); return 1; }
 static int l_tick(lua_State* L) { lua_pushnumber(L, js_unix_time()); return 1; }
+EM_JS(double, js_elapsed, (), { return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000; });
+static int l_elapsedTime(lua_State* L) { lua_pushnumber(L, js_elapsed()); return 1; }
 static int l_warn(lua_State* L) { return g_print(L, 1); }
 
 // ------------------------------------------------------------------ Vector3
@@ -1088,6 +1091,7 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     register_gui_types(L0);
     register_seq_types(L0);
     register_more_types(L0); // after Vector3 and CFrame: it adds to their tables
+    register_time_types(L0); // Random, DateTime
     luaL_newmetatable(L0, TWEENINFO_MT);
     lua_pushcfunction(L0, ti_index, "__index"); lua_setfield(L0, -2, "__index");
     lua_pushcfunction(L0, color_newindex, "__newindex"); lua_setfield(L0, -2, "__newindex");
@@ -1118,6 +1122,11 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_setglobal(L0, "delay");
     lua_pushcfunction(L0, g_spawn, "spawn");
     lua_setglobal(L0, "spawn");
+    // ypcall: Roblox's old name for pcall (yields were once only allowed in it); elapsedTime(): seconds since the page
+    // started ("since the current instance of Roblox was started"; deprecated).
+    lua_getglobal(L0, "pcall"); lua_setglobal(L0, "ypcall");
+    lua_pushcfunction(L0, l_elapsedTime, "elapsedTime");
+    lua_setglobal(L0, "elapsedTime");
 
     push_instance(L0, js_global("game"));
     lua_setglobal(L0, "game");
