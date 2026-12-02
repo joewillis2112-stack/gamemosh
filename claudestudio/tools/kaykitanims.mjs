@@ -6,7 +6,8 @@
 //   node tools/kaykitanims.mjs [KayKit character .glb (.cache/kaykit/Rogue.glb)]
 //
 // Retargeting: the KayKit body converted by tools/kaykit.mjs has each R15 part follow one KayKit bone (the bone at
-// its joint; UpperTorso the chest), measured from the same rest (the bind pose with the arms down, armsDown). So at
+// its joint; UpperTorso the chest), measured from the same rest (the bind pose with the arms down, armsDown; the
+// shoulders from KayKit's idle, see retarget). So at
 // time t a part's turn is its bone's turn since that rest (world space, KayKit's frame turned into Roblox's: a half
 // turn about Y), and each joint's Transform is the turn between its Part0 and Part1. Only the Root joint moves as
 // well as turns (the hips' bob and sway, in studs at the converted Rogue's scale); every other joint only turns, so a
@@ -27,7 +28,9 @@ const FPS = 30;
 export const FROM_KAYKIT = {
   idle: { clip: 'Idle', loop: true, priority: 'Core' },
   walk: { clip: 'Walking_A', loop: true, priority: 'Core' },
-  run: { clip: 'Running_A', loop: true, priority: 'Core' },
+  // Running_B's legs and body, its arms Walking_A's (in step with the legs): Running_B holds the upper arms back and
+  // swings only the forearms, and Running_A swings each arm with the leg on its own side.
+  run: { clip: 'Running_B', arms: 'Walking_A', loop: true, priority: 'Core' },
   // (from its deepest crouch: the jump clip starts as the character leaves the ground, so KayKit's wind-up is cut)
   jump: { clip: 'Jump_Start', from: 0.27, loop: false, priority: 'Core' },
   fall: { clip: 'Jump_Idle', loop: true, priority: 'Action' },
@@ -105,6 +108,13 @@ function qOfMatrix(m) { // a 4x4 (column-major) matrix's rotation, its columns n
 }
 // KayKit's frame into Roblox's: a half turn about Y (KayKit faces +Z, Roblox -Z). A rotation's axis turns with it.
 const toRoblox = q => [-q[0], q[1], -q[2], q[3]];
+const toRobloxV = v => [-v[0], v[1], -v[2]];
+const qrot = (q, v) => qmul(qmul(q, [...v, 0]), qinv(q)).slice(0, 3); // v turned by q
+function qFromTo(a, b) { // the least turn taking direction a to direction b
+  const n = v => { const l = Math.hypot(...v); return v.map(x => x / l); }, u = n(a), w = n(b);
+  const c = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], d = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+  return n([...c, 1 + d]);
+}
 const fromEuler = (x, y, z) => { // degrees, applied X then Y then Z (each about the joint's own unturned axes)
   const h = d => d * Math.PI / 360, [cx, sx, cy, sy, cz, sz] = [Math.cos(h(x)), Math.sin(h(x)), Math.cos(h(y)), Math.sin(h(y)), Math.cos(h(z)), Math.sin(h(z))];
   return qmul(qmul([0, 0, sz, cz], [0, sy, 0, cy]), [sx, 0, 0, cx]);
@@ -113,17 +123,44 @@ const r6 = v => +v.toFixed(5);
 
 /** One R15 clip from a KayKit clip: Transforms per joint at FPS. */
 export function retarget(sk, scale, spec) {
-  const { clip, loop, priority, rootMove = true, from = 0 } = spec, length = sk.clips.get(clip).length - from;
+  const { clip, loop, priority, rootMove = true, from = 0, arms } = spec, length = sk.clips.get(clip).length - from;
   const driver = Object.fromEntries(R15_JOINTS.map(([jn, , part1]) => [part1, jn === 'Waist' ? 'chest' : JOINT_BONE[jn]]));
   const turn = (w, b) => toRoblox(qOfMatrix(M.mul(w.bone(b), M.inv(sk.restOf(b))))); // the bone's turn since the rest
+  const turns = w => { const Q = { HumanoidRootPart: [0, 0, 0, 1] }; for (const [part, b] of Object.entries(driver)) Q[part] = turn(w, b); return Q; };
+  // The shoulders: KayKit's idle holds the arms well out from the body, near level (made for the Rogue's wide chest),
+  // and an R15 body's arms hang at its sides at rest, as in Roblox's idle. So each arm's motion is KayKit's turned
+  // as a whole by G, the turn that brings KayKit's idle arm down to hanging: the shoulder's Transform is
+  // G * T * Ti^-1 * G^-1 (T KayKit's, Ti the idle's). At idle the arm hangs at the body's rest, and a sweep of KayKit's
+  // level arm about the vertical (its hand forward) is a swing of the hanging arm about the side axis, not a twist.
+  // The elbows and wrists are as KayKit's (the arm turns as one).
+  const Qi = turns(sk.world('Idle', 0)), shoulder = {};
+  for (const [jn, p0, p1] of R15_JOINTS.filter(([jn]) => /Shoulder$/.test(jn))) {
+    const Ti = qmul(qinv(Qi[p0]), Qi[p1]), side = jn.startsWith('Left') ? 'l' : 'r';
+    const a = sk.restOf('upperarm.' + side), b = sk.restOf('lowerarm.' + side);
+    const rest = toRobloxV([b[12] - a[12], b[13] - a[13], b[14] - a[14]]); // the arm's way at the rest
+    const G = qFromTo(qrot(Ti, rest), [0, -1, 0]);
+    shoulder[jn] = q => qmul(qmul(G, qmul(q, qinv(Ti))), qinv(G));
+  }
+  // `arms`: the arm joints from another clip, stretched to this one's cycle and shifted so its left thigh swings in
+  // step with this clip's (its arms then counter-swing the legs as they do in it).
+  let armsAt = null;
+  if (arms) {
+    const la = sk.clips.get(arms).length, N = 32, thigh = (c, t) => { const Q = turns(sk.world(c, t)); return qmul(qinv(Q.LowerTorso), Q.LeftUpperLeg)[0]; };
+    const a = [...Array(N)].map((_, k) => thigh(clip, from + k / N * length)), b = [...Array(N)].map((_, k) => thigh(arms, k / N * la));
+    let best = -Infinity, shift = 0;
+    for (let d = 0; d < N; d++) { const c = a.reduce((x, v, k) => x + v * b[(k + d) % N], 0); if (c > best) { best = c; shift = d / N; } }
+    armsAt = t => turns(sk.world(arms, ((t / length + shift) % 1) * la));
+  }
+  const ARM = /^(Left|Right)(Shoulder|Elbow|Wrist)$/;
   const hipsRest = sk.restOf('hips');
   const n = Math.max(1, Math.round(length * FPS)), keyframes = [];
   for (let i = 0; i <= n; i++) {
-    const t = Math.min(length, i / FPS), w = sk.world(clip, from + t), Q = { HumanoidRootPart: [0, 0, 0, 1] };
-    for (const [part, b] of Object.entries(driver)) Q[part] = turn(w, b);
+    const t = Math.min(length, i / FPS), w = sk.world(clip, from + t), Q = turns(w), QA = armsAt && armsAt(t);
     const poses = [];
     for (const [jn, p0, p1] of R15_JOINTS) {
-      const q = qmul(qinv(Q[p0]), Q[p1]);
+      const S = QA && ARM.test(jn) ? QA : Q;
+      let q = qmul(qinv(S[p0]), S[p1]);
+      if (shoulder[jn]) q = shoulder[jn](q);
       let x = 0, y = 0, z = 0;
       if (jn === 'Root' && rootMove) { // the hips' move since the rest, in studs (Roblox's axes)
         const h = w.bone('hips'); x = -(h[12] - hipsRest[12]) * scale; y = (h[13] - hipsRest[13]) * scale; z = -(h[14] - hipsRest[14]) * scale;
@@ -132,7 +169,7 @@ export function retarget(sk, scale, spec) {
     }
     keyframes.push({ t: r6(t), poses });
   }
-  return { name: spec.name, loop, priority, length: r6(length), source: `KayKit ${clip}${from ? ` from ${from} s` : ''} (CC0)`, keyframes };
+  return { name: spec.name, loop, priority, length: r6(length), source: `KayKit ${clip}${from ? ` from ${from} s` : ''}${arms ? `, arms ${arms}` : ''} (CC0)`, keyframes };
 }
 
 // ------------------------------------------------------------------ our own clips (KayKit has no climb or swim)

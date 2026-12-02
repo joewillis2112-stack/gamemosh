@@ -4,8 +4,8 @@
 // - each one's poses are shot at four times through it (build/play/clip-<name>-<k>.png, for looking at), and one
 //   pose of each is a golden (clip-<name>);
 // - a looping clip's last key matches its first (no pop at the loop);
-// - in the walk and the run, a foot is near the ground at every time (the body is carried, not floating), and no
-//   part goes far below it.
+// - in the walk a foot is near the ground at every time (the body is carried, not floating); the run comes down each
+//   stride with a short flight between; no part goes far below the ground.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -51,10 +51,10 @@ export default async function (t) {
       if (k === 1) await t.golden(`clip-${n}`);
     }
   }
-  for (const n of ['walk', 'run']) {
-    const g = ground[n];
-    check(g.every(s => s.lo < 0.35 && s.lo > -0.25), `${n}: the lowest point stays at the ground through the cycle (${g.map(s => s.lo.toFixed(2)).join(', ')} studs)`);
-  }
+  const lows = n => ground[n].map(s => s.lo.toFixed(2)).join(', ');
+  check(ground.walk.every(s => s.lo < 0.35 && s.lo > -0.25), `walk: the lowest point stays at the ground through the cycle (${lows('walk')} studs)`);
+  // A run leaves the ground between strides (a long-legged body tucks its feet higher): down at some time, never far up.
+  check(ground.run.some(s => s.lo < 0.15) && ground.run.every(s => s.lo < 0.5 && s.lo > -0.25), `run: a foot comes down each stride, and the flight between is short (${lows('run')} studs)`);
   console.log('heights', JSON.stringify(Object.fromEntries(Object.entries(ground).map(([n, g]) => [n, g.map(s => [+s.lo.toFixed(2), +s.hi.toFixed(2)])]))));
   await E(() => { const a = window.studio.player.anim; a.play = a._play; a.update = a._update; });
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
