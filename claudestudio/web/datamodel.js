@@ -139,7 +139,8 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
-  ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
+  ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
+  ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
   TextChatMessageStatus: { Unknown: 1, Success: 2, Sending: 3, TextFilterFailed: 4, Floodchecked: 5, InvalidPrivacySettings: 6, InvalidTextChannelPermissions: 7, MessageTooLong: 8, ModerationTimeout: 9 },
   TextChannelDisplayMode: { AllTextChannels: 0, DefaultTextChannels: 1 },
@@ -1082,7 +1083,8 @@ function modelPivot(model) {
 // and scaling it about its pivot (OURS, of what Roblox scales: parts' sizes and offsets, attachments, joints' C0 and
 // C1, SpecialMesh Scale and Offset, the Humanoid's HipHeight, particle and light sizes left as they are).
 defineClass('Model', 'Instance', {
-  props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'] },
+  // LevelOfDetail, ModelStreamingMode: streaming settings, kept (OURS: nothing streams here; the whole place is loaded).
+  props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'], LevelOfDetail: ['Enum.ModelLevelOfDetail', 'Automatic'], ModelStreamingMode: ['Enum.ModelStreamingMode', 'Default'] },
   methods: {
     GetPivot(self) { return [modelPivot(self)]; },
     TranslateBy(self, d) { if (!(d instanceof V3)) throw new Error('Unable to cast value to Vector3'); const pv = modelPivot(self); return CLASSES.Model.methods.PivotTo(self, pv.withPosition(pv.x + d.x, pv.y + d.y, pv.z + d.z)); },
@@ -1509,11 +1511,61 @@ defineClass('Attachment', 'Instance', {
 // is every player's body (OURS: Roblox keeps a game's avatar settings in Game Settings, outside the
 // place's tree). ProportionScale and BodyTypeScale are kept and change nothing: they blend towards
 // Roblox's own bodies' proportions, which ours don't have.
+// HumanoidDescription (classes/HumanoidDescription.yaml; defaults from the API dump). Scales and colours shape the body
+// (runtime/bodygen.js). The asset ids (body parts, clothing, face, animations) and accessories are kept as given
+// (OURS: Roblox's catalogue assets aren't loaded here).
+// - Rigid accessories: comma-separated asset ids per kind (HatAccessory ...). Layered ones: AccessoryBlob, "A JSON
+//   formatted array" of { AssetId, AccessoryType, Order, Puffiness }. GetAccessories(includeRigid) lists the layered
+//   ones (and the rigid ones when asked: OURS, without an Order); SetAccessories(list, includeRigid) is the reverse: "any
+//   table entry that does not have an Order will be considered a rigid accessory" (only with includeRigid; OURS: dropped
+//   otherwise).
+// - Emotes: names to arrays of ids (AddEmote, RemoveEmote, SetEmotes, GetEmotes; EmotesChanged), and the equipped ones
+//   by slot (SetEquippedEmotes takes names or { Name, Slot } tables; GetEquippedEmotes; EquippedEmotesChanged).
+const RIGID_ACCESSORIES = { HatAccessory: 'Hat', HairAccessory: 'Hair', FaceAccessory: 'Face', NeckAccessory: 'Neck', ShouldersAccessory: 'Shoulder', FrontAccessory: 'Front', BackAccessory: 'Back', WaistAccessory: 'Waist' };
+const idsOf = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean).map(Number).filter(n => Number.isFinite(n));
+const tableOf = v => v instanceof LuaTable ? Object.fromEntries(v.entries) : v && typeof v === 'object' ? v : {};
+const listOf = v => Array.isArray(v) ? v : v instanceof LuaTable ? v.entries.filter(([k]) => typeof k === 'number').sort((a, b) => a[0] - b[0]).map(([, x]) => x) : [];
+function emotesTable(h) { return new LuaTable(Object.entries(h.emotes || {}).map(([k, ids]) => [k, ids.slice()])); }
 defineClass('HumanoidDescription', 'Instance', {
   props: {
     BodyTypeScale: ['number', 0.3], DepthScale: ['number', 1], HeadScale: ['number', 1], HeightScale: ['number', 1], ProportionScale: ['number', 1], WidthScale: ['number', 1],
     HeadColor: ['Color3', [0, 0, 0]], TorsoColor: ['Color3', [0, 0, 0]], LeftArmColor: ['Color3', [0, 0, 0]], RightArmColor: ['Color3', [0, 0, 0]], LeftLegColor: ['Color3', [0, 0, 0]], RightLegColor: ['Color3', [0, 0, 0]],
+    Head: ['number', 0], Torso: ['number', 0], LeftArm: ['number', 0], RightArm: ['number', 0], LeftLeg: ['number', 0], RightLeg: ['number', 0], Face: ['number', 0],
+    Shirt: ['number', 0], Pants: ['number', 0], GraphicTShirt: ['number', 0],
+    IdleAnimation: ['number', 0], WalkAnimation: ['number', 0], RunAnimation: ['number', 0], JumpAnimation: ['number', 0], FallAnimation: ['number', 0], ClimbAnimation: ['number', 0], SwimAnimation: ['number', 0], MoodAnimation: ['number', 0],
+    ...Object.fromEntries(Object.keys(RIGID_ACCESSORIES).map(k => [k, ['string', '']])), AccessoryBlob: ['string', '[]'],
+    StaticFacialAnimation: ['bool', false], UseAvatarSettings: ['bool', false],
   },
+  methods: {
+    GetAccessories(self, includeRigid) {
+      let layered = []; try { layered = JSON.parse(self.props.AccessoryBlob || '[]'); } catch { layered = []; }
+      const out = (Array.isArray(layered) ? layered : []).map(a => new LuaTable([['AssetId', +a.AssetId || 0], ['AccessoryType', enumItem('AccessoryType', a.AccessoryType) || enumItem('AccessoryType', 'Unknown')], ['IsLayered', true], ['Order', +a.Order || 0], ...(a.Puffiness != null ? [['Puffiness', +a.Puffiness]] : [])]));
+      if (includeRigid) for (const [prop, kind] of Object.entries(RIGID_ACCESSORIES)) for (const id of idsOf(self.props[prop])) out.push(new LuaTable([['AssetId', id], ['AccessoryType', enumItem('AccessoryType', kind)], ['IsLayered', false]]));
+      return [out];
+    },
+    SetAccessories(self, list, includeRigid) {
+      const layered = [], rigid = Object.fromEntries(Object.keys(RIGID_ACCESSORIES).map(k => [k, []]));
+      for (const raw of listOf(list)) {
+        const a = tableOf(raw), kind = a.AccessoryType instanceof EnumItem ? a.AccessoryType.name : enumName(a.AccessoryType) || String(a.AccessoryType || 'Unknown');
+        if (a.Order != null) layered.push({ AssetId: +a.AssetId || 0, AccessoryType: kind, Order: +a.Order, ...(a.Puffiness != null ? { Puffiness: +a.Puffiness } : {}) });
+        else if (includeRigid) { const prop = Object.keys(RIGID_ACCESSORIES).find(k => RIGID_ACCESSORIES[k] === kind); if (prop) rigid[prop].push(+a.AssetId || 0); }
+      }
+      self.dm.set(self, 'AccessoryBlob', JSON.stringify(layered));
+      if (includeRigid) for (const [prop, ids] of Object.entries(rigid)) self.dm.set(self, prop, ids.join(','));
+      return [];
+    },
+    AddEmote(self, name, id) { const e = self.emotes || (self.emotes = {}); (e[String(name)] = e[String(name)] || []).push(+id || 0); self.dm.fire(self, 'EmotesChanged', [emotesTable(self)]); return []; },
+    RemoveEmote(self, name) { const e = self.emotes || {}; if (!(String(name) in e)) return []; delete e[String(name)]; self.dm.fire(self, 'EmotesChanged', [emotesTable(self)]); return []; },
+    SetEmotes(self, emotes) { self.emotes = {}; for (const [k, v] of Object.entries(tableOf(emotes))) self.emotes[String(k)] = listOf(v).map(Number); self.dm.fire(self, 'EmotesChanged', [emotesTable(self)]); return []; },
+    GetEmotes(self) { return [emotesTable(self)]; },
+    SetEquippedEmotes(self, list) {
+      self.equipped = listOf(list).map((x, i) => { const t = tableOf(x); return typeof x === 'string' ? { Name: x, Slot: i + 1 } : { Name: String(t.Name ?? ''), Slot: +t.Slot || i + 1 }; });
+      self.dm.fire(self, 'EquippedEmotesChanged', [(self.equipped || []).map(e => new LuaTable([['Name', e.Name], ['Slot', e.Slot]]))]);
+      return [];
+    },
+    GetEquippedEmotes(self) { return [(self.equipped || []).map(e => new LuaTable([['Name', e.Name], ['Slot', e.Slot]]))]; },
+  },
+  events: ['EmotesChanged', 'EquippedEmotesChanged'],
 });
 defineClass('BodyColors', 'Instance', {
   props: {
@@ -1760,7 +1812,7 @@ defineClass('UserGameSettings', 'Instance', {
 // place's scripts have run (so PlayerAdded handlers see it, as in Roblox).
 defineClass('Players', 'Instance', {
   creatable: false, service: true,
-  props: { LocalPlayer: ['Instance', null], RespawnTime: ['number', 5], CharacterAutoLoads: ['bool', true], MaxPlayers: ['number', 1], PreferredPlayers: ['number', 1], BubbleChat: ['bool', true], ClassicChat: ['bool', false], UseStrafingAnimations: ['bool', false] },
+  props: { BanningEnabled: ['bool', true], LocalPlayer: ['Instance', null], RespawnTime: ['number', 5], CharacterAutoLoads: ['bool', true], MaxPlayers: ['number', 1], PreferredPlayers: ['number', 1], BubbleChat: ['bool', true], ClassicChat: ['bool', false], UseStrafingAnimations: ['bool', false] },
   methods: {
     // Names and ids: only the players in this game are known (OURS: there's no Roblox account service to ask), others
     // fail as an unknown user does. A thumbnail: the rbxthumb:// address Roblox documents (OURS: not drawn yet).
@@ -1775,8 +1827,36 @@ defineClass('Players', 'Instance', {
     GetPlayerByUserId(self, id) { return [self.children.find(p => p.ClassName === 'Player' && p.props.UserId === id) || null]; },
     CreateHumanoidModelFromDescriptionAsync(self, desc, rigType) { return [modelFromDescription(self.dm, desc, rigType)]; },
     CreateHumanoidModelFromDescription(self, desc, rigType) { return [modelFromDescription(self.dm, desc, rigType)]; }, // (deprecated in Roblox for the Async one)
+    // Avatars by user id (OURS: no Roblox accounts here): a player in this game is described by their character's body
+    // colours and scales; anyone else by the default avatar's (BodyColors' defaults, every scale at its default). No
+    // outfits exist. CreateHumanoidModelFromUserIdAsync makes that description's rig ("whether that character is
+    // currently R6 or R15": the player's own rig, else R15).
+    GetHumanoidDescriptionFromUserIdAsync(self, id) { return self.dm.defer(self, [avatarDescription(self.dm, id)]); },
+    GetHumanoidDescriptionFromOutfitIdAsync(self, id) { throw new Error(`Players:GetHumanoidDescriptionFromOutfitIdAsync() failed: outfit ${id} not found`); },
+    CreateHumanoidModelFromUserIdAsync(self, id) {
+      const p = playerByUserId(self.dm, id), hum = p && p.props.Character && p.props.Character.children.find(c => c.ClassName === 'Humanoid');
+      return self.dm.defer(self, [modelFromDescription(self.dm, avatarDescription(self.dm, id), hum ? enumName(hum.props.RigType) || 'R15' : 'R15')]);
+    },
+    GetCharacterAppearanceInfoAsync(self, id) {
+      const d = avatarDescription(self.dm, id).props, bc = k => BrickColor.nearest(d[k].r, d[k].g, d[k].b).number, c3 = k => [Math.round(d[k].r * 255), Math.round(d[k].g * 255), Math.round(d[k].b * 255)];
+      const parts = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'], props = ['HeadColor', 'TorsoColor', 'LeftArmColor', 'RightArmColor', 'LeftLegColor', 'RightLegColor'];
+      const p = playerByUserId(self.dm, id), hum = p && p.props.Character && p.props.Character.children.find(c => c.ClassName === 'Humanoid');
+      return self.dm.defer(self, [new LuaTable([
+        ['assets', []], ['emotes', []], ['defaultShirtApplied', false], ['defaultPantsApplied', false], ['playerAvatarType', hum ? enumName(hum.props.RigType) || 'R15' : 'R15'],
+        ['bodyColors', new LuaTable(parts.map((n, i) => [n + 'ColorId', bc(props[i])]))],
+        ['bodyColor3s', new LuaTable(parts.map((n, i) => [n + 'Color', c3(props[i]).map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase()]))],
+        ['scales', new LuaTable([['bodyType', d.BodyTypeScale], ['head', d.HeadScale], ['height', d.HeightScale], ['proportion', d.ProportionScale], ['depth', d.DepthScale], ['width', d.WidthScale]])],
+      ])]);
+    },
+    // GetFriendsAsync: FriendPages of { Id, Username, DisplayName, IsOnline } (OURS: nobody has friends here).
+    GetFriendsAsync(self) { const pg = standardPages(self.dm, []); return self.dm.defer(self, [pg]); },
+    // Bans "will only succeed on production servers and not on client devices or in Studio" (GetBanHistoryAsync; OURS for
+    // BanAsync and UnbanAsync too).
+    BanAsync() { throw new Error('Players:BanAsync() only works on Roblox servers, not here'); },
+    UnbanAsync() { throw new Error('Players:UnbanAsync() only works on Roblox servers, not here'); },
+    GetBanHistoryAsync() { throw new Error('Players:GetBanHistoryAsync() only works on Roblox servers, not here'); },
   },
-  events: ['PlayerAdded', 'PlayerRemoving'],
+  events: ['PlayerAdded', 'PlayerRemoving', 'PlayerMembershipChanged', 'UserSubscriptionStatusChanged'],
 });
 defineClass('Player', 'Instance', {
   creatable: false,
@@ -2081,6 +2161,17 @@ function applyDescription(self, desc) {
 export function keepDescription(hum, d) {
   for (const c of hum.children.slice()) if (c.ClassName === 'HumanoidDescription' && c !== d) hum.dm.destroy(c);
   hum.dm.setParent(d, hum);
+}
+// A user's avatar as a HumanoidDescription (Players:GetHumanoidDescriptionFromUserIdAsync): a player here, from their
+// character's BodyColors and description; anyone else, the default avatar (BodyColors' defaults).
+function avatarDescription(dm, id) {
+  const d = new Instance(dm, 'HumanoidDescription'), p = playerByUserId(dm, id), ch = p && p.props.Character;
+  const hum = ch && ch.children.find(c => c.ClassName === 'Humanoid'), had = hum && hum.children.find(c => c.ClassName === 'HumanoidDescription');
+  if (had) for (const k of Object.keys(d.props)) if (k !== 'Name' && k in had.props) d.props[k] = had.props[k];
+  const bc = ch && ch.children.find(c => c.ClassName === 'BodyColors'), def = CLASSES.BodyColors.props;
+  for (const k of BODY_BRICK) { const v = bc ? bc.props[k + '3'] : null; d.props[k] = v || new C3(...def[k + '3'][1]); }
+  d.props.Name = 'HumanoidDescription';
+  return d;
 }
 // Players:CreateHumanoidModelFromDescriptionAsync: a rig of the described body (runtime/bodygen.js): a
 // Model with a Humanoid (its Animator, the description) and a HumanoidRootPart of the body's size, its
@@ -2896,7 +2987,43 @@ defineClass('StarterGear', 'Instance', {});
 defineClass('ContentProvider', 'Instance', { creatable: false, service: true, props: { RequestQueueSize: ['number', 0] }, methods: { PreloadAsync(self) { return self.dm.defer(self, []); } } });
 // GuiService:GetGuiInset(): the top bar's inset (runtime/gui.js GUI_INSET, 58 px) from the top left, none at the bottom
 // right; IsTenFootInterface false.
-defineClass('GuiService', 'Instance', { creatable: false, service: true, props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false] }, methods: { GetGuiInset() { return [new V2(0, 58), new V2(0, 0)]; }, IsTenFootInterface() { return [false]; } } });
+// GuiService (classes/GuiService.yaml). MenuIsOpen and MenuOpened / MenuClosed follow the page's menu ("the user opens /
+// closes the ... escape menu": runtime/menu.js, web/play.js). TopbarInset: "the unoccupied area between the Roblox
+// left-most controls and the edge of the device safe area" (here: right of the menu and chat buttons, the top bar's
+// 58 px; dm.hooks.topbarInset). GetInsetArea(ScreenInsets): the usable rectangle of that area (OURS: no notch, so
+// DeviceSafeInsets and None are the whole view; CoreUISafeInsets is below the top bar; TopbarSafeInsets is
+// TopbarInset). PreferredTextSize: Medium (no text size setting here). TouchControlsEnabled hides the touch controls
+// (runtime/controls.js). ViewportDisplaySize: Small on a phone, else Medium. Select(parent): the first selectable,
+// visible GuiObject under it becomes SelectedObject.
+const viewSize = dm => (dm.hooks.viewport ? dm.hooks.viewport() : [1280, 720]);
+defineClass('GuiService', 'Instance', {
+  creatable: false, service: true,
+  props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false], TopbarInset: ['Rect', [0, 0, 0, 0]], PreferredTextSize: ['Enum.PreferredTextSize', 'Medium'], TouchControlsEnabled: ['bool', true], ViewportDisplaySize: ['Enum.DisplaySize', 'Medium'] },
+  methods: {
+    GetGuiInset() { return [new V2(0, 58), new V2(0, 0)]; }, IsTenFootInterface() { return [false]; },
+    GetInsetArea(self, kind) {
+      const k = kind instanceof EnumItem ? kind.name : enumName(kind) || String(kind), [W, H] = viewSize(self.dm);
+      if (k === 'TopbarSafeInsets') return [self.props.TopbarInset];
+      if (k === 'CoreUISafeInsets') return [new Rect(0, 58, W, H)];
+      return [new Rect(0, 0, W, H)];
+    },
+    Select(self, parent) {
+      if (!(parent instanceof Instance)) throw new Error('GuiService:Select: selectionParent must be an Instance');
+      const walk = i => { for (const c of i.children) { if (c.props.Visible === false) continue; if (c.props.Selectable && 'Visible' in c.props) return c; const r = walk(c); if (r) return r; } return null; };
+      const got = walk(parent);
+      if (got) self.dm.set(self, 'SelectedObject', got);
+      return [];
+    },
+  },
+  events: ['MenuOpened', 'MenuClosed'],
+});
+/** The page's menu opening or closing (web/play.js): GuiService.MenuIsOpen, MenuOpened / MenuClosed. */
+export function menuToggled(dm, open) {
+  const g = dm.service('GuiService');
+  if (g.props.MenuIsOpen === open) return;
+  dm.set(g, 'MenuIsOpen', open);
+  dm.fire(g, open ? 'MenuOpened' : 'MenuClosed', []);
+}
 // Explosion (classes/Explosion.yaml). Parented into the Workspace while the game runs, it goes off at the next step
 // (dm.stepClock: detonate) and "within a few seconds, it becomes unparented" (OURS: 3 s; not destroyed). Every BasePart
 // "even if they are only partially in range" of BlastRadius (0 to 100) fires Hit(part, distance) (distance to the part's
@@ -3777,7 +3904,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set([...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

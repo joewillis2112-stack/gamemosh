@@ -2,7 +2,7 @@
 // web/luau.js), from Luau, against the creator docs (classes/DataModel.yaml, ServiceProvider.yaml, Player.yaml,
 // ReplicatedFirst.yaml, TextService.yaml, TextFilterResult.yaml).
 import createLuau from '../web/luau.mjs';
-import { DataModel, Instance, V3, CF } from '../web/datamodel.js';
+import { menuToggled, DataModel, Instance, V3, CF } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
 
 const out = [];
@@ -87,5 +87,49 @@ frame(3);
 check(said('rf ran')[0] === 'true' && !said('rs ran').length, `ReplicatedFirst's LocalScripts run; ReplicatedStorage's don't (${said('rf ran')})`);
 
 check(!out.some(l => l.startsWith('ERR ')), `no errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
+// Batch E (2026-12-02): GuiService (the menu's events, insets, Select), avatars by user id, HumanoidDescription's whole
+// property set, accessories and emotes, bans, Model's streaming settings.
+dm.hooks.viewport = () => [1000, 600];
+run(`local G = game:GetService("GuiService")
+G.MenuOpened:Connect(function() print("menu", "opened", G.MenuIsOpen) end)
+G.MenuClosed:Connect(function() print("menu", "closed", G.MenuIsOpen) end)
+print("gs", G.PreferredTextSize, G.TouchControlsEnabled, G.ViewportDisplaySize, tostring(G:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets)), tostring(G:GetInsetArea(Enum.ScreenInsets.None)), pcall(function() G.TopbarInset = Rect.new() end))
+local sg = Instance.new("ScreenGui") local f = Instance.new("Frame", sg) local b = Instance.new("TextButton", f) b.Selectable = true
+G:Select(sg)
+print("sel", G.SelectedObject == b)`);
+menuToggled(dm, true); frame(2); menuToggled(dm, false); frame(2); menuToggled(dm, false); frame(2);
+check(said('menu').join('|') === 'opened true|closed false', `MenuOpened / MenuClosed follow the menu, MenuIsOpen with them; closing twice fires once (${said('menu').join('|')})`);
+check(/^Enum\.PreferredTextSize\.Medium true Enum\.DisplaySize\.Medium 0, 58, 1000, 600 0, 0, 1000, 600 false/.test(said('gs')[0] || ''), `GuiService: PreferredTextSize, TouchControlsEnabled, ViewportDisplaySize, GetInsetArea; TopbarInset read-only (${said('gs')[0]})`);
+check(said('sel')[0] === 'true', 'GuiService:Select picks a selectable GuiObject under the parent');
+run(`local P = game:GetService("Players")
+local d = P:GetHumanoidDescriptionFromUserIdAsync(P.LocalPlayer.UserId)
+local other = P:GetHumanoidDescriptionFromUserIdAsync(987654)
+print("hd", d.ClassName, d.HeadScale, other.TorsoColor == Color3.new(0.156863, 0.498039, 0.278431) or tostring(other.TorsoColor), pcall(P.GetHumanoidDescriptionFromOutfitIdAsync, P, 5))
+local m = P:CreateHumanoidModelFromUserIdAsync(987654)
+print("model", m.ClassName, m:FindFirstChildOfClass("Humanoid").RigType)
+local info = P:GetCharacterAppearanceInfoAsync(987654)
+print("info", info.playerAvatarType, info.scales.height, info.bodyColors.torsoColorId, #info.assets, typeof(info.bodyColor3s.headColor))
+local fr = P:GetFriendsAsync(P.LocalPlayer.UserId)
+print("friends", #fr:GetCurrentPage(), fr.IsFinished, P.BanningEnabled, pcall(P.BanAsync, P, {}))`, 8);
+check(/^HumanoidDescription 1 true false .*outfit 5 not found/.test(said('hd')[0] || ''), `GetHumanoidDescriptionFromUserIdAsync: a description (default colours for someone not here); no outfits (${said('hd')[0]})`);
+check(said('model')[0] === 'Model Enum.HumanoidRigType.R15', `CreateHumanoidModelFromUserIdAsync: an R15 rig (${said('model')[0]})`);
+check(said('info')[0] === 'R15 1 28 0 string', `GetCharacterAppearanceInfoAsync: the documented dictionary (${said('info')[0]})`);
+check(/^0 true true false .*not here/.test(said('friends')[0] || ''), `GetFriendsAsync: an empty page; bans only on Roblox servers (${said('friends')[0]})`);
+run(`local d = Instance.new("HumanoidDescription")
+d.HatAccessory = "111,222" d.Shirt = 333 d.WalkAnimation = 444
+d:SetAccessories({ { AssetId = 5, AccessoryType = Enum.AccessoryType.Jacket, Order = 1 }, { AssetId = 6, AccessoryType = Enum.AccessoryType.Back } }, true)
+local all, layered = d:GetAccessories(true), d:GetAccessories(false)
+print("acc", #layered, layered[1].AssetId, layered[1].AccessoryType, layered[1].Order, #all, d.BackAccessory, d.HatAccessory, d.Shirt, d.WalkAnimation, d.AccessoryBlob ~= "[]")
+local fired = 0 d.EmotesChanged:Connect(function() fired += 1 end)
+d:AddEmote("Salute", 3360689775) d:AddEmote("Salute", 1) d:SetEmotes({ Agree = { 4849487550 }, Salute = { 3360689775 } }) d:RemoveEmote("Nope") d:RemoveEmote("Agree")
+d:SetEquippedEmotes({ "Salute" })
+local eq = d:GetEquippedEmotes()
+task.wait()
+print("emo", #d:GetEmotes().Salute, d:GetEmotes().Agree, eq[1].Name, eq[1].Slot, fired)
+local mdl = Instance.new("Model")
+print("model2", mdl.LevelOfDetail, mdl.ModelStreamingMode)`);
+check(said('acc')[0] === '1 5 Enum.AccessoryType.Jacket 1 2 6  333 444 true', `HumanoidDescription accessories: layered in AccessoryBlob, rigid by kind (SetAccessories replaces the rigid ones it's given) (${said('acc')[0]})`);
+check(said('emo')[0] === '1 nil Salute 1 4', `emotes: Add, Set, Remove (a missing name fires nothing), equipped by slot (${said('emo')[0]})`);
+check(said('model2')[0] === 'Enum.ModelLevelOfDetail.Automatic Enum.ModelStreamingMode.Default', `Model's streaming settings (${said('model2')[0]})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

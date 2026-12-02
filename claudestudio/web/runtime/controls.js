@@ -98,7 +98,7 @@ export class Controls {
     }
     this.touches = new Map(); // id -> { kind: 'stick'|'look'|'jump', ... }
     // A touch starting at (x, y) would take the thumbstick (runtime/input.js: Roblox's TouchGui sinks it).
-    this.wouldStick = (x, y) => inStickZone(x, y) && ![...this.touches.values()].some(v => v.kind === 'stick');
+    this.wouldStick = (x, y) => !this.touchOff && inStickZone(x, y) && ![...this.touches.values()].some(v => v.kind === 'stick');
     const inStickZone = (x, y) => innerWidth > innerHeight
       ? x < innerWidth * 0.4 && y > innerHeight / 3        // landscape: left 40%, bottom 2/3
       : y > innerHeight * 0.6;                               // portrait: bottom 40%
@@ -107,7 +107,7 @@ export class Controls {
       for (const t of e.changedTouches) {
         if (e.currentTarget === this.jumpBtn) { this.touches.set(t.identifier, { kind: 'jump' }); this.jumpBtn.classList.add('down'); continue; }
         const stickTaken = [...this.touches.values()].some(v => v.kind === 'stick');
-        if (inStickZone(t.clientX, t.clientY) && !stickTaken) {
+        if (!this.touchOff && inStickZone(t.clientX, t.clientY) && !stickTaken) {
           this.touches.set(t.identifier, { kind: 'stick', ox: t.clientX, oy: t.clientY });
           this.placeStick(t.clientX, t.clientY, t.clientX, t.clientY);
         } else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true, t.clientX, t.clientY, true); }
@@ -178,6 +178,14 @@ export class Controls {
       Object.assign(dot.style, { left: ox + dx * f + 'px', top: oy + dy * f + 'px' });
       dot.classList.toggle('on', d > this.dead);
     });
+  }
+  // GuiService.TouchControlsEnabled (web/play.js): off hides the thumbstick and the jump button, and a touch in the stick's
+  // zone turns the view instead.
+  setTouchEnabled(on) {
+    this.touchOff = !on;
+    if (!on) { this.hideStick(); for (const [id, s] of this.touches) if (s.kind === 'stick' || s.kind === 'jump') this.touches.delete(id); this.move = { x: 0, y: 0 }; this.jumpBtn.classList.remove('down'); }
+    this.jumpBtn.style.visibility = on ? '' : 'hidden';
+    if (this.hint) this.hint.style.visibility = on ? '' : 'hidden';
   }
   hideStick() { [this.ring, this.thumb, ...this.dots].forEach(n => n.classList.remove('on')); }
 

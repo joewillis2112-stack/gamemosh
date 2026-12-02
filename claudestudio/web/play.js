@@ -6,7 +6,7 @@ import '@babylonjs/core/Physics/v2/physicsEngineComponent.js';
 import '@babylonjs/core/Physics/joinedPhysicsEngineComponent.js';
 import HavokPhysics from '@babylonjs/havok';
 import { createRenderer, createSkybox } from './render.js';
-import { DataModel, baseplateLighting, C3, V3, endWalk, checkPaths, statsTick } from './datamodel.js';
+import { DataModel, baseplateLighting, C3, V3, Rect, endWalk, checkPaths, statsTick, menuToggled } from './datamodel.js';
 import { walkStep } from './runtime/walk.js';
 import { Npcs } from './runtime/npcs.js';
 import { loadPlace } from './placefile.js';
@@ -255,6 +255,24 @@ async function main() {
   dm.hooks.memoryBytes = () => (performance.memory && performance.memory.usedJSHeapSize) || 0; // (Stats:GetTotalMemoryUsageMb; Chromium tells)
   dm.hooks.chatConsole = () => { if (output && output.el) { output.el.classList.remove('closed'); } };
   vm.run('Chat', 'game:GetService("TextChatService"):__ChatStart()');
+  // GuiService (web/datamodel.js): the menu's state; the view's size; the top bar's free area, right of the menu and chat
+  // buttons; the display size; TouchControlsEnabled turning the touch controls off and on.
+  menu.onToggle = open => menuToggled(dm, open);
+  dm.hooks.viewport = () => [innerWidth, innerHeight];
+  const guiService = () => {
+    const g = dm.services.GuiService; if (!g) return;
+    const right = [menu.button, chat.button].filter(b => b.style.display !== 'none').reduce((m, b) => Math.max(m, b.getBoundingClientRect().right), 0);
+    const r = new Rect(right ? right + 8 : 0, 0, innerWidth, 58), now = g.props.TopbarInset;
+    if (!(now instanceof Rect && now.equals(r))) dm.set(g, 'TopbarInset', r);
+    const size = controls.isTouch && Math.min(innerWidth, innerHeight) < 600 ? 'Small' : 'Medium';
+    if (((g.props.ViewportDisplaySize && g.props.ViewportDisplaySize.name) || g.props.ViewportDisplaySize) !== size) dm.set(g, 'ViewportDisplaySize', size);
+  };
+  dm.onEvent((inst, ev, args) => { if (ev === 'ServiceAdded' && args[0] && args[0].ClassName === 'GuiService') guiService(); });
+  addEventListener('resize', guiService);
+  dm.watch((inst, key) => {
+    if (key === 'CoreGui' || key === 'CoreSettings') guiService();
+    if (inst && inst.ClassName === 'GuiService' && key === 'TouchControlsEnabled') controls.setTouchEnabled(inst.props.TouchControlsEnabled !== false);
+  });
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
   // to 0; a BindableEvent is fired instead.

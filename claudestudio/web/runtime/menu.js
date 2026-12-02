@@ -105,6 +105,7 @@ export class Menu {
     this.showPage(false);
     this.el.style.display = open ? 'flex' : 'none';
     if (open && this.onOpen) this.onOpen(); // the game drops held keys
+    if (this.onToggle) this.onToggle(open); // (GuiService.MenuIsOpen, MenuOpened / MenuClosed: web/play.js)
     this.draw();
   }
   // The confirmation in the panel's place (true), or the panel (false).

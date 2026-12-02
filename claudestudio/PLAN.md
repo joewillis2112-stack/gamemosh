@@ -713,6 +713,16 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **Library functions:** `debug.getmemorycategory`, `utf8.nfcnormalize` / `nfdnormalize` / `graphemes` (the page's Intl.Segmenter), and `buffer.read/writevectorf32x2/x3`.
       - **Tests:** `test/datatypes.test.mjs`.
       - **Not yet:** coroutine.finally, SharedTable, Content, User, the curve keys, Path2DControlPoint, SecurityCapabilities, settings(). debug.dumpcodesize is Command Bar only.
+    - [Studio] **API gaps batch E (2026-12-02)**, from `tools/api-gaps.mjs`:
+      - **GuiService:** MenuOpened / MenuClosed and MenuIsOpen follow the page's menu.
+        - Also TopbarInset (right of the menu and chat buttons), GetInsetArea, PreferredTextSize, ViewportDisplaySize, and Select.
+        - TouchControlsEnabled hides the touch controls (`runtime/controls.js` setTouchEnabled).
+      - **Players avatar lookups** (offline): GetHumanoidDescriptionFromUserIdAsync, CreateHumanoidModelFromUserIdAsync, GetCharacterAppearanceInfoAsync, GetFriendsAsync (empty).
+        - Outfits aren't found. Bans error (DOC: "only succeed on production servers").
+      - **HumanoidDescription:** every property (asset ids kept, not loaded); accessories (AccessoryBlob, rigid ones); emotes and equipped emotes, with their events.
+      - **Model:** LevelOfDetail, ModelStreamingMode.
+      - **Tests:** `test/coremembers.test.mjs`.
+      - **Not yet:** BasePart.Rotation (an XYZ Euler view of CFrame, to be kept in step with Orientation), Workspace's Model members, GuiService:SendNotification, Camera's orthographic mode, Sky's skybox images, Decal's newer properties.
     - [Studio] **Chat (2026-12-01)**: TextChatService and the legacy Chat service, with a window, input bar and bubbles in our own look. Behaviour, sources and every OURS/UNSURE call: `mashup-research/ROBLOX_CHAT_2026-12-01.md`.
       - **Classes** (`web/datamodel.js`): TextChatService, TextChannel, TextSource, TextChatMessage, TextChatCommand, TextChatMessageProperties (Bubble/ChatWindow), the four configurations, and Chat, with defaults from the API dump. ChatVersion is TextChatService (OURS).
       - **Pipeline** (`luau/lib_chat.h`, joined to the callbacks lib):
