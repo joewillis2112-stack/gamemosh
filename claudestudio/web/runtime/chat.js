@@ -61,7 +61,7 @@ export class ChatUI {
     Object.assign(b.style, { pointerEvents: 'auto', position: 'absolute', top: '7px', left: '64px', width: '44px', height: '44px', zIndex: '1000', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0', cursor: 'pointer', WebkitTapHighlightColor: 'transparent' });
     // The button opens the chat and its bar (focused); while the bar shows, it closes the chat.
     b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); }); // (the bar keeps the keyboard)
-    b.addEventListener('click', e => { e.stopPropagation(); if (this.open && this.bar.style.display !== 'none') this.setOpen(false); else { this.setOpen(true); this.input.focus(); } });
+    b.addEventListener('click', e => { e.stopPropagation(); if (this.open && this.bar.style.display !== 'none') this.setOpen(false); else this.focusBar(); });
     this.dot = b.querySelector('[data-dot]');
 
     // The window.
@@ -84,6 +84,9 @@ export class ChatUI {
     this.input = bar.querySelector('[data-input]'); this.mode = bar.querySelector('[data-mode]');
     this.input.placeholder = touch ? 'Tap to talk' : 'Press / to talk';
     bar.addEventListener('submit', e => { e.preventDefault(); this.send(); });
+    // The send button sends as it's pressed, keeping the keyboard (a tap that moved the focus first would hide the bar
+    // under the finger); the click that follows finds the bar empty.
+    bar.querySelector('[data-send]').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.send(); });
     for (const ev of ['pointerdown', 'touchstart']) bar.addEventListener(ev, e => e.stopPropagation(), { passive: true });
     const inp = this.input;
     inp.addEventListener('keydown', e => {
@@ -92,14 +95,14 @@ export class ChatUI {
     });
     inp.addEventListener('keyup', e => e.stopPropagation());
     inp.addEventListener('focus', () => { this.focused(true); if (this.onFocus) this.onFocus(); });
-    inp.addEventListener('blur', () => this.focused(false));
+    inp.addEventListener('blur', () => { this.wantBar = false; this.focused(false); });
     // "/" (or KeyboardKeyCode) focuses the bar, when nothing else has the keyboard.
     addEventListener('keydown', e => {
       if (e.repeat || !this.barShown() || document.activeElement === inp) return;
       const a = document.activeElement;
       if (this.dm.focusedTextBox || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'))) return;
       const key = en(this.cfg('ChatInputBarConfiguration')?.props.KeyboardKeyCode) || 'Slash';
-      if (e.code === 'Slash' || e.code === `Key${key}` || e.code === key) { e.preventDefault(); e.stopPropagation(); this.setOpen(true); inp.focus(); } // (OURS: that key is the chat's, not the game's)
+      if (e.code === 'Slash' || e.code === `Key${key}` || e.code === key) { e.preventDefault(); e.stopPropagation(); this.focusBar(); } // (OURS: that key is the chat's, not the game's)
     }, true);
 
     // The bubbles, under the ScreenGuis (as the name tags: runtime/overhead.js).
@@ -110,7 +113,7 @@ export class ChatUI {
 
     dm.hooks.chatShow = msg => this.show(msg);
     dm.hooks.chatBubble = (target, msg, color) => this.bubble(target, msg, color);
-    dm.hooks.chatClear = () => { this.lines = []; this.list.textContent = ''; };
+    dm.hooks.chatClear = () => { this.lines = []; this.list.textContent = ''; this.layout(); };
     dm.hooks.chatConfig = () => this.layout();
     // The configurations' and CoreGui's changes move or restyle it (not its own measuring).
     dm.watch((inst, key) => { if (key === 'CoreGui' || (inst && /^(ChatWindow|ChatInputBar)Configuration$/.test(inst.ClassName) && !/^(Absolute|IsFocused)/.test(key))) this.layout(); });
@@ -124,6 +127,8 @@ export class ChatUI {
   barShown() { const c = this.cfg('ChatInputBarConfiguration'); return this.enabled() && (!c || c.props.Enabled); }
   awake() { return this.hover || document.activeElement === this.input || this.clock - this.lastNews <= FADE_AFTER; }
   setOpen(on) { this.open = on; if (on) { this.unread = false; this.lastNews = this.clock; } else this.input.blur(); this.layout(); }
+  // The bar shown and focused ("/", the button): shown first, since an input that isn't shown can't take the keyboard.
+  focusBar() { this.wantBar = true; this.setOpen(true); this.input.focus(); }
   focused(on) {
     const c = this.cfg('ChatInputBarConfiguration');
     if (c && c.props.IsFocused !== on) this.dm.set(c, 'IsFocused', on);
@@ -248,7 +253,7 @@ export class ChatUI {
     const W = this.cfg('ChatWindowConfiguration'), I = this.cfg('ChatInputBarConfiguration'), WP = W ? W.props : {}, IP = I ? I.props : {};
     const on = this.enabled() && (!W || WP.Enabled || !I || IP.Enabled);
     this.button.style.display = on ? 'flex' : 'none';
-    const awake = this.awake(), showWin = this.windowShown(), showBar = this.barShown() && this.open && (document.activeElement === this.input || (showWin && awake));
+    const awake = this.awake(), showWin = this.windowShown(), showBar = this.barShown() && this.open && (this.wantBar || document.activeElement === this.input || (showWin && awake));
     this.shownAwake = awake;
     const clamp = v => Math.max(0.5, Math.min(2, +v || 1));
     const narrow = innerWidth < 500;

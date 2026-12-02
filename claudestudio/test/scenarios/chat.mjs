@@ -17,7 +17,9 @@ export default async function (t) {
   let s = await st();
   check(s.button && !s.window && !s.bar && s.open === !phone, `at first only the chat button (${JSON.stringify(s)})`);
   // Open the bar: "/" on a desktop, the button on a phone.
-  if (phone) await tapAt('button[aria-label=Chat]'); else { await t.page.keyboard.press('/'); await t.sim(2); }
+  // Opening the bar: "/" on a desktop; on a phone the chat button, or the bar itself once it shows.
+  const openBar = async () => { if (!phone) { await t.page.keyboard.press('/'); await t.sim(2); } else if ((await st()).bar) await tapAt('.cs-chat-bar input'); else await tapAt('button[aria-label=Chat]'); };
+  await openBar();
   s = await st();
   check(s.bar && s.focused && s.placeholder === (phone ? 'Tap to talk' : 'Press / to talk'), `${phone ? 'the button' : '"/"'} opens the bar, focused (${JSON.stringify({ bar: s.bar, focused: s.focused, placeholder: s.placeholder })})`);
   const at = () => t.eval(() => { const p = window.studio.players.model.children.find(c => c.props.Name === 'HumanoidRootPart').props.CFrame; return [p.x, p.z]; });
@@ -34,14 +36,14 @@ export default async function (t) {
   check(said('chatted') === 'Hello there!' && s.lines.length === 1 && s.lines[0].prefix === me && s.lines[0].text === 'Hello there!' && !s.focused, `sent: Player.Chatted; the line "${me}: Hello there!" in the window; the bar lets go (${said('chatted')}; ${JSON.stringify(s.lines)})`);
   check(s.bubbles.length === 1 && s.bubbles[0].texts[0] === 'Hello there!' && !s.bubbles[0].mini, `a bubble over the character (${JSON.stringify(s.bubbles)})`);
   await run(`game:GetService("TextChatService").TextChannels.RBXSystem:DisplaySystemMessage("Welcome to the lab!")
-    local part = workspace:FindFirstChild("Ball", true) or workspace:FindFirstChildWhichIsA("BasePart", true)
+    local part = workspace:FindFirstChildWhichIsA("Part", true)
     game:GetService("Chat"):Chat(part, "I'm a " .. part.Name .. ".")`);
   await t.sim(4); await t.frames(1);
   s = await st();
   check(s.lines.length === 2 && s.lines[1].prefix === '' && s.lines[1].text === 'Welcome to the lab!' && s.bubbles.length === 2, `a system message; Chat:Chat's bubble over a part (${JSON.stringify(s.lines)}; ${JSON.stringify(s.bubbles.map(b => b.texts))})`);
   if (t.shot) await t.golden('chat');
   // /cls through the bar.
-  if (phone) await tapAt('button[aria-label=Chat]'); else { await t.page.keyboard.press('/'); await t.sim(2); }
+  await openBar();
   await t.page.keyboard.type('/cls'); await t.page.keyboard.press('Enter'); await t.sim(6);
   s = await st();
   check(!s.lines.length && !s.window, `/cls clears the window (${JSON.stringify(s.lines)})`);
