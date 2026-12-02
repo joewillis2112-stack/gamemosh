@@ -8,7 +8,7 @@
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
 // type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, EnumItem, ENUMS, isA, propertiesOf, attributeType } from './datamodel.js';
+import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
@@ -122,8 +122,29 @@ export function savePlace(dm) {
     if (kids.length) n.children = kids.map(c => node(c, false));
     return n;
   };
-  return { format: PLACE_FORMAT, version: PLACE_VERSION, services: SAVED.filter(n => dm.services[n]).map(n => node(dm.services[n], true)) };
+  const out = { format: PLACE_FORMAT, version: PLACE_VERSION, services: SAVED.filter(n => dm.services[n]).map(n => node(dm.services[n], true)) };
+  const store = saveStore(dm.store);
+  if (store) out.store = store;
+  return out;
 }
+// The place's products, passes and badges (MarketplaceService, BadgeService: Roblox keeps them on its site; here the place
+// does): { products, passes, badges }, each item { id, name, description, price (products and passes), icon, enabled
+// (badges), created }; saved only when there is one.
+const STORE_LISTS = { products: ['price'], passes: ['price'], badges: ['enabled'] };
+function cleanItem(x, extra) {
+  if (!x || typeof x !== 'object' || !Number.isFinite(+x.id)) return null;
+  const o = { id: +x.id, name: String(x.name ?? ''), description: String(x.description ?? ''), icon: String(x.icon ?? '') };
+  if (extra.includes('price')) o.price = Math.max(0, Math.round(+x.price || 0));
+  if (extra.includes('enabled')) o.enabled = x.enabled !== false;
+  if (Number.isFinite(+x.created)) o.created = +x.created;
+  return o;
+}
+export function loadStore(raw) {
+  const out = emptyStore();
+  for (const [k, extra] of Object.entries(STORE_LISTS)) for (const x of (raw && Array.isArray(raw[k]) ? raw[k] : [])) { const c = cleanItem(x, extra); if (c && !out[k].some(y => y.id === c.id)) out[k].push(c); }
+  return out;
+}
+function saveStore(store) { const s = loadStore(store); return Object.values(s).some(l => l.length) ? s : null; }
 
 /** One instance and its descendants as a place-file node (references inside it kept, others dropped). */
 export function saveInstance(root) {
@@ -175,6 +196,7 @@ export function loadPlace(dm, file) {
   if (!file || file.format !== PLACE_FORMAT) throw new Error('not a Claude Studio place file');
   if (file.version > PLACE_VERSION) throw new Error(`place file version ${file.version} is newer than this studio's (${PLACE_VERSION})`);
   const warnings = [], byId = new Map(), refs = [], claimed = new Set();
+  dm.store = loadStore(file.store);
   const apply = (inst, props) => {
     const types = new Map(propertiesOf(inst.ClassName).map(p => [p.name, p.type]));
     for (const [k, v] of Object.entries(props || {})) {

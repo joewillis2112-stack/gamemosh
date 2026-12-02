@@ -7,23 +7,27 @@
 // Roblox tints its terrain (Terrain:SetMaterialColor) and we tint part materials (0.5 grey = the colour).
 // Tiers (runtime/quality.js terrainTex): low and phone, albedo and AO at 128 / 256 px; high and ultra,
 // albedo, AO and normals at 512 px. Every tier textures the terrain: a tier scales cost, not content.
+// Roughness and metalness come from the maps too (the packed AO/roughness/metal map, as parts take theirs: a
+// Glacier is glossy, Mud matte), on every tier: they ride in the albedo array's last two channels, so no more
+// fetches. (The [Studio] session's idea, merged from main: Babylon's reflectivity block reads the material's
+// (metallic, roughness) uniform, which a #define redirects to this pixel's values.)
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { RegisterClass } from '@babylonjs/core/Misc/typeStore.js';
 import { TERRAIN_MATERIALS } from '../terrain/voxels.js';
-import { TEXTURED } from './world.js'; // (a cycle: world.js draws terrain; TEXTURED is read only when meshing)
+import { TEXTURED } from './materialtiles.js';
 
 /** The texture layers: every terrain material but Air and Water, in TERRAIN_MATERIALS order. */
 export const TERRAIN_LAYERS = TERRAIN_MATERIALS.filter(m => m !== 'Air' && m !== 'Water');
 export const layerOf = material => TERRAIN_LAYERS.indexOf(material);
-/** Studs per repeat of a layer: the part material's own (world.js TEXTURED), so terrain and parts match. */
+/** Studs per repeat of a layer: the part material's own (materialtiles.js TEXTURED), so terrain and parts match. */
 export const layerTile = material => (TEXTURED[material] && TEXTURED[material].tile) || 12;
 
 const loadImage = url => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('no ' + url)); im.src = url; });
 
-/** The arrays for a size: { albedo (R albedo, G AO), normal (or null) }, as RGBA8 RawTexture2DArrays. */
+/** The arrays for a size: { albedo (R albedo, G AO, B roughness, A metalness), normal (or null) }, as RGBA8 RawTexture2DArrays. */
 export async function loadTerrainTextures(scene, { size = 512, normals = true, base = '../assets/materials/' } = {}) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -33,7 +37,7 @@ export async function loadTerrainTextures(scene, { size = 512, normals = true, b
   await Promise.all(TERRAIN_LAYERS.map(async (m, i) => {
     const [al, orm, nm] = await Promise.all([pixels(m + '/albedo.jpg'), pixels(m + '/orm.jpg'), normals ? pixels(m + '/normal.jpg') : null]);
     // (one canvas: each pixels() call draws and reads before the next await; jpg decoding is what's parallel)
-    for (let p = 0, o = i * layer; p < layer; p += 4) { A[o + p] = al[p]; A[o + p + 1] = orm[p]; A[o + p + 2] = orm[p + 1]; A[o + p + 3] = 255; }
+    for (let p = 0, o = i * layer; p < layer; p += 4) { A[o + p] = al[p]; A[o + p + 1] = orm[p]; A[o + p + 2] = orm[p + 1]; A[o + p + 3] = orm[p + 2]; }
     if (N) N.set(nm, i * layer);
   }));
   const arr = data => { const t = new RawTexture2DArray(data, size, size, n, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = 8; return t; };
@@ -89,11 +93,12 @@ uniform highp sampler2DArray terrainNormalSampler;
       // After the albedo (with the vertex colours) and the normal are known, before any light.
       CUSTOM_FRAGMENT_UPDATE_ALPHA: `
 #ifdef STUDIO_TERRAIN
+vec2 terrainRM = vec2(0.0, 1.0);
 {
   vec3 tgn = normalize(vNormalW);
   vec3 tw = pow(abs(tgn), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
   vec3 tp = vPositionW;
-  vec2 tal = vec2(0.0); // albedo, AO
+  vec4 tal = vec4(0.0); // albedo, AO, roughness, metalness
 #ifdef STUDIO_TERRAIN_NORMALS
   vec3 tnx = vec3(0.0), tny = vec3(0.0), tnz = vec3(0.0);
 #endif
@@ -103,7 +108,7 @@ uniform highp sampler2DArray terrainNormalSampler;
     float layer = floor((k == 0 ? vTMats.x : k == 1 ? vTMats.y : vTMats.z) + 0.5);
     float s = k == 0 ? vTTiles.x : k == 1 ? vTTiles.y : vTTiles.z;
     vec3 ux = vec3(tp.zy * s, layer), uy = vec3(tp.xz * s, layer), uz = vec3(tp.xy * s, layer);
-    tal += b * (tw.x * texture(terrainAlbedoSampler, ux).rg + tw.y * texture(terrainAlbedoSampler, uy).rg + tw.z * texture(terrainAlbedoSampler, uz).rg);
+    tal += b * (tw.x * texture(terrainAlbedoSampler, ux) + tw.y * texture(terrainAlbedoSampler, uy) + tw.z * texture(terrainAlbedoSampler, uz));
 #ifdef STUDIO_TERRAIN_NORMALS
     tnx += b * (texture(terrainNormalSampler, ux).rgb * 2.0 - 1.0);
     tny += b * (texture(terrainNormalSampler, uy).rgb * 2.0 - 1.0);
@@ -112,6 +117,7 @@ uniform highp sampler2DArray terrainNormalSampler;
   }
   // The greyscale map stores the material colour at 0.5 (as on parts: decoded from sRGB, doubled).
   surfaceAlbedo *= pow(max(tal.x, 0.0), 2.2) * 2.0 * mix(1.0, tal.y, 0.8);
+  terrainRM = tal.wz; // (metalness, roughness: the order Babylon's reflectivity block reads them)
 #ifdef STUDIO_TERRAIN_NORMALS
   // Triplanar normals, whiteout blend: each plane's map normal onto the surface normal, in world space.
   vec3 wx = vec3(tnx.xy + tgn.zy, abs(tgn.x) * tnx.z), wy = vec3(tny.xy + tgn.xz, abs(tgn.y) * tny.z), wz = vec3(tnz.xy + tgn.xy, abs(tgn.z) * tnz.z);
@@ -119,6 +125,14 @@ uniform highp sampler2DArray terrainNormalSampler;
   normalW = dot(tn, normalW) > 0.0 ? tn : normalW;
 #endif
 }
+#endif
+`,
+      // The material's (metallic, roughness) uniform, which the reflectivity block reads next, redirected to this
+      // pixel's (a #define: the uniform can't be written).
+      CUSTOM_FRAGMENT_BEFORE_LIGHTS: `
+#ifdef STUDIO_TERRAIN
+vec4 terrainRefl = vReflectivityColor; terrainRefl.rg = terrainRM;
+#define vReflectivityColor terrainRefl
 #endif
 `,
     };

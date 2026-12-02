@@ -79,6 +79,8 @@ const api = {
   async golden(name, opts = {}) {
     if (noShots) return;
     await api.settle();
+    // A shader that failed to compile draws a fallback: never compare or save a golden of that.
+    if (logs.some(l => SHADER_ERROR.test(l))) { console.log(`golden ${name}: not compared or saved, a shader failed to compile`); mismatches.push(name); return; }
     const buf = await page.screenshot({ timeout: 300000 });
     const r = checkGolden(path.join('goldens/play', name + variant + '.png'), buf, { update: args.includes('--update'), diffBase: path.join(outDir, name + variant), text: !!opts.text });
     if (r.saved) console.log('golden saved', name);
@@ -95,6 +97,7 @@ const api = {
   reload: load,
 };
 const mismatches = [];
+const SHADER_ERROR = /Error compiling effect|SHADER ERROR/;
 const scenario = opt('scenario');
 // A scenario that never finishes (a shader that fails to compile leaves whenReadyAsync waiting forever)
 // says what the page said and fails, rather than hanging the suite.
@@ -119,3 +122,4 @@ if (errs.length) console.log(errs.join('\n'));
 await browser.close();
 srv.close();
 if (mismatches.length) { console.log('GOLDEN MISMATCH', mismatches.join(' ')); process.exit(2); }
+if (logs.some(l => SHADER_ERROR.test(l))) { console.log('SHADER COMPILE ERROR (see the page errors above)'); process.exit(4); }

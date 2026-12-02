@@ -1,4 +1,4 @@
--- Glass and ForceField lab (runtime/specialmats.js): see-through Glass panes refracting striped blocks and a ball
+-- Glass and ForceField lab (runtime/world.js glassLook, ForceFieldLook): see-through Glass panes refracting striped blocks and a ball
 -- behind them, at Transparency 0 (solid gloss), 0.3, 0.6 and 0.9, one tinted; a ForceField ball and box beside.
 local base = Instance.new("Part")
 base.Name = "Baseplate" base.Anchored = true base.Size = Vector3.new(256, 20, 256) base.Position = Vector3.new(0, -10, 0)

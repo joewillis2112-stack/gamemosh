@@ -79,19 +79,23 @@ run --noshots --phone --scenario test/scenarios/contextactions.mjs
 run --noshots --scenario test/scenarios/seats.mjs
 run --noshots --scenario test/scenarios/autosize.mjs
 run --noshots --scenario test/scenarios/prompts.mjs
+run --scenario test/scenarios/overhead.mjs
 run --noshots --scenario test/scenarios/gui-extras.mjs
 run --noshots --scenario test/scenarios/gui-flex.mjs
 run --noshots --scenario test/scenarios/gui-slice.mjs
 run --noshots --scenario test/scenarios/coregaps.mjs
 run --noshots --scenario test/scenarios/accessories.mjs
 run --scenario test/scenarios/notifications.mjs
+run --scenario test/scenarios/purchases.mjs
+run --phone --scenario test/scenarios/purchases.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
 run --place places/materials-lab.luau --scenario test/scenarios/materials.mjs
 run --place places/materials2-lab.luau --scenario test/scenarios/materials2.mjs
-run --place places/glass-lab.luau --scenario test/scenarios/glass.mjs
-run --noshots --quality low --place places/glass-lab.luau --scenario test/scenarios/glass.mjs
+run --scenario test/scenarios/glass.mjs
+run --place places/glass-lab.luau --scenario test/scenarios/glass-lab.mjs
+run --noshots --quality low --place places/glass-lab.luau --scenario test/scenarios/glass-lab.mjs
 run --noshots --scenario test/scenarios/defaults.mjs
 run --noshots --phone --scenario test/scenarios/defaults.mjs
 run --noshots --place places/obby.luau --scenario test/scenarios/obby.mjs
@@ -189,6 +193,7 @@ timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events a
 timeout 600 node test/tags.test.mjs | tail -1 | grep -q PASS && echo "attributes, tags, Debris and Teams test PASS" || { echo "FAILED: attributes, tags, Debris and Teams test"; fail=1; }
 timeout 600 node test/sound.test.mjs | tail -1 | grep -q PASS && echo "sound clock test PASS" || { echo "FAILED: sound clock test"; fail=1; }
 timeout 600 node test/apibatch.test.mjs | tail -1 | grep -q PASS && echo "HttpService, values, BindToRenderStep, Model box test PASS" || { echo "FAILED: HttpService, values, BindToRenderStep, Model box test"; fail=1; }
+timeout 600 node test/platform.test.mjs | tail -1 | grep -q PASS && echo "platform services test PASS" || { echo "FAILED: platform services test"; fail=1; }
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }

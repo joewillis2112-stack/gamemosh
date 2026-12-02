@@ -1,90 +1,58 @@
-// Glass and ForceField (runtime/specialmats.js), on places/glass-lab.luau: four Glass panes (Transparency 0, 0.3,
-// 0.6, 0.9) in front of coral and teal stripes, a tinted glass ball, two ForceField parts.
-//   Glass: the behind-the-scene copy exists only while see-through glass does, at the tier's size (none on low,
-//   where glass is alpha-blended); see-through panes refract (drawn whole, refractionIntensity = Transparency);
-//   the stripes show through more as Transparency rises (their contrast along a line across each pane).
-//   ForceField: our glow (the plugin on, additive, no depth writes), brighter than the floor behind it, moving with
-//   time; Transparency fades it; another material turns it off.
-// Goldens: the panes, the ForceField parts.
+// See-through Glass refracts (runtime/world.js glassLook) on tiers with glassRefraction:
+// - a Glass pane at Transparency 0.5 on the high tier: drawn opaque, its material refracting the shared image of the
+//   opaque scene (drawn only while some Glass refracts), Transparency of it; the image holds the wall behind it and
+//   not the pane itself, nor a see-through part (as in Roblox, see-through things don't show through Glass);
+// - what's seen through it: the wall's stripes, bent (a golden);
+// - Transparency 0 or Material Plastic: no refraction, the image no longer drawn; Transparency 1: not drawn;
+// - the phone tier: blended by Transparency as any part; back on high, refracting again (a new image, the old one let go).
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
-  await t.waitLog('glass lab loaded');
-  await t.sim(10);
-  const tier = await t.eval(() => window.studio.R.quality);
+  const run = async src => { await t.eval(s => window.studio.vm.run('glass', s), src); await t.sim(4); };
+  await t.sim(30);
+  await run(`local function part(name, size, cf, color, mat) local p = Instance.new("Part") p.Name = name p.Anchored = true p.Size = size p.CFrame = cf p.Color = color p.Material = mat p.Parent = workspace return p end
+    for i = 0, 7 do part("Stripe" .. i, Vector3.new(1, 10, 0.5), CFrame.new(33 + i * 2, 5, -20), i % 2 == 0 and Color3.fromRGB(30, 30, 40) or Color3.fromRGB(240, 200, 80), Enum.Material.SmoothPlastic) end
+    part("Back", Vector3.new(16, 10, 0.5), CFrame.new(40, 5, -20.6), Color3.fromRGB(240, 200, 80), Enum.Material.SmoothPlastic)
+    local g = part("Pane", Vector3.new(8, 6, 1), CFrame.new(40, 4, -12) * CFrame.Angles(0, math.rad(35), 0), Color3.fromRGB(200, 225, 235), Enum.Material.Glass) g.Transparency = 0.5
+    local ghost = part("Ghost", Vector3.new(2, 2, 2), CFrame.new(40, 4, -16), Color3.fromRGB(255, 0, 0), Enum.Material.SmoothPlastic) ghost.Transparency = 0.5
+    local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam.CFrame = CFrame.lookAt(Vector3.new(40, 5, 2), Vector3.new(40, 4.5, -16))`);
   const state = () => t.eval(() => {
-    const s = window.studio, g = s.world.glass, out = { rt: !!g.rt, ratio: g.ratio, parts: {} };
-    for (const [inst, e] of s.world.parts) {
-      if (!/Glass|Field/.test(inst.Name)) continue;
-      const m = e.mesh.material;
-      out.parts[inst.Name] = { refract: m.subSurface.isRefractionEnabled, intensity: m.subSurface.refractionIntensity, vis: e.mesh.visibility, ff: !!(m.studioFF && m.studioFF.on), add: m.alphaMode === 1, depthWrite: !m.disableDepthWrite };
-    }
-    return out;
+    const S = window.studio, W = S.world, find = n => [...W.parts].find(([i]) => i.props.Name === n), [, pane] = find('Pane'), rt = W.glassRT;
+    const list = rt && rt.renderList ? rt.renderList.map(m => m.metadata && m.metadata.instance && m.metadata.instance.props.Name).filter(Boolean) : [];
+    return { tier: W.glassScale, refract: !!(pane.mat && pane.mat.subSurface.isRefractionEnabled), intensity: pane.mat && pane.mat.subSurface.refractionIntensity, texture: !!(pane.mat && pane.mat.subSurface.refractionTexture === rt && rt),
+      visibility: pane.mesh.visibility, visible: pane.mesh.isVisible, drawn: !!rt && S.scene.customRenderTargets.includes(rt), list };
   });
-  let st = await state();
-  const refracts = tier !== 'low';
-  check(st.rt === refracts && st.ratio === { low: 0, phone: 0.25, high: 0.5, ultra: 1 }[tier], `the scene-behind copy: ${refracts ? 'made, at ' + st.ratio + ' of the screen' : 'none on low'} (${JSON.stringify([st.rt, st.ratio])})`);
-  const P = st.parts;
-  if (refracts) {
-    check(!P['Glass0'].refract && P['Glass0'].vis === 1, 'Glass at Transparency 0: solid gloss, no refraction');
-    check(['Glass0.3', 'Glass0.6', 'Glass0.9'].every(n => P[n].refract && P[n].vis === 1 && Math.abs(P[n].intensity - Number(n.slice(5))) < 1e-6), 'see-through Glass refracts, drawn whole, refractionIntensity = Transparency');
-  } else check(['Glass0.3', 'Glass0.6', 'Glass0.9'].every(n => !P[n].refract && Math.abs(P[n].vis - (1 - Number(n.slice(5)))) < 1e-6), 'low: see-through Glass is alpha-blended (visibility 1 - Transparency)');
-  check(P.FieldBall.ff && P.FieldBall.add && !P.FieldBall.depthWrite && P.FieldBox.ff, 'ForceField parts: our glow, additive, no depth writes');
-  check(!P.Glass0.ff && !P.TintedGlass.ff, 'other materials: no glow');
-
-  // Look: the stripes' contrast across each pane (luminance spread along a line through its lower half).
-  const view = (y, p, z, f) => t.eval(([y, p, z, f]) => { const c = window.studio.camera; if (f) c.focus = f; c.yaw = y * Math.PI / 180; c.pitch = p * Math.PI / 180; c.zoom = c.dist = z; }, [y, p, z, f]);
-  await view(180, 8, 26); await t.sim(1); await t.frames(3);
-  const spread = await t.eval(async () => {
-    const S = window.studio; await S.scene.whenReadyAsync(); S.frames(1);
-    const g = S.scene.getEngine()._gl, eng = S.scene.getEngine();
-    const cam = S.cam, vp = cam.viewport.toGlobal(eng.getRenderWidth(), eng.getRenderHeight()), tm = S.scene.getTransformMatrix();
-    const out = {};
-    for (const [inst, e] of S.world.parts) {
-      if (!/^Glass/.test(inst.Name)) continue;
-      const p = inst.props.Position, W = inst.props.Size.x;
-      const V = e.mesh.position.constructor, I = e.mesh.getWorldMatrix().constructor.Identity();
-      const line = (y, z) => { const rg = []; for (let k = -0.4; k <= 0.4001; k += 0.02) {
-        const v = V.Project(new V(p.x + k * W, y, z), I, tm, vp);
-        const px = new Uint8Array(4); g.readPixels(Math.round(v.x), Math.round(eng.getRenderHeight() - 1 - v.y), 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
-        rg.push(px[0] - px[1]); // red minus green: coral against teal
-      } return Math.max(...rg) - Math.min(...rg); };
-      out[inst.Name] = line(2.5, p.z - 0.31) / Math.max(1, line(9, 28)); // through the pane, against the same stripes seen directly over it
-    }
-    return out;
+  await t.frames(3);
+  let s = await state();
+  check(s.tier === 0.5 && s.refract && s.intensity === 0.5 && s.texture && s.visibility === 1 && s.drawn, `high tier, Transparency 0.5: opaque, refracting the scene image at 0.5, which is drawn (${JSON.stringify({ ...s, list: undefined })})`);
+  check(s.list.includes('Stripe0') && s.list.includes('Back') && !s.list.includes('Pane') && !s.list.includes('Ghost'), `the image holds the wall, not the pane nor a see-through part (${s.list.join(' ')})`);
+  // What shows through: the stripes (contrast across the pane), not a flat colour.
+  const through = await t.eval(async () => {
+    const S = window.studio; S.frames(2); await S.scene.whenReadyAsync(); S.frames(2);
+    const c = document.getElementById('c'), g = S.scene.getEngine()._gl, W = c.width, H = c.height, px = new Uint8Array(W * H * 4);
+    g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px);
+    const y = Math.round(H * 0.5), lum = []; // a row across the middle of the pane
+    for (let x = Math.round(W * 0.42); x < Math.round(W * 0.58); x++) { const i = (y * W + x) * 4; lum.push(0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]); }
+    return { min: Math.min(...lum), max: Math.max(...lum) };
   });
-  const s = n => spread['Glass' + n];
-  // (The spread ignores the milky gloss that fades as Transparency rises, so 0.6 and 0.9 measure alike: it
-  // catches solid glass showing nothing and see-through glass showing nothing, not the exact amount.)
-  check(s(0) < 0.1 && [0.3, 0.6, 0.9].every(n => s(n) > 0.25) && s(0.9) >= s(0.3), `the stripes show through see-through glass, not through solid (their coral-teal spread through each pane, as a share of the same seen directly: ${[0, 0.3, 0.6, 0.9].map(n => n + ' ' + s(n).toFixed(2)).join(', ')})`);
-  await t.golden('glass-panes');
-
-  // ForceField: brighter than what's behind it, and moving.
-  await view(90, 10, 16, [-20, 3.5, 4]); await t.sim(1); await t.frames(3); // (from the side, the character out of the way)
-  const ffPix = () => t.eval(async () => {
-    const S = window.studio; await S.scene.whenReadyAsync(); S.frames(1);
-    const g = S.scene.getEngine()._gl, eng = S.scene.getEngine(), tm = S.scene.getTransformMatrix(), vp = S.cam.viewport.toGlobal(eng.getRenderWidth(), eng.getRenderHeight());
-    const inst = [...S.world.parts.keys()].find(i => i.Name === 'FieldBall'), e = S.world.parts.get(inst), V = e.mesh.position.constructor;
-    const read = q => { const v = V.Project(q, e.mesh.getWorldMatrix().constructor.Identity(), tm, vp), px = new Uint8Array(4); g.readPixels(Math.round(v.x), Math.round(eng.getRenderHeight() - 1 - v.y), 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return [...px.slice(0, 3)]; };
-    const c = inst.props.Position, r = inst.props.Size.x / 2;
-    const camPos = S.cam.position, right = V.Cross(camPos.subtract(new V(c.x, c.y, c.z)).normalize(), new V(0, 1, 0)).normalize();
-    const edge = new V(c.x, c.y, c.z).add(right.scale(r * 0.93)), past = new V(c.x, c.y, c.z).add(right.scale(r * 1.4));
-    const column = []; for (let k = -0.8; k <= 0.801; k += 0.1) column.push(read(new V(c.x, c.y + k * r, c.z)));
-    return { edge: read(edge), past: read(past), centre: read(new V(c.x, c.y, c.z)), column };
-  });
-  const a = await ffPix(); await t.eval(() => window.studio.frames(40)); const b = await ffPix(); // (its clock is the frames drawn; t.frames is off under --noshots)
-  const L = p => p[0] + p[1] + p[2];
-  check(L(a.edge) > L(a.past) + 60, `ForceField: its rim glows over what's behind it (${a.edge} vs ${a.past})`);
-  check(L(a.edge) > L(a.centre), `ForceField: brightest at the silhouette (${a.edge} at the rim, ${a.centre} at the centre)`);
-  const moved = Math.max(...a.column.map((p, k) => p.reduce((m, v, i) => Math.max(m, Math.abs(v - b.column[k][i])), 0)));
-  check(moved > 6, `ForceField: its bands move with time (largest change down a column through it, 40 frames on: ${moved}/255)`);
-  await t.golden('glass-field');
-  // Transparency fades it; another material turns it off; the copy goes with the last see-through glass.
-  await t.eval(() => window.studio.vm.run('ff', 'workspace.FieldBall.Transparency = 0.8 workspace.FieldBox.Material = Enum.Material.Plastic for _, n in ipairs({"Glass0.3", "Glass0.6", "Glass0.9", "TintedGlass"}) do workspace[n]:Destroy() end'));
-  await t.sim(2); await t.frames(1);
-  const c2 = await ffPix(); st = await state();
-  check(L(c2.edge) < L(a.edge) - 30, `ForceField Transparency 0.8: fainter (${c2.edge} vs ${a.edge})`);
-  check(!st.parts.FieldBox.ff && !st.parts.FieldBox.add && st.parts.FieldBox.depthWrite, 'ForceField to Plastic: the glow is off, blending and depth writes back');
-  check(!st.rt, `no see-through glass left: the scene-behind copy is gone (${st.rt})`);
-  if (fail.length) throw new Error(fail.length + ' check(s) failed');
+  check(through.max - through.min > 40, `through the pane the stripes show (luminance ${through.min.toFixed(0)} to ${through.max.toFixed(0)})`);
+  if (t.shot) { await t.shot('glass'); await t.golden('glass-pane'); }
+  await run(`workspace.Pane.Transparency = 0`);
+  const opaque = await state();
+  await run(`workspace.Pane.Transparency = 0.5 workspace.Pane.Material = Enum.Material.Plastic`);
+  const plastic = await state();
+  await run(`workspace.Pane.Material = Enum.Material.Glass workspace.Pane.Transparency = 1`);
+  const gone = await state();
+  check(!opaque.refract && !opaque.drawn && !plastic.refract && plastic.visibility === 0.5 && !plastic.drawn && !gone.visible && !gone.drawn,
+    `Transparency 0, or Plastic: no refraction and the image isn't drawn; Transparency 1: not drawn at all (${JSON.stringify([opaque, plastic, gone].map(x => [x.refract, x.drawn, x.visibility, x.visible]))})`);
+  // Tiers (as the in-game menu switches them: every system's setTier; the test page pins the chosen one).
+  await run(`workspace.Pane.Transparency = 0.5`);
+  await t.eval(() => window.studio.graphics.apply('phone')); await t.frames(3);
+  const phone = await state();
+  if (t.shot) { await t.shot('glass-blend'); await t.golden('glass-pane-blend'); }
+  await t.eval(() => window.studio.graphics.apply('high')); await t.frames(3);
+  const high = await state();
+  check(phone.tier === 0 && !phone.refract && phone.visibility === 0.5 && !phone.drawn && high.tier === 0.5 && high.refract && high.visibility === 1 && high.texture && high.drawn,
+    `phone tier: blended by Transparency, no image; high again: refracting (${JSON.stringify([phone, high].map(x => ({ ...x, list: undefined })))})`);
+  if (fail.length) throw new Error(fail.length + ' failed');
 }

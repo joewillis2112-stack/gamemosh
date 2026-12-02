@@ -1,5 +1,5 @@
 -- Materials lab 2: the materials added on 2026-11-30 (ambientCG CC0; CrackedLava ours, tools/gen-materials.py), one
--- 6-stud cube of each on a slab of the same (and Glass, glossy, untextured), coloured as builders typically colour them. Rows at z = 20, 40, 60, 80.
+-- 6-stud cube of each on a slab of the same (and Glass, glossy, and ForceField, our glow; both untextured), coloured as builders typically colour them. Rows at z = 20, 40, 60, 80.
 local base = Instance.new("Part")
 base.Name = "Baseplate" base.Anchored = true base.Size = Vector3.new(256, 20, 256) base.Position = Vector3.new(0, -10, 0)
 base.Color = Color3.fromRGB(91, 93, 105) base.Parent = workspace
@@ -13,7 +13,7 @@ local mats = {
   { "Asphalt", Color3.fromRGB(70, 70, 72) }, { "Salt", Color3.fromRGB(230, 228, 220) }, { "Glacier", Color3.fromRGB(180, 220, 240) },
   { "Cardboard", Color3.fromRGB(190, 150, 100) }, { "Carpet", Color3.fromRGB(150, 60, 60) }, { "CeramicTiles", Color3.fromRGB(230, 230, 225) },
   { "ClayRoofTiles", Color3.fromRGB(180, 90, 60) }, { "RoofShingles", Color3.fromRGB(80, 80, 85) }, { "Leather", Color3.fromRGB(110, 70, 45) },
-  { "Plaster", Color3.fromRGB(225, 220, 210) }, { "Rubber", Color3.fromRGB(40, 40, 42) }, { "Glass", Color3.fromRGB(180, 210, 230) },
+  { "Plaster", Color3.fromRGB(225, 220, 210) }, { "Rubber", Color3.fromRGB(40, 40, 42) }, { "Glass", Color3.fromRGB(180, 210, 230) }, { "ForceField", Color3.fromRGB(90, 200, 255) },
 }
 for i, m in ipairs(mats) do
   local row, col = (i - 1) // 6, (i - 1) % 6

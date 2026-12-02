@@ -3,7 +3,9 @@
 // water pool are drawn as chunk meshes; a loose ball dropped on the rock slab
 // rests on it; the character stands on it; Air carves a hole the ball then
 // falls through; the cell helpers and
-// material colours answer as Roblox's do.
+// material colours answer as Roblox's do; each material is drawn with its own maps (runtime/terraintex.js: the
+// 21 solid materials' layers at the tier's size, three materials blended across each triangle), its roughness from
+// its map (the [Studio] session's check, merged: a glossy layer's highlight).
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -70,7 +72,27 @@ export default async function (t) {
   check(!tex.bad.length && [0, 4, 6, 12].every(l => tex.layers.includes(l)), `every ground triangle carries its corners' layers and barycentrics, textured (layers ${tex.layers}; ${tex.bad.join(', ') || 'none bad'})`);
 
   await E(() => window.studio.vm.run('cam', 'local c = workspace.CurrentCamera c.CameraType = Enum.CameraType.Scriptable c.CFrame = CFrame.lookAt(Vector3.new(0, 30, 10), Vector3.new(0, 0, -36))'));
+  const shaderErrors = t.logs.filter(l => /Error compiling effect|SHADER ERROR/.test(l)).length;
+  check(shaderErrors === 0, `terrain's shader compiles (${shaderErrors} errors logged)`);
   await t.frames(2);
   await t.golden('terrain');
+  // Roughness from the maps: a Glacier slab looking towards the sun shows a highlight at a glossy map's roughness that
+  // it doesn't at the material's one roughness.
+  await E(() => window.studio.vm.run('rough', `workspace.Terrain:FillBlock(CFrame.new(200, 2, -40), Vector3.new(60, 4, 60), Enum.Material.Glacier)
+    local c = workspace.CurrentCamera local sun = game.Lighting:GetSunDirection() local d = Vector3.new(sun.X, 0, sun.Z).Unit
+    c.CFrame = CFrame.lookAt(Vector3.new(200, 12, -40) - d * 30, Vector3.new(200, 4, -40) + d * 10)`));
+  await t.sim(10);
+  const peak = () => E(async () => { const S = window.studio; S.frames(2); await S.scene.whenReadyAsync(); S.frames(2);
+    const c = document.getElementById('c'), g = S.scene.getEngine()._gl, W = c.width, H = c.height, px = new Uint8Array(W * H * 4);
+    g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px); let mx = 0;
+    for (let y = 0; y < H * 0.45; y += 2) for (let x = 0; x < W; x += 2) { const i = (y * W + x) * 4; mx = Math.max(mx, 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]); }
+    return Math.round(mx); }); // (the lower part of the screen: the slab)
+  // (the ground's layers set to one neutral albedo, no AO and no metal, at roughness r/255: only the map's
+  // roughness channel differs between the two measures)
+  const rough = r => E(r => { const a = window.studio.world.terrain.texPlugin.tex.albedo, z = a.getSize(), d = new Uint8Array(z.width * z.height * a.depth * 4);
+    for (let k = 0; k < d.length; k += 4) { d[k] = 186; d[k + 1] = 255; d[k + 2] = r; d[k + 3] = 0; } a.update(d); }, r);
+  await rough(51); const glossy = await peak(); // (Glacier's map: about 0.2)
+  await rough(235); const matte = await peak();
+  check(glossy > matte + 25, `roughness from the maps: a glossy layer's highlight (peak ${glossy}) over the same slab at the material's one roughness (${matte})`);
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
 }

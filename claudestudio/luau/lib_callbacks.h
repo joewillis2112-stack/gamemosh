@@ -14,7 +14,9 @@ local lib = {}
 local held = {}     -- instance -> { [member] = function }
 local waiting = {}  -- instance -> { [member] = { thread } }: invoked before a callback was set
 
+local receiptHook -- (MarketplaceService, below)
 function lib.set(self, key, fn)
+  if key == "ProcessReceipt" and fn ~= nil then receiptHook(self) end
   local t = held[self]
   if fn == nil then
     if t then t[key] = nil if next(t) == nil then held[self] = nil end end
@@ -369,5 +371,80 @@ function lib.InvokeClient(self, player, ...)
   return copyAll(fn(copyAll(...)))
 end
 lib.methods.Invoke, lib.methods.InvokeServer, lib.methods.InvokeClient = lib.Invoke, lib.InvokeServer, lib.InvokeClient
+
+-- MarketplaceService receipts (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md, classes/MarketplaceService.yaml).
+-- The engine fires __Receipt with each unresolved developer-product receipt; "A bound handler takes precedence" (one
+-- whose filter holds the ProductId, then a catch-all), else ProcessReceipt; with neither, "your receipts will be
+-- auto-acknowledged". The handler may yield ("the callback result is still accepted when the result returns"); an error
+-- counts as not processed and is reported (OURS). __ReceiptDone tells the engine whether the purchase is resolved.
+local receiptHandlers, receiptHooked = {}, false
+local function receiptHandlerFor(id)
+  for _, h in ipairs(receiptHandlers) do if h.conn.Connected and h.kind == Enum.ReceiptType.DeveloperProduct and h.filter and h.filter[id] then return h.fn end end
+  for _, h in ipairs(receiptHandlers) do if h.conn.Connected and h.kind == Enum.ReceiptType.DeveloperProduct and not h.filter then return h.fn end end
+  return nil
+end
+receiptHook = function(svc)
+  if receiptHooked then return end
+  receiptHooked = true
+  svc.__Receipt:Connect(function(r)
+    local fn, bound = receiptHandlerFor(r.ProductId), true
+    if not fn then fn, bound = held[svc] and held[svc].ProcessReceipt, false end
+    if not fn then svc:__ReceiptDone(r.PurchaseId, true) return end
+    local ok, res = pcall(fn, r)
+    if not ok then task.spawn(error, res, 0) end
+    svc:__ReceiptDone(r.PurchaseId, ok and (if bound then res == Enum.ReceiptDecision.Processed else res == Enum.ProductPurchaseDecision.PurchaseGranted))
+  end)
+end
+-- BindReceiptHandler(transactionType, handler, filter?): "registers a callback to process receipts of a specific
+-- Enum.ReceiptType"; returns an RBXScriptConnection (Disconnect unbinds it). Errors when "A handler is already registered
+-- for the same Enum.ReceiptType and product ID combination". (Robux transfer receipts never come here: no transfers.)
+function lib.methods.BindReceiptHandler(self, kind, handler, filter)
+  member(self, "MarketplaceService", "BindReceiptHandler")
+  if typeof(kind) ~= "EnumItem" or not (kind == Enum.ReceiptType.DeveloperProduct or kind == Enum.ReceiptType.RobuxTransferSender or kind == Enum.ReceiptType.RobuxTransferReceiver) then error("BindReceiptHandler: transactionType must be an Enum.ReceiptType", 2) end
+  if type(handler) ~= "function" then error("BindReceiptHandler: handler must be a function", 2) end
+  local set
+  if filter ~= nil then
+    if type(filter) ~= "table" then error("BindReceiptHandler: filter must be an array of product ids", 2) end
+    set = {}
+    for _, id in ipairs(filter) do set[id] = true end
+  end
+  for _, h in ipairs(receiptHandlers) do
+    if h.conn.Connected and h.kind == kind then
+      if set == nil and h.filter == nil then error("BindReceiptHandler: a handler is already registered for " .. tostring(kind), 2) end
+      if set and h.filter then for id in pairs(set) do if h.filter[id] then error("BindReceiptHandler: a handler is already registered for product " .. tostring(id), 2) end end end
+    end
+  end
+  local conn = Instance.new("BindableEvent").Event:Connect(function() end)
+  table.insert(receiptHandlers, { kind = kind, fn = handler, filter = set, conn = conn })
+  if kind == Enum.ReceiptType.DeveloperProduct then receiptHook(self) self:__ReceiptHandlerBound() end
+  return conn
+end
+
+-- MessagingService (classes/MessagingService.yaml): this one server is the whole game, so a message goes to this
+-- server's subscribers (UNSURE that Roblox hands a server its own messages), the next frame. Topics are "1-80
+-- characters"; "Size of message: 1kB" (as JSON here, OURS). The callback gets { Data = the message, Sent = "Unix time in
+-- seconds" }; Disconnect on the returned connection unsubscribes. Both yield a frame.
+local topics = {}
+local function topicOf(self, name, topic)
+  member(self, "MessagingService", name)
+  if type(topic) ~= "string" or #topic < 1 or #topic > 80 then error(name .. ": topic must be a string of 1 to 80 characters", 3) end
+end
+function lib.methods.SubscribeAsync(self, topic, callback)
+  topicOf(self, "SubscribeAsync", topic)
+  if type(callback) ~= "function" then error("SubscribeAsync: callback must be a function", 2) end
+  local ev = topics[topic]
+  if not ev then ev = Instance.new("BindableEvent") topics[topic] = ev end
+  local conn = ev.Event:Connect(callback)
+  task.wait()
+  return conn
+end
+function lib.methods.PublishAsync(self, topic, message)
+  topicOf(self, "PublishAsync", topic)
+  local data = copy(message, {})
+  if #game:GetService("HttpService"):JSONEncode(data) > 1024 then error("PublishAsync: the message is larger than 1kB", 2) end
+  local ev = topics[topic]
+  task.wait()
+  if ev then ev:Fire({ Data = data, Sent = os.time() }) end
+end
 return lib
 )LUA";

@@ -117,6 +117,19 @@ export const ENUMS = {
   PlayerActions: { CharacterForward: 0, CharacterBackward: 1, CharacterLeft: 2, CharacterRight: 3, CharacterJump: 4 },
   ResamplerMode: { Default: 0, Pixelated: 1 },
   MembershipType: { None: 0, BuildersClub: 1, TurboBuildersClub: 2, OutrageousBuildersClub: 3, Premium: 4 },
+  // Platform services (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md; values from the API dump).
+  ProductPurchaseDecision: { NotProcessedYet: 0, PurchaseGranted: 1 },
+  ReceiptDecision: { NotProcessedYet: 0, Processed: 1 },
+  ReceiptType: { DeveloperProduct: 0, RobuxTransferSender: 1, RobuxTransferReceiver: 2 },
+  CurrencyType: { Default: 0, Robux: 1, Tix: 2 },
+  InfoType: { Asset: 0, Product: 1, GamePass: 2, Subscription: 3, Bundle: 4 },
+  TeleportResult: { Success: 0, Failure: 1, GameNotFound: 2, GameEnded: 3, GameFull: 4, Unauthorized: 5, Flooded: 6, IsTeleporting: 7 },
+  TeleportState: { RequestedFromServer: 0, Started: 1, WaitingForServer: 2, Failed: 3, InProgress: 4 },
+  GroupMembershipStatus: { None: 0, Joined: 1, JoinRequestPending: 2, AlreadyMember: 3 },
+  MessageType: { MessageOutput: 0, MessageInfo: 1, MessageWarning: 2, MessageError: 3 },
+  VibrationMotor: { Large: 0, Small: 1, LeftTrigger: 2, RightTrigger: 3, LeftHand: 4, RightHand: 5 },
+  UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
+  CreatorType: { User: 0, Group: 1 },
   ThumbnailType: { HeadShot: 0, AvatarBust: 1, AvatarThumbnail: 2 },
   ThumbnailSize: { Size48x48: 0, Size180x180: 1, Size420x420: 2, Size60x60: 3, Size100x100: 4, Size150x150: 5, Size352x352: 6 },
   Limb: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5, Unknown: 6 },
@@ -351,7 +364,13 @@ defineClass('Debris', 'Instance', {
     },
   },
 });
-defineClass('DataModel', 'Instance', { creatable: false, methods: { GetService(self, name) { return [self.dm.service(name)]; } } });
+// The place's ids (classes/DataModel.yaml), as for a place never published (OURS: Roblox gives an unpublished place its
+// template's PlaceId): JobId "Defaults to an empty string in Studio"; PlaceVersion "is 0 for all unpublished experiences".
+defineClass('DataModel', 'Instance', {
+  creatable: false,
+  props: { PlaceId: ['number', 0], GameId: ['number', 0], JobId: ['string', ''], PlaceVersion: ['number', 0], CreatorId: ['number', 0], CreatorType: ['Enum.CreatorType', 'User'], PrivateServerId: ['string', ''], PrivateServerOwnerId: ['number', 0] },
+  methods: { GetService(self, name) { return [self.dm.service(name)]; } },
+});
 // Collision groups (classes/PhysicsService.yaml, WorldRoot's newer copies of the same calls; docs workspace/collisions):
 // "Default" and up to 32 groups in all, each colliding with every group until CollisionGroupSetCollidable says not. A
 // part's CollisionGroup names its group (one not registered acts as Default: OURS). runtime/world.js gives each part's
@@ -1534,10 +1553,22 @@ defineClass('Player', 'Instance', {
     DevCameraOcclusionMode: ['Enum.DevCameraOcclusionMode', 'Zoom'], DevComputerCameraMode: ['Enum.DevComputerCameraMovementMode', 'UserChoice'], DevComputerMovementMode: ['Enum.DevComputerMovementMode', 'UserChoice'],
     DevTouchCameraMode: ['Enum.DevTouchCameraMovementMode', 'UserChoice'], DevTouchMovementMode: ['Enum.DevTouchMovementMode', 'UserChoice'],
     HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], CanLoadCharacterAppearance: ['bool', true], MembershipType: ['Enum.MembershipType', 'None'], AccountAge: ['number', 0],
+    // LocaleId: the browser's (LocalizationService); FollowUserId "0 if the player did not follow anyone in".
+    LocaleId: ['string', 'en-us'], FollowUserId: ['number', 0],
   },
   methods: {
     LoadCharacter(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return []; },
     GetMouse(self) { return [self.dm.mouseOf(self)]; },
+    // No groups or friends here (OURS: no account; mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md): rank "0 is a
+    // non-member"; the role is "Guest if the player isn't part of the group". GetFriendsOnline "can only be called on the
+    // LocalPlayer". GetJoinData: none of its fields apply (no teleport, no invite). One machine: no ping.
+    IsInGroup(self) { return self.dm.defer(self, [false]); }, IsInGroupAsync(self) { return self.dm.defer(self, [false]); },
+    GetRankInGroup(self) { return self.dm.defer(self, [0]); }, GetRankInGroupAsync(self) { return self.dm.defer(self, [0]); },
+    GetRoleInGroup(self) { return self.dm.defer(self, ['Guest']); }, GetRoleInGroupAsync(self) { return self.dm.defer(self, ['Guest']); },
+    IsFriendsWith(self) { return self.dm.defer(self, [false]); }, IsFriendsWithAsync(self) { return self.dm.defer(self, [false]); },
+    GetFriendsOnline(self) { return friendsOnline(self, 'GetFriendsOnline'); }, GetFriendsOnlineAsync(self) { return friendsOnline(self, 'GetFriendsOnlineAsync'); },
+    GetJoinData() { return [new LuaTable([])]; },
+    GetNetworkPing() { return [0]; },
   },
   events: ['CharacterAdded', 'CharacterRemoving'],
 });
@@ -1550,6 +1581,7 @@ defineClass('Mouse', 'Instance', {
   events: ['Button1Down', 'Button1Up', 'Button2Down', 'Button2Up', 'Idle', 'Move', 'WheelBackward', 'WheelForward'],
 });
 defineClass('PlayerMouse', 'Mouse', { creatable: false });
+function friendsOnline(self, method) { if (self !== localPlayer(self.dm)) throw new Error(`${method} can only be called on the LocalPlayer`); return self.dm.defer(self, [[]]); }
 // ClickDetector: clicks and hovers on its parent part, Model or Folder (runtime/mouse.js).
 defineClass('ClickDetector', 'Instance', { props: { CursorIcon: ['string', ''], MaxActivationDistance: ['number', 32] }, events: ['MouseClick', 'MouseHoverEnter', 'MouseHoverLeave', 'RightMouseClick'] });
 // Input (classes/UserInputService.yaml, InputObject.yaml; runtime/input.js makes the InputObjects and fires the events;
@@ -1632,8 +1664,9 @@ defineClass('Humanoid', 'Instance', {
     HipHeight: ['number', 2], Jump: ['bool', false], MoveDirection: ['Vector3', [0, 0, 0]], FloorMaterial: ['Enum.Material', 'Air'],
     WalkToPoint: ['Vector3', [0, 0, 0]], WalkToPart: ['Instance', null],
     PlatformStand: ['bool', false], Sit: ['bool', false], SeatPart: ['Instance', null], EvaluateStateMachine: ['bool', true], BreakJointsOnDeath: ['bool', true], RequiresNeck: ['bool', true],
-    // RootPart (read-only): its character's HumanoidRootPart. Kept (OURS: not acted on yet): AutoRotate, CameraOffset,
-    // DisplayName, the name and health display settings, TargetPoint, AutomaticScalingEnabled.
+    // RootPart (read-only): its character's HumanoidRootPart. DisplayName and the name and health display settings:
+    // the name and bar over its Head (runtime/overhead.js). Kept (OURS: not acted on yet): AutoRotate, CameraOffset,
+    // TargetPoint, AutomaticScalingEnabled.
     RootPart: ['Instance', null], AutoRotate: ['bool', true], CameraOffset: ['Vector3', [0, 0, 0]], DisplayName: ['string', ''], TargetPoint: ['Vector3', [0, 0, 0]], AutomaticScalingEnabled: ['bool', true],
     DisplayDistanceType: ['Enum.HumanoidDisplayDistanceType', 'Viewer'], NameDisplayDistance: ['number', 100], HealthDisplayDistance: ['number', 100], HealthDisplayType: ['Enum.HumanoidHealthDisplayType', 'DisplayWhenDamaged'], NameOcclusion: ['Enum.NameOcclusion', 'OccludeAll'],
   },
@@ -2138,12 +2171,7 @@ defineClass('HttpService', 'Instance', {
   methods: {
     JSONEncode(self, v) { return [jsonEncode(v)]; },
     JSONDecode(self, s) { let v; try { v = JSON.parse(String(s)); } catch { throw new Error("Can't parse JSON"); } return [fromJson(v)]; },
-    GenerateGUID(self, braces) {
-      const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
-      b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-      const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase(), g = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-      return [braces === false ? g : '{' + g + '}'];
-    },
+    GenerateGUID(self, braces) { const g = uuid4(); return [braces === false ? g : '{' + g + '}']; },
     UrlEncode(self, s) { return [[...new TextEncoder().encode(String(s))].map(c => /[A-Za-z0-9]/.test(String.fromCharCode(c)) ? String.fromCharCode(c) : '%' + c.toString(16).toUpperCase().padStart(2, '0')).join('')]; },
     GetAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
     PostAsync() { throw new Error('Http requests are not enabled. Enable via game settings'); },
@@ -2267,6 +2295,324 @@ defineClass('DataStorePages', 'Pages', {
     },
   },
 });
+// StandardPages: a list of entries handed out a page at a time (GetDeveloperProductsAsync).
+defineClass('StandardPages', 'Pages', {
+  creatable: false,
+  methods: {
+    GetCurrentPage(self) { return [(self.items || []).slice(self.at || 0, (self.at || 0) + (self.size || 50))]; },
+    AdvanceToNextPageAsync(self) {
+      if (self.props.IsFinished) throw new Error('Cannot advance: no more pages');
+      self.at = (self.at || 0) + self.size; self.props.IsFinished = self.at + self.size >= self.items.length;
+      return self.dm.defer(self, []);
+    },
+  },
+});
+function standardPages(dm, items, size = 50) { const p = new Instance(dm, 'StandardPages'); Object.assign(p, { items, size, at: 0 }); p.props.IsFinished = items.length <= size; return p; }
+
+// ------------------------------------------------------------------ platform services, offline
+// (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md; classes/MarketplaceService.yaml, BadgeService.yaml,
+// TeleportService.yaml, PolicyService.yaml, GroupService.yaml, SocialService.yaml, MessagingService.yaml,
+// LogService.yaml, LocalizationService.yaml, StarterGear.yaml.) There's no Roblox account or backend here, as in a
+// Studio test: products, passes and badges are the place's own (dm.store, saved by placefile.js as `store`; OURS), and
+// test purchases and awarded badges are kept in this browser's per-place storage, as DataStores are (OURS).
+const MARKET_PREFIX = 'cs-market|', BADGE_PREFIX = 'cs-badge|';
+export const emptyStore = () => ({ products: [], passes: [], badges: [] });
+const storeItem = (dm, list, id) => ((dm.store && dm.store[list]) || []).find(x => x.id === id) || null;
+const isPlayer = p => p instanceof Instance && p.ClassName === 'Player';
+const playerByUserId = (dm, id) => dm.service('Players').children.find(p => isPlayer(p) && p.props.UserId === id) || null;
+const idList = v => v instanceof LuaTable ? v.list() : Array.isArray(v) ? v : null;
+const ownedKey = (kind, userId, id) => `${MARKET_PREFIX}${kind}|${userId}|${id}`;
+const owns = (dm, kind, userId, id) => storage(dm).get(ownedKey(kind, userId, id)) !== null;
+const assetIdOf = s => { const m = /(\d+)\s*$/.exec(String(s || '')); return m && /^(rbxassetid:\/\/|https?:\/\/www\.roblox\.com\/asset\/\?id=)?\d+$/.test(String(s).trim()) ? +m[1] : 0; };
+const isoTime = ms => new Date(ms || 0).toISOString().replace(/\.\d+Z$/, 'Z');
+function uuid4() {
+  const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+// Next frame (flushDeferred), as a deferred yield's resumption: an event fired from the engine "later".
+const nextFrame = (dm, inst, ev, args) => (dm.deferred || (dm.deferred = [])).push([inst, ev, args]);
+
+// MarketplaceService. A prompt goes to the page (dm.hooks.purchase: runtime/purchases.js draws it in Claude Studio's own
+// look), which answers with buyPrompted (Buy) and closePrompted (Cancel, or OK after buying). OURS: one prompt at a
+// time (another, while one shows, is dropped); one for a player other than the local one isn't shown (that player's
+// client would show it). Developer products leave a receipt; it stays unresolved until a handler grants it, and is
+// delivered "when a user successfully completes the purchase" and, unresolved, on later purchases and (OURS: rather
+// than on joining) when a handler is first set; with no handler set, receipts are "auto-acknowledged". The handlers,
+// ProcessReceipt and BindReceiptHandler's, run in Luau (luau/lib_callbacks.h): __Receipt hands one over, __ReceiptDone
+// brings the decision back.
+function promptPurchase(self, kind, player, id, method) {
+  if (!isPlayer(player)) throw new Error(`${method}: player must be a Player`);
+  if (typeof id !== 'number' || !Number.isFinite(id)) throw new Error(`${method}: the id must be a number`);
+  const dm = self.dm;
+  if (player !== localPlayer(dm) || dm.purchasing) return [];
+  const item = kind === 'Product' ? storeItem(dm, 'products', id) : kind === 'GamePass' ? storeItem(dm, 'passes', id) : null;
+  const req = { kind, id, player, name: item ? item.name : null, price: item && typeof item.price === 'number' ? item.price : null, icon: (item && item.icon) || '', owned: kind !== 'Product' && owns(dm, kind, player.props.UserId, id), bought: false };
+  dm.purchasing = req;
+  if (dm.hooks.purchase) dm.hooks.purchase(req);
+  return [];
+}
+/** The shown prompt's Buy: a developer product leaves a receipt (delivered next frame); a pass or an asset is owned. */
+export function buyPrompted(dm) {
+  const req = dm.purchasing;
+  if (!req || req.bought || req.owned) return false;
+  req.bought = true;
+  const uid = req.player.props.UserId;
+  if (req.kind === 'Product') {
+    const r = { PurchaseId: uuid4(), PlayerId: uid, PlaceIdWherePurchased: dm.game.props.PlaceId, ProductId: req.id, CurrencyType: 'Robux', CurrencySpent: req.price ?? 0 };
+    storage(dm).set(`${MARKET_PREFIX}receipt|${r.PurchaseId}`, JSON.stringify(r));
+    dm.receiptsDue = true;
+  } else storage(dm).set(ownedKey(req.kind, uid, req.id), String(Date.now()));
+  return true;
+}
+/** The prompt closes (Cancel, or OK after buying): its Finished event fires. */
+export function closePrompted(dm) {
+  const req = dm.purchasing;
+  if (!req) return;
+  dm.purchasing = null;
+  const svc = dm.service('MarketplaceService');
+  if (req.kind === 'Product') dm.fire(svc, 'PromptProductPurchaseFinished', [req.player.props.UserId, req.id, req.bought]); // ("with a Player.UserId")
+  else dm.fire(svc, req.kind === 'GamePass' ? 'PromptGamePassPurchaseFinished' : 'PromptPurchaseFinished', [req.player, req.id, req.bought]);
+}
+// The local player's unresolved receipts, each to the Luau side once at a time (or acknowledged when no handler is set).
+function deliverReceipts(dm) {
+  const svc = dm.services.MarketplaceService, me = localPlayer(dm);
+  if (!svc || !me) return;
+  const st = storage(dm), pre = MARKET_PREFIX + 'receipt|', flying = svc.receiptsInFlight || (svc.receiptsInFlight = new Set());
+  const handled = (svc.callbacksSet && svc.callbacksSet.has('ProcessReceipt')) || svc.receiptHandlers > 0;
+  for (const k of st.keys().filter(k => k.startsWith(pre)).sort()) {
+    const r = JSON.parse(st.get(k));
+    if (r.PlayerId !== me.props.UserId || flying.has(r.PurchaseId)) continue; // ("The user must be on the server")
+    if (!handled) { st.remove(k); continue; }
+    flying.add(r.PurchaseId);
+    dm.fire(svc, '__Receipt', [new LuaTable([['PurchaseId', r.PurchaseId], ['PlayerId', r.PlayerId], ['PlaceIdWherePurchased', r.PlaceIdWherePurchased], ['ReceiptType', enumItem('ReceiptType', 'DeveloperProduct')], ['ProductId', r.ProductId], ['CurrencyType', enumItem('CurrencyType', r.CurrencyType)], ['CurrencySpent', r.CurrencySpent]])]);
+  }
+}
+function productInfo(dm, id, type) {
+  const t = enumName(type) || 'Asset', item = t === 'Product' ? storeItem(dm, 'products', id) : t === 'GamePass' ? storeItem(dm, 'passes', id) : null;
+  if (!item) throw new Error(`GetProductInfoAsync: no ${t === 'Product' ? 'developer product' : t === 'GamePass' ? 'pass' : t.toLowerCase()} with id ${id} in this place`);
+  const when = isoTime(item.created), e = [['Name', String(item.name || '')]];
+  if (item.description) e.push(['Description', String(item.description)]); // ("can be nil if blank")
+  e.push(['PriceInRobux', item.price ?? 0], ['Created', when], ['Updated', isoTime(item.updated || item.created)], ['ContentRatingTypeId', 0], ['MinimumMembershipLevel', 0], ['IsPublicDomain', false], ['TargetId', id],
+    ['Creator', new LuaTable([['CreatorType', 'User'], ['CreatorTargetId', 0], ['HasVerifiedBadge', false], ['Name', ''], ['Id', 0]])],
+    ['IconImageAssetId', assetIdOf(item.icon)], ['IsForSale', true], ['IsLimited', false], ['IsLimitedUnique', false], ['IsNew', false], ['Sales', 0]);
+  if (t === 'Product') e.push(['ProductId', id]);
+  return new LuaTable(e);
+}
+defineClass('MarketplaceService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    PromptProductPurchase(self, player, id) { return promptPurchase(self, 'Product', player, id, 'PromptProductPurchase'); },
+    PromptGamePassPurchase(self, player, id) { return promptPurchase(self, 'GamePass', player, id, 'PromptGamePassPurchase'); },
+    PromptPurchase(self, player, id) { return promptPurchase(self, 'Asset', player, id, 'PromptPurchase'); },
+    UserOwnsGamePassAsync(self, userId, id) { return self.dm.defer(self, [owns(self.dm, 'GamePass', userId, id)]); },
+    PlayerOwnsAssetAsync(self, player, id) { if (!isPlayer(player)) throw new Error('PlayerOwnsAssetAsync: player must be a Player'); return self.dm.defer(self, [owns(self.dm, 'Asset', player.props.UserId, id)]); },
+    PlayerOwnsAsset(self, player, id) { if (!isPlayer(player)) throw new Error('PlayerOwnsAsset: player must be a Player'); return self.dm.defer(self, [owns(self.dm, 'Asset', player.props.UserId, id)]); },
+    GetProductInfoAsync(self, id, type) { return self.dm.defer(self, [productInfo(self.dm, id, type)]); },
+    GetProductInfo(self, id, type) { return self.dm.defer(self, [productInfo(self.dm, id, type)]); },
+    // (UNSURE, from memory: the page doesn't list an entry's fields.)
+    GetDeveloperProductsAsync(self) {
+      const items = ((self.dm.store && self.dm.store.products) || []).map(p => new LuaTable([['ProductId', p.id], ['DeveloperProductId', p.id], ['Name', String(p.name || '')], ['Description', String(p.description || '')], ['IconImageAssetId', assetIdOf(p.icon)], ['PriceInRobux', p.price ?? 0]]));
+      return self.dm.defer(self, [standardPages(self.dm, items)]);
+    },
+    BindReceiptHandler() { return []; }, // (luau/lib_callbacks.h)
+    __ReceiptDone(self, id, granted) { if (self.receiptsInFlight) self.receiptsInFlight.delete(id); if (granted) storage(self.dm).remove(`${MARKET_PREFIX}receipt|${id}`); return []; },
+    __ReceiptHandlerBound(self) { self.receiptHandlers = (self.receiptHandlers || 0) + 1; self.dm.receiptsDue = true; return []; },
+  },
+  events: ['PromptGamePassPurchaseFinished', 'PromptProductPurchaseFinished', 'PromptPurchaseFinished', '__Receipt'],
+  callbacks: ['ProcessReceipt'],
+});
+
+// BadgeService: the place's badges (dm.store.badges). AwardBadge "In order to successfully award a badge: The player must
+// be presently connected ... must not already have the badge ... The badge must be awarded in a place that is part of
+// the experience associated with the badge ... The badge must be enabled". OURS: those failures error, except already
+// having it, which returns false (UNSURE); nothing checks the calling side. The local player's award shows a
+// notification (runtime/notifications.js; OURS look) unless SetCore("BadgesNotificationsActive", false).
+function badgeOf(dm, id, method) { const b = storeItem(dm, 'badges', id); if (!b) throw new Error(`${method}: badge ${id} isn't one of this place's badges`); return b; }
+const hasBadge = (dm, userId, id) => storage(dm).get(BADGE_PREFIX + userId + '|' + id) !== null;
+function awardBadge(dm, userId, id, method) {
+  const p = playerByUserId(dm, userId);
+  if (!p) throw new Error(`${method}: user ${userId} isn't in the game`);
+  const b = badgeOf(dm, id, method);
+  if (b.enabled === false) throw new Error(`${method}: badge ${id} isn't enabled`);
+  if (hasBadge(dm, userId, id)) return false;
+  storage(dm).set(BADGE_PREFIX + userId + '|' + id, String(Date.now()));
+  if (p === localPlayer(dm) && dm.coreSettings.BadgesNotificationsActive !== false && dm.hooks.notify) dm.hooks.notify({ id: -(dm.badgeToasts = (dm.badgeToasts || 0) + 1), title: 'Badge earned', text: String(b.name || ''), icon: String(b.icon || ''), duration: 5, b1: '', b2: '' });
+  return true;
+}
+defineClass('BadgeService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    AwardBadgeAsync(self, userId, id) { return self.dm.defer(self, [awardBadge(self.dm, userId, id, 'AwardBadgeAsync')]); },
+    AwardBadge(self, userId, id) { return self.dm.defer(self, [awardBadge(self.dm, userId, id, 'AwardBadge')]); },
+    UserHasBadgeAsync(self, userId, id) { return self.dm.defer(self, [hasBadge(self.dm, userId, id)]); },
+    UserHasBadge(self, userId, id) { return self.dm.defer(self, [hasBadge(self.dm, userId, id)]); },
+    CheckUserBadgesAsync(self, userId, ids) {
+      const list = idList(ids);
+      if (!list) throw new Error('CheckUserBadgesAsync: badgeIds must be an array');
+      if (list.length > 10) throw new Error('CheckUserBadgesAsync: at most 10 badge ids at a time'); // ("batches of up to 10 badges")
+      return self.dm.defer(self, [list.filter(id => hasBadge(self.dm, userId, id))]);
+    },
+    GetBadgeInfoAsync(self, id) {
+      const b = badgeOf(self.dm, id, 'GetBadgeInfoAsync'), me = localPlayer(self.dm), n = me && hasBadge(self.dm, me.props.UserId, id) ? 1 : 0; // (OURS: the counts are this browser's)
+      return self.dm.defer(self, [new LuaTable([['Name', String(b.name || '')], ['Description', String(b.description || '')], ['IconImageId', assetIdOf(b.icon)], ['IsEnabled', b.enabled !== false], ['AwardCount', n], ['PastDayAwardCount', n], ['Rarity', 0]])]);
+    },
+    IsDisabled(self, id) { return self.dm.defer(self, [badgeOf(self.dm, id, 'IsDisabled').enabled === false]); },
+    IsLegal(self) { return self.dm.defer(self, [true]); }, // ("will always return true")
+  },
+});
+
+// TeleportService. Studio's tests teleport within one experience; here places aren't an experience (OURS), so there's
+// nowhere to go: TeleportAsync errors (the guide: "wrap TeleportAsync() in a protected call"); the deprecated calls,
+// which "aren't supported in testing", fire TeleportInitFailed (Failure) the next frame.
+const NOWHERE = 'there are no other places to teleport to here';
+function teleportFailed(self, players, placeId) { for (const p of players) if (isPlayer(p)) nextFrame(self.dm, self, 'TeleportInitFailed', [p, enumItem('TeleportResult', 'Failure'), `Teleport to place ${placeId} failed: ${NOWHERE}`, placeId, null]); return []; }
+const ROUTING = ['ReservedServerId', 'VipServerId', 'ReservedServerAccessCode', 'ServerInstanceId'];
+defineClass('TeleportService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    TeleportAsync(self, placeId, players, options) {
+      const list = idList(players);
+      if (!list || !list.length || !list.every(isPlayer)) throw new Error('TeleportAsync: players must be a non-empty array of Players');
+      if (options != null) {
+        if (!(options instanceof Instance) || options.ClassName !== 'TeleportOptions') throw new Error('TeleportAsync: teleportOptions must be a TeleportOptions');
+        if (ROUTING.filter(k => options.props[k]).length + (options.props.ShouldReserveServer ? 1 : 0) > 1) throw new Error('TeleportOptions: only one of ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer and ServerInstanceId may be set');
+      }
+      throw new Error(`TeleportAsync: ${NOWHERE} (place ${placeId})`);
+    },
+    Teleport(self, placeId, player) { return teleportFailed(self, [player ?? localPlayer(self.dm)], placeId); },
+    TeleportToPlaceInstance(self, placeId, instanceId, player) { return teleportFailed(self, [player ?? localPlayer(self.dm)], placeId); },
+    TeleportToSpawnByName(self, placeId, spawnName, player) { return teleportFailed(self, [player ?? localPlayer(self.dm)], placeId); },
+    TeleportToPrivateServer(self, placeId, code, players) { return teleportFailed(self, idList(players) || [], placeId); },
+    TeleportPartyAsync(self, placeId) { throw new Error(`TeleportPartyAsync: ${NOWHERE} (place ${placeId})`); },
+    ReserveServer(self, placeId) { throw new Error(`ReserveServer: ${NOWHERE} (place ${placeId})`); },
+    ReserveServerAsync(self, placeId) { throw new Error(`ReserveServerAsync: ${NOWHERE} (place ${placeId})`); },
+    GetPlayerPlaceInstanceAsync() { throw new Error("GetPlayerPlaceInstanceAsync doesn't work in testing"); },
+    GetLocalPlayerTeleportData() { return [null]; },
+    SetTeleportGui(self, gui) { self.teleportGui = gui instanceof Instance ? gui : null; return []; },
+    GetArrivingTeleportGui() { return [null]; },
+    SetTeleportSetting(self, key, v) { (self.settings || (self.settings = new Map())).set(String(key), v); return []; },
+    GetTeleportSetting(self, key) { return [self.settings && self.settings.has(String(key)) ? self.settings.get(String(key)) : null]; },
+  },
+  events: ['TeleportInitFailed', 'LocalPlayerArrivedFromTeleport'],
+});
+defineClass('TeleportOptions', 'Instance', {
+  props: { ReservedServerId: ['string', ''], ServerInstanceId: ['string', ''], VipServerId: ['string', ''], ReservedServerAccessCode: ['string', ''], ShouldReserveServer: ['bool', false] },
+  methods: { SetTeleportData(self, v) { self.data = v ?? null; return []; }, GetTeleportData(self) { return [self.data ?? null]; } },
+});
+
+// PolicyService:GetPolicyInfoForPlayerAsync: the documented keys; the values are OURS (a Studio default with no ads
+// and no commerce).
+defineClass('PolicyService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetPolicyInfoForPlayerAsync(self, player) {
+      if (!isPlayer(player)) throw new Error('Instance was not a player');
+      return self.dm.defer(self, [new LuaTable([['AreAdsAllowed', false], ['ArePaidRandomItemsRestricted', false], ['IsContentSharingAllowed', true], ['IsEligibleToPurchaseCommerceProduct', false], ['IsEligibleToPurchaseSubscription', false],
+        ['IsPaidItemTradingAllowed', true], ['IsPhotoToAvatarAllowed', false], ['IsSubjectToChinaPolicies', false], ['AllowedExternalLinkReferences', []], ['IsEndlessContentLoadAllowed', true], ['IsEndlessContentAutoplayAllowed', true]])]);
+    },
+    CanViewBrandProjectAsync(self) { return self.dm.defer(self, [false]); },
+  },
+});
+// GroupService: no groups here (OURS: no account): nobody is in one, and none can be looked up.
+const noGroup = (method, id) => { throw new Error(`${method}: group ${id} not found`); };
+defineClass('GroupService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetGroupsAsync(self) { return self.dm.defer(self, [[]]); },
+    GetGroupInfoAsync(self, id) { return noGroup('GetGroupInfoAsync', id); },
+    GetAlliesAsync(self, id) { return noGroup('GetAlliesAsync', id); },
+    GetEnemiesAsync(self, id) { return noGroup('GetEnemiesAsync', id); },
+    GetRolesInGroupAsync(self) { return self.dm.defer(self, [new LuaTable([['IsMember', false], ['Roles', []]])]); },
+    PromptJoinAsync(self) { return self.dm.defer(self, [enumItem('GroupMembershipStatus', 'None')]); }, // ("If the player is ineligible")
+  },
+});
+// SocialService: nobody to invite (OURS); a prompt shows nothing and reports closing the next frame.
+defineClass('SocialService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    CanSendGameInviteAsync(self) { return self.dm.defer(self, [false]); },
+    CanSendCallInviteAsync(self) { return self.dm.defer(self, [false]); },
+    PromptGameInvite(self, player) { if (!isPlayer(player)) throw new Error('PromptGameInvite: player must be a Player'); nextFrame(self.dm, self, 'GameInvitePromptClosed', [player, []]); return []; },
+    PromptPhoneBook(self, player) { if (!isPlayer(player)) throw new Error('PromptPhoneBook: player must be a Player'); nextFrame(self.dm, self, 'PhoneBookPromptClosed', [player]); return []; },
+    ShowSelfView() { return []; }, HideSelfView() { return []; },
+  },
+  events: ['GameInvitePromptClosed', 'PhoneBookPromptClosed', 'CallInviteStateChanged', 'ShareSheetClosed'],
+});
+// MessagingService: PublishAsync / SubscribeAsync written in Luau (luau/lib_callbacks.h): this one server is the whole game.
+defineClass('MessagingService', 'Instance', { creatable: false, service: true, methods: { PublishAsync() { return []; }, SubscribeAsync() { return []; } } });
+
+// LogService: every line of output (print, warn, errors, its own methods) goes through dm.emit (makeHost), which keeps
+// the history ("capped at a maximum of 512 entries") and fires MessageOut. Templates: "{key}" from the context; "{{"
+// and "}}" are literal braces. Context values: Instances "as their full path", functions as " ", other non-primitive
+// types by tostring (the binding's own), numeric keys as strings. OURS: Error and Log(MessageError) throw the rendered
+// message (not yet the structured error table); no Logger (GetLogger).
+const LOG_TYPES = ['MessageOutput', 'MessageWarning', 'MessageError', 'MessageInfo']; // (dm.emit's levels: 0 print, 1 warn, 2 error, 3 info)
+function logContext(ctx) {
+  if (!(ctx instanceof LuaTable)) return null;
+  const out = new Map();
+  for (const [k, v] of ctx.entries) {
+    const key = String(k);
+    if (typeof k === 'number' && out.has(key)) continue; // ("the explicit string key takes precedence")
+    out.set(key, v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : v instanceof Instance ? methodOf('Instance', 'GetFullName')(v)[0] : v instanceof LuauFunction ? ' ' : v instanceof LuaTable ? v : String(v));
+  }
+  return out;
+}
+function renderLog(msg, ctx) {
+  return String(msg).replace(/\{\{|\}\}|\{([^{}]*)\}/g, (m, k) => m === '{{' ? '{' : m === '}}' ? '}' : ctx && ctx.has(k) ? String(ctx.get(k)) : m);
+}
+function logVia(self, level, msg, ctx) {
+  if (typeof msg !== 'string') throw new Error('LogService: message must be a string');
+  const c = logContext(ctx), text = renderLog(msg, c);
+  if (level === 2) throw new Error(text);
+  self.dm.emit(text, level, c);
+  return [];
+}
+defineClass('LogService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetLogHistory(self) { return [(self.dm.logHistory || []).map(e => new LuaTable([['message', e.message], ['messageType', enumItem('MessageType', LOG_TYPES[e.level])], ['timestamp', e.timestamp], ...(e.context ? [['context', new LuaTable([...e.context])]] : [])]))]; },
+    ClearOutput(self) { self.dm.logHistory = []; if (self.dm.hooks.clearOutput) self.dm.hooks.clearOutput(); return []; },
+    Output(self, msg, ctx) { return logVia(self, 0, msg, ctx); },
+    Info(self, msg, ctx) { return logVia(self, 3, msg, ctx); },
+    Warn(self, msg, ctx) { return logVia(self, 1, msg, ctx); },
+    Error(self, msg, ctx) { return logVia(self, 2, msg, ctx); },
+    Log(self, type, msg, ctx) { const i = LOG_TYPES.indexOf(enumName(type)); if (i < 0) throw new Error('LogService:Log: messageType must be an Enum.MessageType'); return logVia(self, i, msg, ctx); },
+  },
+  events: ['MessageOut'],
+});
+
+// LocalizationService: the browser's locale, lower-case ("en-us" when there's none; OURS); the region is the locale's
+// (OURS: Roblox geolocates the IP). Not yet: translators and LocalizationTables.
+const localeOf = dm => String((dm.hooks.locale && dm.hooks.locale()) || 'en-us').toLowerCase();
+defineClass('LocalizationService', 'Instance', {
+  creatable: false, service: true,
+  props: { RobloxLocaleId: ['string', 'en-us'], SystemLocaleId: ['string', 'en-us'] },
+  methods: { GetCountryRegionForPlayerAsync(self, player) { if (!isPlayer(player)) throw new Error('GetCountryRegionForPlayerAsync: player must be a Player'); const m = /-([a-z]{2})$/.exec(localeOf(self.dm)); return self.dm.defer(self, [m ? m[1].toUpperCase() : 'US']); } },
+});
+// VRService, HapticService, GamepadService: no headset, no motors, no gamepad cursor drawn (OURS).
+defineClass('VRService', 'Instance', {
+  creatable: false, service: true,
+  props: { VREnabled: ['bool', false] },
+  methods: { GetUserCFrameEnabled() { return [false]; }, GetUserCFrame() { return [new CF()]; }, RecenterUserHeadCFrame() { return []; }, RequestNavigation() { return []; } },
+  events: ['NavigationRequested', 'TouchpadModeChanged', 'UserCFrameChanged', 'UserCFrameEnabled'],
+});
+defineClass('HapticService', 'Instance', { creatable: false, service: true, methods: { IsVibrationSupported() { return [false]; }, IsMotorSupported() { return [false]; }, SetMotor() { return []; }, GetMotor() { return [0]; } } });
+defineClass('GamepadService', 'Instance', {
+  creatable: false, service: true,
+  props: { GamepadCursorEnabled: ['bool', false] },
+  methods: { EnableGamepadCursor(self) { self.props.GamepadCursorEnabled = true; self.dm.notify(self, 'GamepadCursorEnabled'); return []; }, DisableGamepadCursor(self) { self.props.GamepadCursorEnabled = false; self.dm.notify(self, 'GamepadCursorEnabled'); return []; } },
+});
+// AnalyticsService: its events report to the Creator Dashboard; there's none here, so they're accepted and dropped.
+defineClass('AnalyticsService', 'Instance', {
+  creatable: false, service: true,
+  methods: Object.fromEntries(['LogCustomEvent', 'LogEconomyEvent', 'LogFunnelStepEvent', 'LogOnboardingFunnelStepEvent', 'LogProgressionEvent', 'LogProgressionStartEvent', 'LogProgressionCompleteEvent', 'LogProgressionFailEvent'].map(n => [n, () => []])),
+});
+// StarterGear: "a child of each Player object"; "When a player spawns, the contents of that player's StarterGear is
+// copied into the player's Backpack" (runtime/players.js; OURS: after StarterPack's).
+defineClass('StarterGear', 'Instance', {});
+
 // ContentProvider:PreloadAsync(list, callback?) "Yields until all of the assets ... have loaded": here it resumes the
 // next frame (OURS: the runtime loads what it can on its own; nothing is fetched from Roblox). RequestQueueSize 0.
 defineClass('ContentProvider', 'Instance', { creatable: false, service: true, props: { RequestQueueSize: ['number', 0] }, methods: { PreloadAsync(self) { return self.dm.defer(self, []); } } });
@@ -2421,7 +2767,8 @@ export class DataModel {
     // Roblox's own UI is opt-in here (unlike Roblox): a project shows the player
     // list only after StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true).
     this.coreGui = Object.fromEntries(Object.keys(ENUMS.CoreGuiType).filter(k => k !== 'All').map(k => [k, k !== 'PlayerList']));
-    this.coreSettings = { TopbarEnabled: true, ResetButtonCallback: true, ResetEnabled: true }; // StarterGui:SetCore's engine-kept entries
+    this.coreSettings = { TopbarEnabled: true, ResetButtonCallback: true, ResetEnabled: true, BadgesNotificationsActive: true }; // StarterGui:SetCore's engine-kept entries
+    this.store = emptyStore(); // the place's products, passes and badges (MarketplaceService, BadgeService; placefile.js `store`)
     this.watchers = []; // (inst, key) -> void: the renderer, the player runtime
     this.eventHooks = []; // (inst, event, args) -> void: engine code that answers an event (particles' Emit)
     this.tweens = new Set(); // playing (or delayed or paused) tweens
@@ -2459,6 +2806,7 @@ export class DataModel {
       this.services[name] = s;
       this.setParent(s, this.game);
       if (name === 'StarterPlayer') for (const f of ['StarterPlayerScripts', 'StarterCharacterScripts']) this.setParent(new Instance(this, f), s);
+      if (name === 'LocalizationService') s.props.RobloxLocaleId = s.props.SystemLocaleId = localeOf(this);
     }
     return this.services[name];
   }
@@ -2478,6 +2826,7 @@ export class DataModel {
     return new Yield(inst, ev);
   }
   flushDeferred() {
+    if (this.receiptsDue) { this.receiptsDue = false; deliverReceipts(this); } // (MarketplaceService: after a purchase, or a handler set)
     const d = this.deferred; if (!d || !d.length) return;
     this.deferred = [];
     for (const [inst, ev, vals] of d) this.fire(inst, ev, vals);
@@ -3142,7 +3491,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -3195,6 +3544,16 @@ function typeOf(cls, key) {
 }
 
 export function makeHost(dm, log = console.log) {
+  // Every line of output (print 0, warn 1, an error 2, LogService:Info 3): to the log, LogService's history
+  // ("capped at a maximum of 512 entries") and its MessageOut (when a script has the service).
+  dm.emit = (s, level = 0, context = null) => {
+    log(s, level);
+    const h = dm.logHistory || (dm.logHistory = []);
+    h.push({ message: String(s), level, timestamp: Date.now() / 1000, context });
+    if (h.length > 512) h.shift();
+    const ls = dm.services.LogService;
+    if (ls) dm.fire(ls, 'MessageOut', [String(s), enumItem('MessageType', LOG_TYPES[level] || 'MessageOutput'), context ? new LuaTable([...context]) : null]);
+  };
   const host = {
     ret: [], args: [],
     // Flatten value v into list `o` (lists become {LIST, n} then their items).
@@ -3319,6 +3678,7 @@ export function makeHost(dm, log = console.log) {
       if (hasCallback(inst.ClassName, key)) { // (the function itself stays in Luau: luau/lib_callbacks.h)
         if (v !== null && !(v instanceof LuauFunction)) return host.err(`Unable to assign property ${key}. Function expected, got ${typeof v}`);
         if (v) (inst.callbacksSet || (inst.callbacksSet = new Set())).add(key); else if (inst.callbacksSet) inst.callbacksSet.delete(key);
+        if (v && key === 'ProcessReceipt') dm.receiptsDue = true; // (unresolved receipts, to the new handler)
         return;
       }
       const ty = typeOf(inst.ClassName, key);
@@ -3362,7 +3722,7 @@ export function makeHost(dm, log = console.log) {
     connect(h, ev, ref) { return dm.connect(dm.byHandle[h], ev, ref); },
     disconnect(id) { dm.disconnect(id); },
     connected(id) { return dm.conns.has(id) ? 1 : 0; },
-    print(s, level) { log(s, level); },
+    print(s, level) { dm.emit(s, level); },
   };
   return host;
 }

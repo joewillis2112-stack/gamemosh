@@ -7,6 +7,9 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { Vector3, Color3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.js';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
+import { Constants } from '@babylonjs/core/Engines/constants.js';
+import { tier } from './quality.js';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate.js';
 import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShapeConvexHull } from '@babylonjs/core/Physics/v2/physicsShape.js';
@@ -16,8 +19,9 @@ import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMa
 import { isA, CF, V3, physicalOf } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent } from '../modeling/editable.js';
-import { Glass, forceFieldLook } from './specialmats.js';
 import { TerrainView } from './terrain.js';
+import { TEXTURED } from './materialtiles.js';
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
@@ -42,24 +46,41 @@ const MATERIALS = {
   SmoothPlastic: { roughness: 0.38, metallic: 0 },
   Metal: { roughness: 0.32, metallic: 0.9 },
   Neon: { roughness: 0.5, metallic: 0, emissive: 1.6 },
-  Glass: { roughness: 0.05, metallic: 0 }, // glossy, reflecting the sky; see-through glass refracts (runtime/specialmats.js)
+  Glass: { roughness: 0.05, metallic: 0 }, // glossy, reflecting the sky; see-through Glass bends what's behind it on tiers that can afford it (World.glassLook)
 };
-// Textured materials (assets/materials, CC0 from ambientCG): greyscale albedo
-// tinted by the part's Color, as Roblox tints its materials; a normal map; AO,
-// roughness and metalness packed in one map. `tile` is studs per repeat; UVs
-// are box-projected in studs, so a texture keeps its scale on any size of part.
-export const TEXTURED = {
-  Wood: { tile: 8 }, WoodPlanks: { tile: 8 }, Brick: { tile: 12 }, Cobblestone: { tile: 16 }, Concrete: { tile: 12 },
-  Grass: { tile: 8 }, Sand: { tile: 12 }, Granite: { tile: 8 }, Marble: { tile: 12 }, DiamondPlate: { tile: 4 },
-  CorrodedMetal: { tile: 8 }, Fabric: { tile: 4 }, Pebble: { tile: 10 }, Ice: { tile: 12 },
-  // 2026-11-30 [Studio]: the rest (ambientCG; CrackedLava generated, tools/gen-materials.py).
-  Slate: { tile: 12 }, Rock: { tile: 12 }, Basalt: { tile: 12 }, Sandstone: { tile: 12 }, Limestone: { tile: 12 },
-  CrackedLava: { tile: 16 }, Pavement: { tile: 16 }, Foil: { tile: 4 }, LeafyGrass: { tile: 8 }, Snow: { tile: 12 },
-  Mud: { tile: 12 }, Ground: { tile: 12 }, Asphalt: { tile: 12 }, Salt: { tile: 8 }, Glacier: { tile: 12 },
-  Cardboard: { tile: 4 }, Carpet: { tile: 6 }, CeramicTiles: { tile: 8 }, ClayRoofTiles: { tile: 8 }, RoofShingles: { tile: 8 },
-  Leather: { tile: 4 }, Plaster: { tile: 12 }, Rubber: { tile: 6 },
-};
-// ForceField is a shader (runtime/specialmats.js); other unlisted Roblox materials render as Plastic.
+// Textured materials and their tiles: runtime/materialtiles.js (shared with Terrain).
+// Unlisted Roblox materials render as Plastic.
+// Material ForceField (OURS, the look; not Roblox's hex scanlines): the part glows in its Color, see-through in the
+// middle and brighter and more solid at its edges (a fresnel term), with soft bands drifting across it in game time.
+// Transparency fades it as on any part. Added to a part's material only once it is ForceField.
+class ForceFieldLook extends MaterialPluginBase {
+  constructor(material, clock) {
+    super(material, 'ForceFieldLook', 210, { FORCEFIELDLOOK: false }, false);
+    this.on = false; this.clock = clock;
+    this.registerForExtraEvents = true; // (for hardBindForSubMesh: set before the plugin joins the material)
+    this._pluginManager._addPlugin(this);
+    this._enable(true);
+  }
+  set(on) { if (on !== this.on) { this.on = on; this.markAllDefinesAsDirty(); } }
+  prepareDefines(defines) { defines.FORCEFIELDLOOK = this.on; }
+  getClassName() { return 'ForceFieldLook'; }
+  getUniforms() { return { ubo: [{ name: 'ffTime', size: 1, type: 'float' }], fragment: '#ifdef FORCEFIELDLOOK\nuniform float ffTime;\n#endif' }; }
+  // The clock on every draw: the plain bind is skipped while the scene's cached material is this one, and the bands
+  // froze (on the low tier, with no glass image drawn between frames to force a rebind).
+  hardBindForSubMesh(ubo) { if (this.on) ubo.updateFloat('ffTime', this.clock()); }
+  bindForSubMesh(ubo) { this.hardBindForSubMesh(ubo); }
+  getCustomCode(type) {
+    if (type !== 'fragment') return null;
+    return { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: `#ifdef FORCEFIELDLOOK
+{
+  float ffF = pow(1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0), 2.0);
+  float ffB = 0.5 + 0.5 * sin(dot(vPositionW, vec3(1.0, 0.7, 0.4)) * 3.0 - ffTime * 2.0);
+  finalColor.rgb *= (0.5 + 1.5 * ffF) * (0.75 + 0.25 * ffB);
+  finalColor.a *= clamp(0.12 + 0.88 * ffF, 0.0, 1.0) * (0.65 + 0.35 * ffB);
+}
+#endif` };
+  }
+}
 
 // Decal faces: where each NormalId face sits on the unit box, and how to turn
 // a plane (which faces -Z) to lie on it. [position, rotation (x, y, z)].
@@ -108,7 +129,8 @@ export class World {
   constructor(scene, dm, shadows, { quality = 'high' } = {}) {
     this.scene = scene;
     this.texRes = TEXTURE_RES[quality] || '1k';
-    this.glass = new Glass(scene, { quality }); // see-through Glass refracting (runtime/specialmats.js)
+    this.glassScale = tier(quality).glassRefraction || 0;
+    this.glassMats = new Set(); // materials refracting the glass target
     this.dm = dm;
     this.shadows = shadows;
     this.parts = new Map(); // Instance -> { mesh, mat, agg, shape, decals, meshPart, special }
@@ -147,6 +169,9 @@ export class World {
       m.metallic = m.roughness = 1; // the map's values as they are
       m.emissiveColor = Color3.Black();
       this.studUVs(e.mesh, P.Size, T.tile);
+    } else if (P.Material === 'ForceField') {
+      m.albedoTexture = m.bumpTexture = m.metallicTexture = null;
+      m.albedoColor = color.scale(0.2); m.roughness = 0.4; m.metallic = 0; m.emissiveColor = color;
     } else {
       m.albedoTexture = m.bumpTexture = m.metallicTexture = null;
       m.albedoColor = color;
@@ -154,31 +179,75 @@ export class World {
       m.metallic = r.metallic;
       m.emissiveColor = r.emissive ? color.scale(r.emissive) : Color3.Black();
     }
+    const ff = P.Material === 'ForceField' && target === e.mesh;
+    if (ff || m.ffLook) (m.ffLook || (m.ffLook = new ForceFieldLook(m, () => this.dm.clock || 0))).set(ff);
     // A union showing its parts' own colours: they're in the vertex colours, the material stays white.
     if (target !== e.mesh && e.meshPart.colored) { m.albedoColor = Color3.White(); if (r.emissive) m.emissiveColor = Color3.White().scale(r.emissive * 0.5); }
     // A negated part shows as Studio shows it: pink and see-through.
     if (inst.ClassName === 'NegateOperation') { m.albedoColor = new Color3(1, 0.4, 0.75).toLinearSpace(); m.alpha = 0.5; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; }
+    else if (ff) { m.alpha = 0.999; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; } // blended: its alpha is the shader's
     else if (m.alpha !== 1) { m.alpha = 1; m.transparencyMode = null; }
     // An editable mesh can have bent (non-planar) faces whose triangles face either way: draw both sides, lit as such.
     if (target !== e.mesh) { m.backFaceCulling = false; m.twoSidedLighting = true; }
+    else if (ff || m.ffLook) { m.backFaceCulling = !ff; m.twoSidedLighting = ff; } // a ForceField glows as a shell: its far side shows through
     // An editable mesh with a TextureID (painted in the editor) shows the image as it is.
     if (target !== e.mesh && P.TextureID) {
       const mp = e.meshPart;
       if (mp.textureFor !== P.TextureID) { mp.textures = [new Texture(this.resolveUrl(P.TextureID), this.scene, false, false)]; mp.textureFor = P.TextureID; }
       m.albedoTexture = mp.textures[0]; m.albedoColor = Color3.White(); m.emissiveColor = Color3.Black();
     }
+    this.glassLook(inst, e, m);
     target.material = m;
-    this.shaderLook(inst, e);
   }
-  // Glass (refraction) and ForceField (a glow): runtime/specialmats.js. Both read Transparency, so
-  // visibility() calls this too. Only a part's own box-like mesh (not a file's materials).
-  shaderLook(inst, e) {
-    const P = inst.props, m = e.mat, mesh = e.meshPart || e.special ? null : e.mesh;
-    if (!m || !mesh) return false;
-    forceFieldLook(this.scene, m, P.Material === 'ForceField', P.Transparency);
-    if (P.Material === 'Glass') return this.glass.wear(mesh, m, P.Transparency, Math.min(P.Size.x, P.Size.y, P.Size.z));
-    this.glass.release(mesh, m);
-    return false;
+  // See-through Glass (0 < Transparency < 1) on a tier with glassRefraction: drawn opaque, showing the scene behind it
+  // bent through its thickness (an image of the opaque scene, glassTarget), Transparency of it and the rest the part's
+  // own surface; as in Roblox, other see-through things behind Glass don't show through it. Lower tiers, and MeshParts
+  // and SpecialMeshes: blended by Transparency as any part. OURS: index of refraction 1.2, thickness the part's
+  // thinnest side up to 1 stud; Color doesn't tint what's seen through (Roblox blends, so neither do we).
+  refracting(inst, e) {
+    const P = inst.props;
+    return this.glassScale > 0 && P.Material === 'Glass' && P.Transparency > 0 && P.Transparency < 1 && !e.meshPart && !e.special && inst.ClassName !== 'NegateOperation';
+  }
+  glassLook(inst, e, m = e.mat) {
+    if (!m) return;
+    const on = this.refracting(inst, e), ss = m.subSurface;
+    if (!on && !m.glass) return;
+    const was = m.glass;
+    m.glass = on;
+    if (was !== on && !e.meshPart && !e.special) e.mesh.visibility = on ? 1 : 1 - inst.props.Transparency; // (a Material or tier change)
+    ss.isRefractionEnabled = on;
+    if (on) {
+      const P = inst.props;
+      ss.refractionTexture = this.glassTarget();
+      ss.refractionIntensity = P.Transparency;
+      ss.volumeIndexOfRefraction = 1.2;
+      ss.useAlbedoToTintRefraction = false;
+      ss.minimumThickness = 0; ss.maximumThickness = Math.min(1, P.Size.x, P.Size.y, P.Size.z); ss.useThicknessAsDepth = true;
+      this.glassMats.add(m);
+    } else { ss.refractionTexture = null; this.glassMats.delete(m); }
+    this.glassActive();
+  }
+  // The opaque scene as the camera sees it, for Glass to refract: one shared image, glassScale of the screen, drawn
+  // each frame only while some Glass refracts.
+  glassTarget() {
+    if (!this.glassRT) {
+      const rt = this.glassRT = new RenderTargetTexture('glassScene', { ratio: this.glassScale }, this.scene, false, undefined, Constants.TEXTURETYPE_HALF_FLOAT);
+      rt.ignoreCameraViewport = true;
+      rt.gammaSpace = false;
+      rt.disableImageProcessing = true;
+      rt.renderParticles = rt.renderSprites = true;
+      rt.renderListPredicate = mesh => mesh.isEnabled() && mesh.isVisible && mesh.visibility >= 1 && !(mesh.material && (mesh.material.glass || mesh.material.needAlphaBlendingForMesh?.(mesh)));
+      rt.clearColor = this.scene.clearColor.clone();
+      rt.onBeforeBindObservable.add(t => { this.scene.clearColor.toLinearSpaceToRef(t.clearColor); t.clearColor.a = 0; });
+    }
+    return this.glassRT;
+  }
+  glassActive() {
+    const rt = this.glassRT, list = this.scene.customRenderTargets;
+    if (!rt) return;
+    const want = this.glassMats.size > 0, has = list.includes(rt);
+    if (want && !has) list.push(rt);
+    else if (!want && has) list.splice(list.indexOf(rt), 1);
   }
   // One set of textures per material, shared by every part that uses it.
   materialTextures(name) {
@@ -327,7 +396,8 @@ export class World {
       mp.inst && mp.inst.dispose(); mp.fit && mp.fit.dispose(); (mp.textures || []).forEach(t => t.dispose());
       for (const m of own) m.dispose(false, true, true);
     }
-    if (p) { this.glass.release(p.mesh, p.mat); this.dropSpecial(p); p.agg && p.agg.dispose(); (p.decals || []).forEach(d => { d.material && d.material.dispose(true, true); d.dispose(); }); p.mat && p.mat.dispose(); p.mesh.dispose(); this.parts.delete(inst); }
+    if (p && p.mat && this.glassMats.delete(p.mat)) this.glassActive(); // the last refracting Glass gone: stop drawing the scene image
+    if (p) { this.dropSpecial(p); p.agg && p.agg.dispose(); (p.decals || []).forEach(d => { d.material && d.material.dispose(true, true); d.dispose(); }); p.mat && p.mat.dispose(); p.mesh.dispose(); this.parts.delete(inst); }
     if (this.compounds.has(inst)) this.compound(inst); // a loose assembly's root left: its body goes
     for (const c of inst.children) this.removed(c);
   }
@@ -490,7 +560,13 @@ export class World {
   /** A new fidelity tier: MeshParts of a multi-resolution model reload at its texture resolution
    *  (and the other resolutions' files are let go). */
   setTier(name) {
-    this.terrain.setTier(name); this.glass.setTier(name);
+    this.terrain.setTier(name);
+    const g = tier(name).glassRefraction || 0;
+    if (g !== this.glassScale) {
+      this.glassScale = g;
+      if (this.glassRT) { const list = this.scene.customRenderTargets; if (list.includes(this.glassRT)) list.splice(list.indexOf(this.glassRT), 1); this.glassRT.dispose(); this.glassRT = null; }
+      for (const [inst, e] of this.parts) if (e.mat && (e.mat.glass || inst.props.Material === 'Glass')) { this.glassLook(inst, e); this.visibility(inst, e); }
+    }
     const res = TEXTURE_RES[name] || '1k';
     if (res === this.texRes) return;
     this.texRes = res;
@@ -721,8 +797,8 @@ export class World {
       for (const m of e.special.render) { m.visibility = 1 - P.Transparency; m.isVisible = on; }
       return;
     }
-    // See-through Glass shows the scene behind by refraction, so the mesh itself is drawn whole.
-    e.mesh.visibility = this.shaderLook(inst, e) ? 1 : 1 - P.Transparency;
+    this.glassLook(inst, e);
+    e.mesh.visibility = e.mat && e.mat.glass ? 1 : 1 - P.Transparency; // (refracting Glass shows through by its refraction)
     e.mesh.isVisible = P.Transparency < 1 && this.inWorkspace(inst);
   }
 
@@ -819,7 +895,7 @@ export class World {
         if (e.meshPart) { this.transform(inst, e); return this.body(inst, e); }
         if (inst.ClassName === 'WedgePart' || inst.props.Shape === 'Wedge' || inst.props.Shape === 'Cylinder' || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)
         this.transform(inst, e); this.decals(inst, e); if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); if (e.special) this.placeSpecial(inst, e);
-        if (inst.props.Material === 'Glass') this.shaderLook(inst, e); // (its thickness)
+        if (inst.props.Material === 'Glass') this.glassLook(inst, e); // (its thickness)
         return this.body(inst, e);
       case 'Shape': case 'Style': return this.build(inst);
       case 'CanCollide': case 'Anchored': e.moving = false; return this.body(inst, e);
