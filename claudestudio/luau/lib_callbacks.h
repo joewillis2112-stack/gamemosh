@@ -420,6 +420,33 @@ function lib.methods.BindReceiptHandler(self, kind, handler, filter)
   return conn
 end
 
+-- DataModel:BindToClose(fn): "Bound functions are called in parallel and run at the same time", each passed an
+-- Enum.CloseReason (classes/DataModel.yaml); the engine fires __Close as the session ends (DataModel:close).
+local closeFns, closeHooked = {}, false
+function lib.methods.BindToClose(self, fn)
+  member(self, "DataModel", "BindToClose")
+  if type(fn) ~= "function" then error("BindToClose: function expected", 2) end
+  table.insert(closeFns, fn)
+  if not closeHooked then
+    closeHooked = true
+    self.__Close:Connect(function(reason) for _, f in ipairs(table.clone(closeFns)) do task.spawn(f, reason) end end)
+  end
+end
+
+-- task.synchronize / task.desynchronize (libraries/task.yaml): "Only scripts which are descendants of an Actor may call
+-- this method. If a script outside of an Actor calls this method, an error will be raised." Here every script runs in
+-- the serial phase and there's no parallel one (OURS), so inside an Actor both return at once. A ModuleScript may call
+-- them when "required by a script that is a descendant of an Actor": OURS, a ModuleScript is let through (who required
+-- it isn't known here).
+local function actorOnly(name)
+  local ok, env = pcall(getfenv, 3)
+  local s = ok and type(env) == "table" and env.script
+  if typeof(s) == "Instance" and (s:IsA("ModuleScript") or s:FindFirstAncestorWhichIsA("Actor")) then return end
+  error(name .. " can only be called from a script that is a descendant of an Actor", 3)
+end
+function lib.synchronize() actorOnly("task.synchronize") end
+function lib.desynchronize() actorOnly("task.desynchronize") end
+
 -- MessagingService (classes/MessagingService.yaml): this one server is the whole game, so a message goes to this
 -- server's subscribers (UNSURE that Roblox hands a server its own messages), the next frame. Topics are "1-80
 -- characters"; "Size of message: 1kB" (as JSON here, OURS). The callback gets { Data = the message, Sent = "Unix time in

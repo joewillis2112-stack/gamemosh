@@ -42,6 +42,7 @@ import { Overhead } from './runtime/overhead.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
 import { Purchases } from './runtime/purchases.js';
+import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
@@ -243,6 +244,10 @@ async function main() {
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
   const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
+  const disconnect = new Disconnect(dm, gui.root); // Player:Kick's notice; the game stops (runtime/disconnect.js)
+  // Input marks the player active (Player.Idled, runtime/players.js); the page going away ends the session (BindToClose).
+  for (const ev of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']) addEventListener(ev, () => { dm.lastActive = dm.clock || 0; }, { passive: true, capture: true });
+  addEventListener('pagehide', () => { dm.close('Unknown'); vm.flush(); });
   vm.run('SetCore', SETCORE_SCRIPT);
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
@@ -276,6 +281,7 @@ async function main() {
     world.prePhysics(); // the joint graph current, welded assemblies' bodies built
   };
   const tick = dt => {
+    if (dm.kicked) return; // (Player:Kick: the session has ended)
     t += dt;
     framePhysics = false;
     input.update(); // the camera's mouse lock, GetMouseDelta's frame
@@ -353,7 +359,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

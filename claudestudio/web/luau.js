@@ -11,14 +11,14 @@ export async function startLuau(createLuau, dm, log = console.log, { runScripts 
   dm.onFire = (ref, args, id) => queue.push([ref, args, id]);
   // Script instances run where Roblox runs them (one local session plays both
   // sides): a Script under Workspace or ServerScriptService; a LocalScript
-  // under a PlayerGui, Backpack, PlayerScripts or a player's Character. Each
+  // under a PlayerGui, Backpack, PlayerScripts, ReplicatedFirst or a player's Character. Each
   // starts once, at the next resumption point (Roblox defers script starts too).
   const starting = [];
   const runsHere = s => {
     const local = s.ClassName === 'LocalScript';
     for (let a = s.parent; a; a = a.parent) {
       if (!local && (a === dm.workspace || a.ClassName === 'ServerScriptService')) return true;
-      if (local && ['PlayerGui', 'Backpack', 'PlayerScripts'].includes(a.ClassName)) return true;
+      if (local && ['PlayerGui', 'Backpack', 'PlayerScripts', 'ReplicatedFirst'].includes(a.ClassName)) return true; // (ReplicatedFirst's run first: before the game has loaded)
       if (local && a.ClassName === 'Model' && a.parent === dm.workspace && dm.service('Players').children.some(p => p.props.Character === a)) return true;
     }
     return false;

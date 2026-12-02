@@ -656,7 +656,6 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - VRService, HapticService, GamepadService, AnalyticsService.
       - **StarterGear:** a Player child, copied into the Backpack on each spawn.
       - **Not yet:**
-        - the editor panel for the store
         - translators and LocalizationTables
         - GetUserBadgesAsync (needs DateTime)
         - LogService's structured error table and Logger
@@ -664,6 +663,52 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - MemoryStoreService
         - TextChatService and Chat
       - **Tests:** `test/platform.test.mjs` (45; mutation-checked on receipt resolution and auto-acknowledge), `test/scenarios/purchases.mjs` (desktop and phone goldens).
+    - [Studio] **Random and DateTime (2026-12-01)** (`luau/time_types.h`, from creator-docs datatypes/Random.yaml and DateTime.yaml). Neither existed: a probe of the VM's globals found `Random`, `DateTime`, `Axes`, `Faces`, `Vector3int16`, `Region3int16`, `ypcall` and `elapsedTime` missing. `Random.new()` alone is in a large share of Roblox scripts.
+      - **Random:**
+        - new(seed?): the seed is rounded down; with none, an entropy seed.
+        - NextInteger: truncates both ends toward zero, swaps them if needed; inclusive.
+        - NextNumber: inclusive. NextUnitVector: uniform on the sphere.
+        - Shuffle: a raw Fisher-Yates shuffle; nil holes are an error.
+        - Clone.
+        - The generator is Luau's own PCG32 (UNSURE that Roblox's draws the same sequence for a seed).
+      - **DateTime:**
+        - now, fromUnixTimestamp(Millis), fromUniversalTime / fromLocalTime (rollover, rounding down, invalid dates error), fromIsoDate (Z, fractions, offsets; nil on failure).
+        - UnixTimestamp(Millis), ToUniversalTime / ToLocalTime, ToIsoDate (round-trips).
+        - FormatUniversalTime / FormatLocalTime with every composite and elemental token. en-us only (OURS: other locales format as en-us).
+        - Years 1400-9999. Equality by milliseconds.
+      - **Globals:**
+        - `ypcall` (pcall), `elapsedTime`.
+        - `collectgarbage` ("count" only, as Roblox's sandbox).
+        - `debug.profilebegin` / `profileend` / `setmemorycategory` / `resetmemorycategory` (no profiler: accepted).
+        - `printidentity` (identity 2, UNSURE), `version` ("0.0.0.0").
+        - `task.synchronize` / `desynchronize`: they error outside an Actor; inside one they return at once (everything runs serially).
+        - The `Actor` class (a Model; its messages not yet).
+      - **Not yet:**
+        - DateTime crossing to the engine (GetUserBadgesAsync); other locales' formats.
+        - From `tools/global-gaps.mjs` (rare in scripts): Axes, Faces, Vector2int16 / Vector3int16 / Region3int16, Content, User, SharedTable, Instance.fromExisting, the curve keys, `settings()`, `stats()`, `loadstring` (disabled by default in Roblox too), debug.getmemorycategory, coroutine.finally, utf8.graphemes / nfc / nfd, the buffer vector functions.
+      - **Tests:** `test/datatypes.test.mjs` (35; local times checked in New York's zone, in summer and winter).
+    - [Studio] **Members most games call, batch C (2026-12-01)** (`tools/api-gaps.mjs` on the classes every game uses, plus a probe of DataModel and Player against the API dump).
+      - **DataModel:**
+        - IsLoaded (true) and Loaded: nearly every LocalScript waits on them, and this used to error.
+        - FindService (nil until made; an error for a non-service); getService / service (deprecated aliases; method calls now follow class aliases).
+        - ServiceAdded; Close.
+        - BindToClose: its functions run "in parallel" with an Enum.CloseReason when the page goes away (dm.close on pagehide). OURS: a closing page can't wait 30 s.
+      - **Player:**
+        - Kick: the local player's session stops behind a notice in our own look (`runtime/disconnect.js`). Another player leaves (PlayerRemoving). Messages are 500 bytes at most.
+        - DistanceFromCharacter, HasAppearanceLoaded, and CharacterAppearanceLoaded (after CharacterAdded).
+        - ClearCharacterAppearance (accessories, BodyColors), Move, IsVerified (false, as in Studio), RequestStreamAroundAsync, LoadCharacterAsync.
+        - CharacterAppearanceId, ReplicationFocus, HasVerifiedBadge, `userId`.
+        - Idled: 2 minutes after the last input, then every 30 s.
+        - Chatted and OnTeleport events (nothing fires them yet).
+      - **ReplicatedFirst:** RemoveDefaultLoadingScreen (nothing to remove); its LocalScripts now run (web/luau.js), as custom loading screens need.
+      - **TextService:** FilterStringAsync gives a TextFilterResult (the text unfiltered: no filter here; errors for a user not in the server; GetChatForUserAsync is "").
+      - **Not yet:** LoadCharacterWithHumanoidDescription, clothing classes (Shirt, Pants), the Players avatar lookups (GetHumanoidDescriptionFromUserIdAsync and the like), BanAsync.
+      - **Tests:** `test/coremembers.test.mjs` (19), `test/scenarios/session.mjs` (appearance events, Idled, BindToClose on close, the Kick notice golden).
+    - [Studio] **The editor's Store panel (2026-12-01)** (`web/editor/store.js`): the place's developer products, passes and badges.
+      - **Layout:** Store on the toolbar opens it where the Toolbox opens (one closes the other). Three tabs; a card per item: id, name, price or enabled, description, icon.
+      - **Editing:** Add (the next free id: 1001, 2001, 3001 and on), Remove. Every change is one undo step (History `custom`). Ids must be whole numbers above 0, each used once.
+      - **Forget test purchases:** clears Play's test purchases and awarded badges from this browser, and leaves its data stores alone.
+      - **Tests:** `test/store.test.mjs` (15), `test/scenarios/editor-store.mjs` (desktop and phone, real clicks and typing, a golden).
     - [Studio] **Drawn constraints (2026-11-28).** Constraint.Color (a BrickColor; UNSURE: its default, Medium stone grey here) and Visible: a Visible rope, rod or spring is drawn as a tube of its Thickness in its Color (`web/runtime/constraintdraw.js`), rebuilt each frame from its attachments. A rope hangs as a catenary of its Length when slack (OURS: Roblox doesn't document its drawn sag), straight when taut, folding when one end is straight above the other; a spring is a helix of Coils (0 to 8) turns of Radius. Other constraints aren't drawn (OURS). Tests: `test/constraintdraw.test.mjs` (the rope's length, ends and catenary shape from its own points; the spring's turns and radius; 3 of 3 mutations caught), `constraints.mjs` (drawn sag, rod, coils, Color, Visible false, destroyed; golden `constraints-drawn`, now with shots in the suite).
     - [Studio] PlaneConstraint (2026-11-28): Attachment1 kept on the plane through Attachment0 whose normal is its primary axis ("Both parent assemblies remain free to translate and rotate unless otherwise constrained"): a 6DoF joint with only that axis locked. `constraints.mjs`: a block thrown along the plane and across it, and spun, keeps to the plane exactly (z 200.000), slides 2.50, falls freely and turns 1.50 rad in half a second.
     - Not yet: a Motor's DesiredAngle/MaxVelocity driving CurrentAngle, BreakJointsOnDeath, the character's parts drawn as themselves (a script's Transparency or Color on them), a script setting Transform (overwritten next frame), the editor's move tool on welded parts (it moves the whole assembly, as a CFrame set; UNSURE whether Studio's drag does).

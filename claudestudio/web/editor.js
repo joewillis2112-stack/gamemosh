@@ -38,6 +38,7 @@ import { SOLID_COMMANDS } from './editor/solid.js';
 import { ImageEditor } from './editor/imageeditor.js';
 import { VectorEditor } from './editor/vectoreditor.js';
 import { Toolbox } from './editor/toolbox.js';
+import { StorePanel } from './editor/store.js';
 import { ScriptEditor } from './editor/scripteditor.js';
 import { LIBRARY_PROBE, parseLibraries } from './editor/completions.js';
 import { creatableClasses } from './datamodel.js';
@@ -192,6 +193,7 @@ async function main() {
   paintTools.onVector = () => vectorEditor.open(); // the Paint bar's Vector… button
   // The Toolbox: free models (assets/library, through the asset gate) inserted at their real size.
   const toolbox = new Toolbox({ panel: document.getElementById('toolbox'), commands });
+  const store = new StorePanel({ panel: document.getElementById('store'), dm, history: commands.history }); // the place's products, passes and badges
   camera.busy = () => gizmos.dragging || modal.active || !!edit.modal || !!edit.dragging || !!anim.drag || terrainTools.painting || paintTools.painting;
   // The point under a screen position (for orbiting and the wheel).
   const pickPoint = (x, y) => { const h = scene.pick(x, y, m => !!(m.metadata && m.metadata.instance) && m.isVisible, false, camera.cam); return h && h.hit ? h.pickedPoint : null; };
@@ -238,9 +240,13 @@ async function main() {
     play: () => { scriptEditor.close(); sessionStorage.setItem('studio.place', JSON.stringify(savePlace(dm))); const p = new URLSearchParams(q); p.set('place', 'session'); p.set('from', 'editor'); location.href = 'play.html?' + p; },
     save: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(savePlace(dm), null, 1)], { type: 'application/json' })); a.download = 'place.json'; a.click(); URL.revokeObjectURL(a.href); },
     open: () => document.getElementById('openFile').click(),
-    toolbox: () => toolbox.toggle(),
+    // The Toolbox button opens the Toolbox, or closes it or the Store (which opens from the Toolbox, in its place).
+    toolbox: () => { if (!store.panel.hidden) store.close(); else toolbox.toggle(); },
   };
-  toolbox.onState = on => ui.querySelector('[data-act=toolbox]').classList.toggle('on', on);
+  const lightToolbox = () => ui.querySelector('[data-act=toolbox]').classList.toggle('on', !toolbox.panel.hidden || !store.panel.hidden);
+  toolbox.onState = lightToolbox; store.onState = lightToolbox;
+  toolbox.onStore = () => { toolbox.close(); store.open(); };
+  store.onBack = () => toolbox.open();
   document.getElementById('openFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     const file = JSON.parse(await f.text());
@@ -296,7 +302,7 @@ async function main() {
   await scene.whenReadyAsync();
   setTool('select');
   window.editor = {
-    dm, vm, world, scene, R, graphics, camera, commands, gizmos, explorer, properties, lighting, particles, ribbons, highlights, styles, setTool, instanceAt, actions, modal, edit, anim, rigs, terrainTools, paintTools, solid, imageEditor, vectorEditor, scriptEditor, toolbox, V3, C3, CF, ready: true,
+    dm, vm, world, scene, R, graphics, camera, commands, gizmos, explorer, properties, lighting, particles, ribbons, highlights, styles, setTool, instanceAt, actions, modal, edit, anim, rigs, terrainTools, paintTools, solid, imageEditor, vectorEditor, scriptEditor, toolbox, store, V3, C3, CF, ready: true,
     frames(n) { for (let i = 0; i < n; i++) scene.render(); },
   };
   // Back from Play by an Output link (?open=Service.Path.Script&line=N): open that script at that line.
