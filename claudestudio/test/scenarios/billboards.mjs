@@ -47,7 +47,7 @@ export default async function (t) {
   await view([6, 4, 0], 40);
   const n2 = await meas('Tag');
   check(n1 && n2 && n1.shown && Math.abs(n1.box[2] - 120) < 0.5 && Math.abs(n2.box[2] - 120) < 0.5 && Math.abs(n1.box[3] - 30) < 0.5, `a name tag in pixels keeps 120 x 30 at ${n1 && n1.dist.toFixed(0)} and ${n2 && n2.dist.toFixed(0)} studs (${n1 && n1.box[2].toFixed(1)}, ${n2 && n2.box[2].toFixed(1)})`);
-  await run(`workspace.Merchant.Humanoid:MoveTo(Vector3.new(6, 0, -10))`);
+  await run(`workspace.Merchant.Humanoid:MoveTo(Vector3.new(-4, 0, 0))`); // across the view (straight away from the camera it hardly moves on screen)
   await t.sim(20);
   const n3 = await meas('Tag');
   const c3 = n3 && [n3.box[0] + n3.box[2] / 2, n3.box[1] + n3.box[3] / 2];
