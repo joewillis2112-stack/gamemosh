@@ -78,8 +78,10 @@ const api = {
     // A shader that failed to compile draws a fallback: never compare or save a golden of that.
     if (logs.some(l => SHADER_ERROR.test(l))) { console.log(`golden ${name}: not compared or saved, a shader failed to compile`); mismatches.push(name); return; }
     const buf = await page.screenshot({ timeout: 300000 });
-    const r = checkGolden(path.join('goldens/play', name + variant + '.png'), buf, { update: args.includes('--update'), diffBase: path.join(outDir, name + variant), text: !!opts.text });
-    if (r.saved) console.log('golden saved', name);
+    const accept = process.env.GOLDEN_ACCEPT_REGION ? process.env.GOLDEN_ACCEPT_REGION.split(',').map(n => +n * (phone ? 2 : 1)) : null; // (CSS px)
+    const r = checkGolden(path.join('goldens/play', name + variant + '.png'), buf, { update: args.includes('--update'), diffBase: path.join(outDir, name + variant), text: !!opts.text, region: accept });
+    if (r.region) console.log(`golden ${name} re-saved: ${(r.frac * 100).toFixed(3)}% pixels differ, all but ${(r.outside * 100).toFixed(3)}% inside GOLDEN_ACCEPT_REGION`);
+    else if (r.saved) console.log('golden saved', name);
     else { console.log(`golden ${name}: ${(r.frac * 100).toFixed(3)}% pixels differ, mean ${r.mean.toFixed(3)}/255`); if (!r.ok) mismatches.push(name); }
   },
   async eval(fn, arg) { return page.evaluate(fn, arg); },

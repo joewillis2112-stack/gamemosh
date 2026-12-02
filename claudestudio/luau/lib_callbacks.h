@@ -473,5 +473,32 @@ function lib.methods.PublishAsync(self, topic, message)
   task.wait()
   if ev then ev:Fire({ Data = data, Sent = os.time() }) end
 end
-return lib
+-- loadstring(contents, chunkname?) (globals/LuaGlobals.yaml): "disabled by default"; ServerScriptService's
+-- LoadStringEnabled "Toggles whether or not the loadstring function can be used by server scripts". Here a server
+-- script is a Script (not a LocalScript), or a ModuleScript outside the client's places (OURS: who required
+-- it isn't known here). Otherwise, as Roblox's: nil, "loadstring() is not available". The function's environment is
+-- the calling script's. stats(): "Returns the Stats service" (deprecated).
+local compile = __studio_compile
+local CLIENT_PLACES = { "StarterPlayer", "StarterGui", "StarterPack", "ReplicatedFirst", "Players" }
+local function serverScript(s)
+  if typeof(s) ~= "Instance" then return true end -- (no script: the engine's own)
+  if s:IsA("LocalScript") then return false end
+  if s:IsA("Script") then return true end
+  if s:IsA("ModuleScript") then
+    for _, name in ipairs(CLIENT_PLACES) do local c = game:FindService(name) if c and s:IsDescendantOf(c) then return false end end
+    return true
+  end
+  return false
+end
+function lib.loadstring(contents, chunkname)
+  if type(contents) ~= "string" then error("invalid argument #1 to 'loadstring' (string expected, got " .. typeof(contents) .. ")", 2) end
+  if chunkname ~= nil and type(chunkname) ~= "string" then error("invalid argument #2 to 'loadstring' (string expected, got " .. typeof(chunkname) .. ")", 2) end
+  local env = getfenv(2) -- (the caller's: level 1 is this function)
+  if type(env) ~= "table" then env = getfenv(0) end
+  local sss = game:FindService("ServerScriptService")
+  if not (sss and sss.LoadStringEnabled) or not serverScript(env.script) then return nil, "loadstring() is not available" end
+  return compile(contents, chunkname, env)
+end
+function lib.stats() return game:GetService("Stats") end
+-- (binding.cpp appends lib_chat.h, then "return lib")
 )LUA";

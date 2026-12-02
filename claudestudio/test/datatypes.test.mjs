@@ -109,6 +109,58 @@ check(said('rt')[0] === '1591870500123', 'ToIsoDate round-trips through fromIsoD
 check(/^false.* 1400-01-01T00:00:00Z$/.test(said('range')[0] || ''), `out of range (before 1400) errors; the earliest is 1400-01-01 (${said('range')[0]})`);
 check(/^false.*false/.test(said('ro')[0] || ''), 'members are read-only; an unknown member errors');
 check(said('globals')[0] === 'true number true', `ypcall is pcall; elapsedTime (${said('globals')[0]})`);
+// Axes, Faces, Vector3int16, Vector2int16, Region3int16 (luau/int16_types.h; datatypes/*.yaml).
+run(`local a = Axes.new(Enum.Axis.X, Enum.NormalId.Top)
+print("axes", typeof(a), a.X, a.Y, a.Z, a.Left, a.Right, a.Top, a.Bottom, a.Front, tostring(a), Axes.new() == Axes.new(), a == Axes.new(Enum.NormalId.Left, Enum.Axis.Y))
+local f = Faces.new(Enum.NormalId.Front, Enum.NormalId.Left, "junk", 5)
+print("faces", typeof(f), f.Front, f.Left, f.Right, f.Top, tostring(f), pcall(function() return f.X end))
+local v = Vector3int16.new(1.9, -2.5, 32768)
+print("v3i", typeof(v), v.X, v.Y, v.Z, tostring(Vector3int16.new(1, 2, 3) + Vector3int16.new(10, 20, 30)), tostring(Vector3int16.new(7, -7, 9) / Vector3int16.new(2, 2, 0)))
+print("v3i2", tostring(Vector3int16.new(7, -7, 3) / 2), tostring(2 * Vector3int16.new(1, 2, 3)), tostring(Vector3int16.new(32767, 0, 0) + Vector3int16.new(1, 0, 0)), Vector3int16.new(1, 2, 3) == Vector3int16.new(1, 2, 3), pcall(function() return Vector3int16.new() + 1 end))
+local w = Vector2int16.new(5, -3)
+print("v2i", typeof(w), w.X, w.Y, tostring(w - Vector2int16.new(1, 1)), tostring(w * Vector2int16.new(2, 3)))
+local r = Region3int16.new(Vector3int16.new(0, 0, -3), Vector3int16.new(4, 4, 4))
+print("r3i", typeof(r), tostring(r.Min), tostring(r.Max), tostring((r.Max + r.Min) / 2), pcall(function() r.Min = Vector3int16.new() end))`);
+check(said('axes')[0] === 'Axes true true false true true true true false X, Y true true', `Axes: Enum.Axis and NormalIds (converted to their axis); faces share their axis (${said('axes')[0]})`);
+check(/^Faces true true false false Left, Front false/.test(said('faces')[0] || ''), `Faces: the NormalIds passed; anything else ignored (${said('faces')[0]})`);
+check(said('v3i')[0] === 'Vector3int16 1 -3 -32768 11, 22, 33 3, -4, 0', `Vector3int16: rounded down, 32768 overflows to -32768; + and / (rounded down) (${said('v3i')[0]})`);
+check(/^3, -3, 1 2, 4, 6 -32768, 0, 0 true false/.test(said('v3i2')[0] || ''), `by a number: / rounded toward zero, * commutative; overflow wraps; equality; + a number errors (${said('v3i2')[0]})`);
+check(said('v2i')[0] === 'Vector2int16 5 -3 4, -4 10, -9', `Vector2int16 (${said('v2i')[0]})`);
+check(/^Region3int16 0, 0, -3 4, 4, 4 2, 2, 0 false/.test(said('r3i')[0] || ''), `Region3int16: Min, Max, the docs' centre; read-only (${said('r3i')[0]})`);
+// loadstring, stats, debug.getmemorycategory, utf8 normalising and graphemes, buffer vectors (luau/more_globals.h,
+// lib_callbacks.h; globals/LuaGlobals.yaml, libraries/*.yaml).
+run(`print("ls0", loadstring("return 1"))
+game:GetService("ServerScriptService").LoadStringEnabled = true
+x = 5
+local f = loadstring("return x * 2")
+local bad, err = loadstring("return +")
+local g = loadstring("error('boom')", "mychunk")
+print("ls1", typeof(f), f(), bad, string.find(err, '[string "return +"]', 1, true) ~= nil, select(2, pcall(g)))
+game:GetService("ServerScriptService").LoadStringEnabled = false
+print("stats", stats() == game:GetService("Stats"), stats().ClassName)
+debug.setmemorycategory("Inventory")
+print("memcat", debug.getmemorycategory())
+debug.resetmemorycategory()
+local e1 = utf8.char(0xE9)
+local d = utf8.nfdnormalize(e1)
+print("nf", #e1, #d, utf8.nfcnormalize(d) == e1, utf8.nfcnormalize("plain") == "plain")
+local s = "a" .. utf8.char(0x1F44D, 0x1F3FD) .. "b" .. "e" .. utf8.char(0x301)
+local parts = {} for i, j in utf8.graphemes(s) do table.insert(parts, i .. "-" .. j) end
+local tail = {} for i, j in utf8.graphemes(s, -3) do table.insert(tail, i .. "-" .. j) end
+print("graph", table.concat(parts, " "), table.concat(tail, " "))
+local b = buffer.create(12)
+buffer.writevectorf32x3(b, 0, Vector3.new(1, 2, 3))
+local v = buffer.readvectorf32x3(b, 0)
+buffer.writevectorf32x2(b, 0, Vector3.new(7, 8, 9))
+local w, u = buffer.readvectorf32x3(b, 0), buffer.readvectorf32x2(b, 4)
+print("bufv", v.X, v.Y, v.Z, w.X, w.Y, w.Z, u.X, u.Y, u.Z, pcall(buffer.readvectorf32x3, b, 4))`);
+check(said('ls0')[0] === 'nil loadstring() is not available', `loadstring is off by default (${said('ls0')[0]})`);
+check(/^function 10 nil true \[string "mychunk"\]:1: boom$/.test(said('ls1')[0] || ''), `LoadStringEnabled: compiled in the caller's environment; a syntax error is nil and the message; the chunk name in errors (${said('ls1')[0]})`);
+check(said('stats')[0] === 'true Stats', `stats() is the Stats service (${said('stats')[0]})`);
+check(said('memcat')[0] === 'Inventory', `debug.getmemorycategory (${said('memcat')[0]})`);
+check(said('nf')[0] === '2 3 true true', `utf8.nfdnormalize decomposes é; nfcnormalize composes it back (${said('nf')[0]})`);
+check(said('graph')[0] === '1-1 2-9 10-10 11-13 11-13', `utf8.graphemes: a skin-toned emoji and a combining accent are one cluster each; negative i counts from the end (${said('graph')[0]})`);
+check(/^1 2 3 7 8 3 8 3 0 false .*out of bounds/.test(said('bufv')[0] || ''), `buffer vectors: x3 round trip; x2 leaves Z; out of range errors (${said('bufv')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

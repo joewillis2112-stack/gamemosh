@@ -642,6 +642,10 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] Before adding a member found in the API dump, check its `Security`. ReplicatedFirst's IsDefaultLoadingGuiRemoved and five siblings are RobloxScriptSecurity: Roblox's own scripts only. I built them, then removed them. Only `"None"` is for game scripts.
   - [Studio] Class `aliases` (deprecated names, e.g. Player.userId) were applied on property reads and writes but not on method calls: the host's `call` used the raw name. `game:getService` failed until `call` looked through the aliases too.
   - [Studio] A Luau rebuild (emscripten) and a batch of Node tests, run while the full suite runs, slow the suite a lot: suite 46 was at run 38 of 150 after half an hour. Write code while a suite runs, but hold rebuilds and test batches for the gaps between runs.
+  - [Studio] The editor's toolbar has no room left: `editor-paint-more.mjs` checks it's at most 1280 px on a desktop, and a Store button made it 1303 px. Suite 47 failed: that check, and every editor golden (the toolbar shifted). A new editor panel opens from an existing one (the Store from the Toolbox panel), not from a new toolbar button.
+  - [Studio] A new piece of UI the player always draws (the chat button) moves every play golden. `GOLDEN_ACCEPT_REGION=x0,y0,x1,y1` (CSS px; tools/golden.mjs, play.mjs) re-saves a golden only when everything outside that box still matches. Use it for one-box changes, and review a few of the re-saved images.
+  - [Studio] In Luau a call in the middle of an argument list keeps only its first value: `print(pcall(f), x)` prints `false x`, without the error. Put `pcall` last in a print a test reads.
+  - [Studio] Events fire deferred (web/luau.js: the queue runs when the running script yields or ends). A handler connected to SendingMessage runs at SendAsync's own yield, after the engine's synchronous callbacks. Write expected orders that way.
 
 ## 5. Ways to work that held up
 

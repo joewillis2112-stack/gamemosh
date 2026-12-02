@@ -6,7 +6,7 @@ import '@babylonjs/core/Physics/v2/physicsEngineComponent.js';
 import '@babylonjs/core/Physics/joinedPhysicsEngineComponent.js';
 import HavokPhysics from '@babylonjs/havok';
 import { createRenderer, createSkybox } from './render.js';
-import { DataModel, baseplateLighting, C3, V3, endWalk, checkPaths } from './datamodel.js';
+import { DataModel, baseplateLighting, C3, V3, endWalk, checkPaths, statsTick } from './datamodel.js';
 import { walkStep } from './runtime/walk.js';
 import { Npcs } from './runtime/npcs.js';
 import { loadPlace } from './placefile.js';
@@ -39,6 +39,7 @@ import { LegacyEffects } from './runtime/legacyeffects.js';
 import { Prompts } from './runtime/prompts.js';
 import { PromptUI } from './runtime/promptui.js';
 import { Overhead } from './runtime/overhead.js';
+import { ChatUI } from './runtime/chat.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
 import { Purchases } from './runtime/purchases.js';
@@ -247,6 +248,13 @@ async function main() {
   for (const ev of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']) addEventListener(ev, () => { dm.lastActive = dm.clock || 0; }, { passive: true, capture: true });
   addEventListener('pagehide', () => { dm.close('Unknown'); vm.flush(); });
   vm.run('SetCore', SETCORE_SCRIPT);
+  // The chat: TextChatService's default channels and commands start (luau/lib_chat.h), before the place's scripts;
+  // the window, input bar and bubbles (runtime/chat.js).
+  const chat = new ChatUI(dm, gui.root, { gui, players, touch: controls.isTouch });
+  chat.onFocus = () => controls.keys.clear();
+  dm.hooks.memoryBytes = () => (performance.memory && performance.memory.usedJSHeapSize) || 0; // (Stats:GetTotalMemoryUsageMb; Chromium tells)
+  dm.hooks.chatConsole = () => { if (output && output.el) { output.el.classList.remove('closed'); } };
+  vm.run('Chat', 'game:GetService("TextChatService"):__ChatStart()');
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
   // to 0; a BindableEvent is fired instead.
@@ -278,8 +286,11 @@ async function main() {
     world.trackMotion(dt); // how anchored parts moved this frame, so moving floors carry
     world.prePhysics(); // the joint graph current, welded assemblies' bodies built
   };
+  let lastBeat = 0; // (the last tick's work, in seconds: Stats.HeartbeatTime)
   const tick = dt => {
     if (dm.kicked) return; // (Player:Kick: the session has ended)
+    statsTick(dm, { frame: dt, heartbeat: lastBeat }); // (Stats, when a script has it)
+    const beat0 = performance.now();
     t += dt;
     framePhysics = false;
     input.update(); // the camera's mouse lock, GetMouseDelta's frame
@@ -316,6 +327,7 @@ async function main() {
     gui.update(dt);
     promptUI.update(dt); // (after the camera: cards at this frame's projection)
     overhead.update(dt);
+    chat.update(dt);
     notifications.update(dt);
     surfaces.update();
     constraintDrawing.update();
@@ -329,6 +341,7 @@ async function main() {
     soundPlayer.update();
     explosions.update(dt);
     ribbons.update(dt);
+    lastBeat = (performance.now() - beat0) / 1000;
   };
   if (fixed) scene.getPhysicsEngine().setTimeStep(1 / 60);
   let simulating = false;
@@ -357,7 +370,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

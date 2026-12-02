@@ -16,7 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -57,6 +57,14 @@ export class PhysicalProperties {
 export function physicalOf(p) {
   const c = p.props.CustomPhysicalProperties;
   return c instanceof PhysicalProperties ? [c.density, c.elasticity, c.elasticityWeight, c.friction, c.frictionWeight] : PHYSICAL[p.props.Material] || PHYSICAL.Plastic;
+}
+// DateTime (datatypes/DateTime.yaml; the Luau side is luau/time_types.h): a moment, as UnixTimestampMillis. It crosses to
+// the engine as a property's value (TextChatMessage.Timestamp).
+export class DateTimeV {
+  constructor(ms = 0) { this.ms = Math.floor(ms); }
+  static now() { return new DateTimeV(Date.now()); }
+  equals(o) { return o instanceof DateTimeV && o.ms === this.ms; }
+  toString() { return String(this.ms); }
 }
 // Rect (datatypes/Rect.yaml; the Luau side is luau/more_types.h): Min and Max, normalised so Min <= Max.
 export class Rect {
@@ -131,6 +139,10 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
+  ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
+  ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
+  TextChatMessageStatus: { Unknown: 1, Success: 2, Sending: 3, TextFilterFailed: 4, Floodchecked: 5, InvalidPrivacySettings: 6, InvalidTextChannelPermissions: 7, MessageTooLong: 8, ModerationTimeout: 9 },
+  TextChannelDisplayMode: { AllTextChannels: 0, DefaultTextChannels: 1 },
   ThumbnailType: { HeadShot: 0, AvatarBust: 1, AvatarThumbnail: 2 },
   ThumbnailSize: { Size48x48: 0, Size180x180: 1, Size420x420: 2, Size60x60: 3, Size100x100: 4, Size150x150: 5, Size352x352: 6 },
   Limb: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5, Unknown: 6 },
@@ -322,7 +334,7 @@ export function attributeType(v) {
   if (typeof v === 'string') return 'string';
   if (typeof v === 'boolean') return 'bool';
   if (typeof v === 'number') return 'number';
-  for (const [C, t] of [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [BrickColor, 'BrickColor'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [NumberRange, 'NumberRange'], [Font, 'Font'], [Rect, 'Rect']]) if (v instanceof C) return t;
+  for (const [C, t] of [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [BrickColor, 'BrickColor'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [NumberRange, 'NumberRange'], [Font, 'Font'], [Rect, 'Rect'], [DateTimeV, 'DateTime']]) if (v instanceof C) return t;
   if (v instanceof EnumItem) return 'Enum.' + v.type;
   return null;
 }
@@ -559,8 +571,11 @@ defineClass('TweenService', 'Instance', {
   },
 });
 // Roblox's standard containers. Nothing replicates (one local session), so they only hold things.
-for (const name of ['ReplicatedStorage', 'ServerStorage', 'ServerScriptService', 'StarterPack'])
+for (const name of ['ReplicatedStorage', 'ServerStorage', 'StarterPack'])
   defineClass(name, 'Instance', { creatable: false, service: true });
+// ServerScriptService.LoadStringEnabled: "whether or not the loadstring function can be used by server scripts.
+// Defaults to false" (loadstring: luau/lib_callbacks.h).
+defineClass('ServerScriptService', 'Instance', { creatable: false, service: true, props: { LoadStringEnabled: ['bool', false] } });
 // ReplicatedFirst (classes/ReplicatedFirst.yaml): its LocalScripts run before the game has loaded (web/luau.js), as a
 // custom loading screen's do. There's no default loading screen here (OURS), so RemoveDefaultLoadingScreen has nothing
 // to remove (its other members are RobloxScriptSecurity: not for game scripts).
@@ -635,6 +650,191 @@ defineClass('TextService', 'Instance', {
     },
   },
 });
+// ---- Chat (mashup-research/ROBLOX_CHAT_2026-12-01.md: classes/TextChatService.yaml, TextChannel, TextSource,
+// TextChatMessage, TextChatCommand, the configurations, Chat; defaults from Roblox's API dump). What a message goes
+// through (commands, the OnIncomingMessage / ShouldDeliverCallback / OnChatWindowAdded / OnBubbleAdded callbacks, the
+// default channels and commands) is written in Luau (luau/lib_chat.h), where callbacks live. The engine makes what
+// scripts can't (TextSource, TextChatMessage, the configurations) and runtime/chat.js draws the window, the input bar
+// and the bubbles in Claude Studio's own look (dm.hooks.chatShow / chatBubble / chatClear / chatConfig).
+const crgb = (r, g, b) => [r / 255, g / 255, b / 255];
+const BUILDER = ['rbxasset://fonts/families/BuilderSans.json', 'Medium', 'Normal'];
+const chatUser = (self, method, id) => { if (!playerByUserId(self.dm, id)) throw new Error(`${method}: user ${id} is not in this server`); };
+// The configurations TextChatService always has (OURS: made as the chat starts, so a place's saved ones are kept).
+const CHAT_EVENTS = { TextChatService: ['SendingMessage', 'MessageReceived', 'BubbleDisplayed'], TextChannel: ['MessageReceived'], TextChatCommand: ['Triggered'], Player: ['Chatted'] };
+const CHAT_CONFIGS = ['ChatWindowConfiguration', 'ChatInputBarConfiguration', 'BubbleChatConfiguration', 'ChannelTabsConfiguration'];
+export function chatConfigs(dm) {
+  const svc = dm.service('TextChatService');
+  for (const c of CHAT_CONFIGS) if (!svc.children.some(x => x.ClassName === c)) dm.setParent(new Instance(dm, c), svc);
+  return svc;
+}
+// The message a channel sends or shows: its id, text, metadata, prefix (the sender's TextSource's Name: their
+// DisplayName), channel, source, when, and Status Sending until the server has it.
+function newMessage(dm, channel, source, text, metadata) {
+  const m = new Instance(dm, 'TextChatMessage');
+  Object.assign(m.props, { MessageId: uuid4(), Text: String(text ?? ''), Metadata: String(metadata ?? ''), PrefixText: source ? source.props.Name : '', TextChannel: channel || null, TextSource: source || null, Timestamp: DateTimeV.now(), Status: enumItem('TextChatMessageStatus', 'Sending') });
+  return m;
+}
+defineClass('TextChatService', 'Instance', {
+  creatable: false, service: true,
+  // ChatVersion: TextChatService here (OURS: a place made here is a new place; Roblox's class default is the legacy
+  // one); scripts can't set it. ChatTranslationEnabled: false (OURS: nothing translates here).
+  props: { ChatVersion: ['Enum.ChatVersion', 'TextChatService'], CreateDefaultCommands: ['bool', true], CreateDefaultTextChannels: ['bool', true], ChatTranslationEnabled: ['bool', false] },
+  methods: {
+    DisplayBubble() { return []; }, // (luau/lib_chat.h)
+    CanUserChatAsync(self, id) { chatUser(self, 'CanUserChatAsync', id); return self.dm.defer(self, [true]); },
+    CanUsersChatAsync(self, a, b) { chatUser(self, 'CanUsersChatAsync', a); chatUser(self, 'CanUsersChatAsync', b); return self.dm.defer(self, [true]); },
+    // "Determines whether a user has permission to chat directly with other users": the ones in the server (no
+    // parental controls here).
+    CanUsersDirectChatAsync(self, requester, ids) { chatUser(self, 'CanUsersDirectChatAsync', requester); return self.dm.defer(self, [(Array.isArray(ids) ? ids : []).filter(id => playerByUserId(self.dm, id))]); },
+    // "a sorted array of arrays of chat group IDs for the given players": everyone can chat with everyone here, so one
+    // group (OURS: its id).
+    GetChatGroupsAsync(self, players) { return self.dm.defer(self, [(Array.isArray(players) ? players : []).map(() => ['all'])]); },
+    __ChatStart() { return []; }, // (luau/lib_chat.h: the default channels and commands, the input bar's messages)
+    __Configs(self) { chatConfigs(self.dm); return []; },
+    __NewMessage(self, channel, source, text, metadata) { return [newMessage(self.dm, channel, source, text, metadata)]; },
+    // What the window, the bubbles and the input bar are told (runtime/chat.js).
+    __Show(self, msg) { if (self.dm.hooks.chatShow) self.dm.hooks.chatShow(msg); return []; },
+    __Bubble(self, adornee, msg, color) { if (self.dm.hooks.chatBubble) self.dm.hooks.chatBubble(adornee, msg, color); return []; },
+    __Clear(self) { if (self.dm.hooks.chatClear) self.dm.hooks.chatClear(); return []; },
+    __Target(self, channel) { self.dm.chatTarget = channel || null; if (self.dm.hooks.chatConfig) self.dm.hooks.chatConfig(); return []; },
+    __Console(self) { if (self.dm.hooks.chatConsole) self.dm.hooks.chatConsole(); return []; },
+    // The chat's events, fired from luau/lib_chat.h (scripts can't fire an engine event; this list is all it may).
+    __Fire(self, inst, ev, ...args) {
+      if (!(inst instanceof Instance) || !(CHAT_EVENTS[inst.ClassName] || []).includes(ev)) throw new Error('__Fire: not a chat event');
+      self.dm.fire(inst, ev, args);
+      return [];
+    },
+  },
+  events: ['BubbleDisplayed', 'MessageReceived', 'SendingMessage', '__Submit'],
+  callbacks: ['OnBubbleAdded', 'OnChatWindowAdded', 'OnIncomingMessage'],
+});
+defineClass('TextChannel', 'Instance', {
+  props: { AddPlayersOnJoin: ['bool', false], DirectChatRequester: ['Instance', null] },
+  methods: {
+    SendAsync() { return []; }, DisplaySystemMessage() { return []; }, // (luau/lib_chat.h)
+    // AddUserAsync(userId): "If a TextSource representing the user does not exist, this adds a TextSource ... If [one]
+    // does exist, this returns the TextSource. If the user has chat off or isn't in the server, this returns a tuple
+    // nil, false." Its Name is the user's DisplayName.
+    AddUserAsync(self, id) {
+      const p = playerByUserId(self.dm, id);
+      if (!p) return self.dm.defer(self, [null, false]);
+      let s = self.children.find(c => c.ClassName === 'TextSource' && c.props.UserId === p.props.UserId);
+      if (!s) { s = new Instance(self.dm, 'TextSource'); s.props.Name = p.props.DisplayName || p.props.Name; s.props.UserId = p.props.UserId; self.dm.setParent(s, self); }
+      return self.dm.defer(self, [s, true]);
+    },
+    // SetDirectChatRequester(requester): "When called on a TextChannel that is parented to TextChatService and has no
+    // existing TextSources, SetDirectChatRequester adds the requested users as a TextSource".
+    SetDirectChatRequester(self, p) {
+      if (!isPlayer(p)) throw new Error('SetDirectChatRequester: requester must be a Player');
+      self.props.DirectChatRequester = p;
+      if (self.parent && self.parent.ClassName === 'TextChatService' && !self.children.some(c => c.ClassName === 'TextSource')) {
+        const s = new Instance(self.dm, 'TextSource'); s.props.Name = p.props.DisplayName || p.props.Name; s.props.UserId = p.props.UserId; self.dm.setParent(s, self);
+      }
+      return [];
+    },
+  },
+  events: ['MessageReceived'],
+  callbacks: ['OnIncomingMessage', 'ShouldDeliverCallback'],
+});
+defineClass('TextSource', 'Instance', { creatable: false, props: { CanSend: ['bool', true], UserId: ['number', 0] } });
+defineClass('TextChatMessage', 'Instance', {
+  creatable: false,
+  props: { BubbleChatMessageProperties: ['Instance', null], ChatWindowMessageProperties: ['Instance', null], MessageId: ['string', ''], Metadata: ['string', ''], PrefixText: ['string', ''], Status: ['Enum.TextChatMessageStatus', 'Unknown'], Text: ['string', ''], TextChannel: ['Instance', null], TextSource: ['Instance', null], Timestamp: ['DateTime', null], Translation: ['string', ''] },
+});
+defineClass('TextChatCommand', 'Instance', { props: { AutocompleteVisible: ['bool', true], Enabled: ['bool', true], PrimaryAlias: ['string', ''], SecondaryAlias: ['string', ''] }, events: ['Triggered'] });
+defineClass('TextChatMessageProperties', 'Instance', { props: { PrefixText: ['string', ''], Text: ['string', ''], Translation: ['string', ''] } });
+defineClass('BubbleChatMessageProperties', 'TextChatMessageProperties', { props: { BackgroundColor3: ['Color3', crgb(250, 250, 250)], BackgroundTransparency: ['number', 0.1], FontFace: ['Font', ['rbxasset://fonts/families/GothamSSm.json', 'Medium', 'Normal']], TailVisible: ['bool', true], TextColor3: ['Color3', crgb(57, 59, 61)], TextSize: ['number', 16] } });
+defineClass('ChatWindowMessageProperties', 'TextChatMessageProperties', { creatable: false, props: { FontFace: ['Font', BUILDER], PrefixTextProperties: ['Instance', null], TextColor3: ['Color3', [1, 1, 1]], TextSize: ['number', 18], TextStrokeColor3: ['Color3', [0, 0, 0]], TextStrokeTransparency: ['number', 0.5] } });
+defineClass('TextChatConfigurations', 'Instance', { creatable: false });
+const chatLook = { BackgroundColor3: ['Color3', crgb(25, 27, 29)], FontFace: ['Font', BUILDER], TextColor3: ['Color3', [1, 1, 1]], TextStrokeColor3: ['Color3', [0, 0, 0]], TextStrokeTransparency: ['number', 0.5], AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]] };
+defineClass('ChatWindowConfiguration', 'TextChatConfigurations', {
+  creatable: false,
+  props: { ...chatLook, BackgroundTransparency: ['number', 0.3], Enabled: ['bool', true], HeightScale: ['number', 1], WidthScale: ['number', 1], HorizontalAlignment: ['Enum.HorizontalAlignment', 'Left'], VerticalAlignment: ['Enum.VerticalAlignment', 'Top'], TextChannelDisplayMode: ['Enum.TextChannelDisplayMode', 'AllTextChannels'], TextSize: ['number', 14] },
+  methods: {
+    // "Creates a new ChatWindowMessageProperties instance", for OnChatWindowAdded.
+    DeriveNewMessageProperties(self) { return [new Instance(self.dm, 'ChatWindowMessageProperties')]; },
+  },
+});
+defineClass('ChatInputBarConfiguration', 'TextChatConfigurations', {
+  creatable: false,
+  props: { ...chatLook, AutocompleteEnabled: ['bool', true], BackgroundTransparency: ['number', 0.2], Enabled: ['bool', true], IsFocused: ['bool', false], KeyboardKeyCode: ['Enum.KeyCode', 'Slash'], PlaceholderColor3: ['Color3', crgb(178, 178, 178)], TargetTextChannel: ['Instance', null], TextBox: ['Instance', null], TextSize: ['number', 14] },
+});
+defineClass('BubbleChatConfiguration', 'TextChatConfigurations', {
+  creatable: false,
+  props: { AdorneeName: ['string', 'HumanoidRootPart'], BackgroundColor3: ['Color3', crgb(250, 250, 250)], BackgroundTransparency: ['number', 0.1], BubbleDuration: ['number', 15], BubblesSpacing: ['number', 6], Enabled: ['bool', true], Font: ['Enum.Font', 'GothamMedium'], FontFace: ['Font', ['rbxasset://fonts/families/GothamSSm.json', 'Medium', 'Normal']], LocalPlayerStudsOffset: ['Vector3', [0, 0, 0]], MaxBubbles: ['number', 3], MaxDistance: ['number', 100], MinimizeDistance: ['number', 40], TailVisible: ['bool', true], TextColor3: ['Color3', crgb(57, 59, 61)], TextSize: ['number', 16], VerticalStudsOffset: ['number', 0] },
+});
+defineClass('ChannelTabsConfiguration', 'TextChatConfigurations', {
+  creatable: false,
+  props: { ...chatLook, BackgroundTransparency: ['number', 0], Enabled: ['bool', false], HoverBackgroundColor3: ['Color3', crgb(125, 125, 125)], SelectedTabTextColor3: ['Color3', [1, 1, 1]], TextColor3: ['Color3', crgb(175, 175, 175)], TextSize: ['number', 18], TextStrokeTransparency: ['number', 1] },
+});
+// Chat: the legacy chat's service. Chat(part, message, color) "fires the Chatted event", and its bubble shows over
+// the part (the legacy BubbleChat script's job; OURS: drawn by runtime/chat.js unless bubbles are off). The filters
+// return the text as it is (OURS: no filter here), after checking the players are in the server. Callbacks
+// (RegisterChatCallback / InvokeChatCallback) are kept in Luau (luau/lib_chat.h). SetBubbleChatSettings keeps its
+// table for the bubbles. LoadDefaultChat: "not writable by scripts at runtime".
+const chatPlayer = (method, p, what) => { if (!isPlayer(p)) throw new Error(`${method}: ${what} must be a Player`); };
+defineClass('Chat', 'Instance', {
+  creatable: false, service: true,
+  props: { BubbleChatEnabled: ['bool', false], LoadDefaultChat: ['bool', true] },
+  methods: {
+    Chat(self, part, message, color) {
+      if (!(part instanceof Instance)) throw new Error('Chat: partOrCharacter must be an Instance');
+      const c = color == null ? enumItem('ChatColor', 'Blue') : color instanceof EnumItem ? color : enumItem('ChatColor', color);
+      if (!c || c.type !== 'ChatColor') throw new Error('Unable to cast value to Enum.ChatColor');
+      const text = String(message ?? '');
+      self.dm.fire(self, 'Chatted', [part, text, c]);
+      if (self.dm.hooks.chatBubble) self.dm.hooks.chatBubble(part, { props: { Text: text.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]) } }, c.name); // (legacy bubbles: plain text)
+      return [];
+    },
+    FilterStringAsync(self, s, from, to) { chatPlayer('FilterStringAsync', from, 'playerFrom'); chatPlayer('FilterStringAsync', to, 'playerTo'); return self.dm.defer(self, [String(s ?? '')]); },
+    FilterStringForBroadcast(self, s, from) { chatPlayer('FilterStringForBroadcast', from, 'playerFrom'); return self.dm.defer(self, [String(s ?? '')]); },
+    FilterStringForPlayerAsync(self, s, p) { chatPlayer('FilterStringForPlayerAsync', p, 'playerToFilterFor'); return self.dm.defer(self, [String(s ?? '')]); },
+    CanUserChatAsync(self, id) { chatUser(self, 'CanUserChatAsync', id); return self.dm.defer(self, [true]); },
+    CanUsersChatAsync(self, a, b) { chatUser(self, 'CanUsersChatAsync', a); chatUser(self, 'CanUsersChatAsync', b); return self.dm.defer(self, [true]); },
+    RegisterChatCallback() { return []; }, InvokeChatCallback() { return []; }, // (luau/lib_chat.h)
+    SetBubbleChatSettings(self, settings) {
+      if (!(settings instanceof LuaTable)) throw new Error('SetBubbleChatSettings: settings must be a table');
+      self.dm.bubbleSettings = Object.fromEntries(settings.entries.filter(([k]) => typeof k === 'string'));
+      if (self.dm.hooks.chatConfig) self.dm.hooks.chatConfig();
+      return [];
+    },
+  },
+  events: ['Chatted'],
+});
+// Stats (classes/Stats.yaml; members from the API dump): read-only measurements the page keeps up (statsTick, web/play.js):
+// FrameTime, "how long it took to render the most-recent frame in seconds"; HeartbeatTime, the frame's engine and
+// script work (OURS: one page is the server); PhysicsStepTime, the physics step's (OURS: 0 when not measured);
+// InstanceCount, "how many Instance are currently in memory" (OURS: the ones not destroyed); PrimitivesCount and
+// MovingPrimitivesCount, the parts in the Workspace and the unanchored ones moving (counted twice a second). The
+// network ones are 0 (no network). GetTotalMemoryUsageMb: the page's JavaScript heap where the browser tells (else 0);
+// memory categories aren't tracked, so MemoryTrackingEnabled is false and GetMemoryUsageMbForTag "will return 0 and
+// emit a warning".
+const STATS_NUMBERS = ['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount'];
+defineClass('Stats', 'Instance', {
+  creatable: false, service: true,
+  props: { ...Object.fromEntries(STATS_NUMBERS.map(k => [k, ['number', 0]])), MemoryTrackingEnabled: ['bool', false] },
+  methods: {
+    GetTotalMemoryUsageMb(self) { const m = self.dm.hooks.memoryBytes ? self.dm.hooks.memoryBytes() : 0; return [m / 1048576]; },
+    GetMemoryUsageMbForTag(self) { self.dm.emit('Stats:GetMemoryUsageMbForTag: memory tracking is off (MemoryTrackingEnabled is false)', 1); return [0]; },
+    GetMemoryCategoryNames() { return [[]]; },
+    GetMemoryUsageMbAllCategories() { return [[]]; },
+    GetHarmonyQualityLevel() { return [0]; },
+    SetHarmonyMemoryTarget() { return []; }, ResetHarmonyMemoryTarget() { return []; },
+  },
+});
+/** Each frame (web/play.js): the Stats service's measurements, when a script has it. */
+export function statsTick(dm, { frame = 0, heartbeat = 0, physics = 0 } = {}) {
+  const s = dm.services.Stats;
+  if (!s) return;
+  Object.assign(s.props, { FrameTime: frame, RenderCPUFrameTime: frame, HeartbeatTime: heartbeat, HeartbeatTimeMs: heartbeat * 1000, PhysicsStepTime: physics, PhysicsStepTimeMs: physics * 1000 });
+  if ((dm.statsClock = (dm.statsClock || 0) + frame) < 0.5 && s.props.InstanceCount) return;
+  dm.statsClock = 0;
+  let parts = 0, moving = 0, live = 0;
+  for (const i of dm.byHandle) if (i && !i.destroyed) live++;
+  const walk = i => { for (const c of i.children) { if (c.props.CFrame && c.props.Size && 'Anchored' in c.props) { parts++; if (!c.props.Anchored && c.props.AssemblyLinearVelocity && Math.hypot(c.props.AssemblyLinearVelocity.x, c.props.AssemblyLinearVelocity.y, c.props.AssemblyLinearVelocity.z) > 0.01) moving++; } walk(c); } };
+  walk(dm.workspace);
+  Object.assign(s.props, { InstanceCount: live, PrimitivesCount: parts, MovingPrimitivesCount: moving });
+}
 // CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
 // ScreenGui "RobloxGui" in it for the CoreScripts (web/corescripts). OURS: scripts can see it (Roblox keeps it from
 // them).
@@ -3577,7 +3777,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set([...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -3662,6 +3862,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof EnumItem) o.push({ t: T.ENUM, s: v.type + '.' + v.name, n: v.value });
       else if (v instanceof BrickColor) o.push({ t: T.BRICKCOLOR, n: v.number });
       else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
+      else if (v instanceof DateTimeV) o.push({ t: T.DATETIME, n: v.ms });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
@@ -3710,6 +3911,7 @@ export function makeHost(dm, log = console.log) {
         case T.BRICKCOLOR: return BrickColor.byNumber(a.n);
         case T.FN: return new LuauFunction();
         case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
+        case T.DATETIME: return new DateTimeV(a.n);
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
@@ -3783,6 +3985,7 @@ export function makeHost(dm, log = console.log) {
       if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
       if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
       if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
+      if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected`);
       for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.

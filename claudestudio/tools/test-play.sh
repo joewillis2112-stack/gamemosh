@@ -3,7 +3,7 @@
 # golden mismatches. Pass --update to re-save goldens (look at them first).
 set -u
 # The suite runs on a snapshot of the tree, so files edited while it runs (it takes about an hour)
-# can't reach it. Goldens re-saved with --update are copied back; shots and diffs stay in the
+# can't reach it. Goldens re-saved with --update (or within GOLDEN_ACCEPT_REGION) are copied back; shots and diffs stay in the
 # snapshot's build/play (its path is printed first).
 if [ -z "${SUITE_SNAPSHOT:-}" ]; then
   SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +16,9 @@ if [ -z "${SUITE_SNAPSHOT:-}" ]; then
   [ -d "$SRC/.cache" ] && ln -s "$SRC/.cache" "$SNAP/claudestudio/.cache"
   echo "suite snapshot: $SNAP/claudestudio"
   SUITE_SNAPSHOT=1 bash "$SNAP/claudestudio/tools/test-play.sh" "$@"; code=$?
-  [ "${1:-}" = "--update" ] && cp -r "$SNAP/claudestudio/goldens/." "$SRC/goldens/"
+  # (also with GOLDEN_ACCEPT_REGION: without --update, the only goldens a run writes are new ones and ones changed only
+  # inside that box, tools/golden.mjs)
+  { [ "${1:-}" = "--update" ] || [ -n "${GOLDEN_ACCEPT_REGION:-}" ]; } && cp -r "$SNAP/claudestudio/goldens/." "$SRC/goldens/"
   exit $code
 fi
 cd "$(dirname "$0")/.."
@@ -91,6 +93,8 @@ run --phone --scenario test/scenarios/purchases.mjs
 run --scenario test/scenarios/session.mjs
 run --page editor --scenario test/scenarios/editor-store.mjs
 run --page editor --phone --scenario test/scenarios/editor-store.mjs
+run --scenario test/scenarios/chat.mjs
+run --phone --scenario test/scenarios/chat.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs
@@ -195,6 +199,7 @@ timeout 600 node test/platform.test.mjs | tail -1 | grep -q PASS && echo "platfo
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }
+timeout 600 node test/chat.test.mjs | tail -1 | grep -q PASS && echo "chat test PASS" || { echo "FAILED: chat test"; fail=1; }
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }

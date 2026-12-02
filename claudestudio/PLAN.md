@@ -706,6 +706,28 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **Editing:** Add (the next free id: 1001, 2001, 3001 and on), Remove. Every change is one undo step (History `custom`). Ids must be whole numbers above 0, each used once.
       - **Forget test purchases:** clears Play's test purchases and awarded badges from this browser, and leaves its data stores alone.
       - **Tests:** `test/store.test.mjs` (15), `test/scenarios/editor-store.mjs` (desktop and phone, real clicks and typing, a golden).
+    - [Studio] **Globals batch D (2026-12-02)**: what `tools/global-gaps.mjs` still found.
+      - **Datatypes** (`luau/int16_types.h`): Axes, Faces, Vector3int16, Vector2int16, Region3int16, with the docs' rounding (rounded down; a number's quotient toward zero) and 16-bit overflow.
+      - **loadstring** (lib_callbacks.h; the compiler in `luau/more_globals.h`): off unless ServerScriptService.LoadStringEnabled. It's for server scripts, and the function gets the caller's environment. Otherwise nil, "loadstring() is not available".
+      - **stats()** and the **Stats** service (`web/datamodel.js` statsTick): frame, heartbeat, instance and part counts. GetTotalMemoryUsageMb is the page's JS heap.
+      - **Library functions:** `debug.getmemorycategory`, `utf8.nfcnormalize` / `nfdnormalize` / `graphemes` (the page's Intl.Segmenter), and `buffer.read/writevectorf32x2/x3`.
+      - **Tests:** `test/datatypes.test.mjs`.
+      - **Not yet:** coroutine.finally, SharedTable, Content, User, the curve keys, Path2DControlPoint, SecurityCapabilities, settings(). debug.dumpcodesize is Command Bar only.
+    - [Studio] **Chat (2026-12-01)**: TextChatService and the legacy Chat service, with a window, input bar and bubbles in our own look. Behaviour, sources and every OURS/UNSURE call: `mashup-research/ROBLOX_CHAT_2026-12-01.md`.
+      - **Classes** (`web/datamodel.js`): TextChatService, TextChannel, TextSource, TextChatMessage, TextChatCommand, TextChatMessageProperties (Bubble/ChatWindow), the four configurations, and Chat, with defaults from the API dump. ChatVersion is TextChatService (OURS).
+      - **Pipeline** (`luau/lib_chat.h`, joined to the callbacks lib):
+        - SendAsync: commands, OnIncomingMessage twice, ShouldDeliverCallback, MessageReceived, the window, a bubble.
+        - Also DisplaySystemMessage, DisplayBubble, and Register/InvokeChatCallback.
+        - The default channels (RBXGeneral, RBXSystem, team, whisper) with their callbacks, and the nine default commands.
+        - The bar's messages fire Player.Chatted.
+      - **DateTime crosses to the engine** (T_DATETIME; `DateTimeV` in JS): TextChatMessage.Timestamp.
+      - **UI** (`web/runtime/chat.js`):
+        - At first only a chat button beside the menu's. "/" or the button opens the bar.
+        - Lines are shown with rich text; bubbles over heads or parts, minimized when far.
+        - A script's colours and sizes are drawn as set; left at Roblox's defaults, our look.
+      - **Golden tool:** `GOLDEN_ACCEPT_REGION` (tools/golden.mjs, play.mjs) re-saves a golden only when everything outside that box still matches. The new button changed every play golden.
+      - **Tests:** `test/chat.test.mjs`; `test/scenarios/chat.mjs` (desktop and phone, real keys and taps, golden `chat`).
+      - **Not yet:** channel tabs, TextChannelWindow, a custom bar TextBox, autocomplete, the legacy ChatService modules, emotes.
     - [Studio] **Drawn constraints (2026-11-28).** Constraint.Color (a BrickColor; UNSURE: its default, Medium stone grey here) and Visible: a Visible rope, rod or spring is drawn as a tube of its Thickness in its Color (`web/runtime/constraintdraw.js`), rebuilt each frame from its attachments. A rope hangs as a catenary of its Length when slack (OURS: Roblox doesn't document its drawn sag), straight when taut, folding when one end is straight above the other; a spring is a helix of Coils (0 to 8) turns of Radius. Other constraints aren't drawn (OURS). Tests: `test/constraintdraw.test.mjs` (the rope's length, ends and catenary shape from its own points; the spring's turns and radius; 3 of 3 mutations caught), `constraints.mjs` (drawn sag, rod, coils, Color, Visible false, destroyed; golden `constraints-drawn`, now with shots in the suite).
     - [Studio] PlaneConstraint (2026-11-28): Attachment1 kept on the plane through Attachment0 whose normal is its primary axis ("Both parent assemblies remain free to translate and rotate unless otherwise constrained"): a 6DoF joint with only that axis locked. `constraints.mjs`: a block thrown along the plane and across it, and spun, keeps to the plane exactly (z 200.000), slides 2.50, falls freely and turns 1.50 rad in half a second.
     - Not yet: a Motor's DesiredAngle/MaxVelocity driving CurrentAngle, BreakJointsOnDeath, the character's parts drawn as themselves (a script's Transparency or Color on them), a script setting Transform (overwritten next frame), the editor's move tool on welded parts (it moves the whole assembly, as a CFrame set; UNSURE whether Studio's drag does).

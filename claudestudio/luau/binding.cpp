@@ -20,7 +20,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -83,6 +83,7 @@ struct Signal { int h; char ev[56]; };
 #include "gui_types.h"
 #include "lib_raycast.h"
 #include "lib_callbacks.h"
+#include "lib_chat.h"
 
 // TweenInfo: immutable, as Roblox's. Enum fields are kept by name.
 static const char* TWEENINFO_MT = "TweenInfo";
@@ -177,6 +178,7 @@ static EnumItem* to_enum(lua_State* L, int idx) {
 }
 #include "more_types.h"
 #include "time_types.h"
+#include "int16_types.h"
 
 static int to_instance(lua_State* L, int idx) {
     if (lua_type(L, idx) != LUA_TUSERDATA) return 0;
@@ -213,6 +215,7 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
         if (BC* c = to_bc(L, idx)) { js_arg(T_BRICKCOLOR, BRICKCOLORS[c->i].number, nullptr, 0, 0, 0); break; }
         if (FontV* f = to_font(L, idx)) { js_arg(T_FONT, f->weight, f->family, f->style, 0, 0); break; }
         if (RectV* q = to_ud<RectV>(L, idx, RECT_MT)) { js_arg(T_RECT, q->x0, nullptr, q->y0, q->x1, q->y1); break; }
+        if (DT* d = to_ud<DT>(L, idx, DATETIME_MT)) { js_arg(T_DATETIME, d->ms, nullptr, 0, 0, 0); break; }
         if (PhysProps* p = to_ud<PhysProps>(L, idx, PHYSPROPS_MT)) { std::string k = fmt_num(p->ew) + "," + fmt_num(p->aa); js_arg(T_PHYSPROPS, p->d, k.c_str(), p->f, p->e, p->fw); break; }
         if (TI* t = to_ti(L, idx)) { std::string k = std::string(t->style) + "," + t->dir; js_arg(T_TWEENINFO, t->time, k.c_str(), t->repeat, t->reverses, t->delay); break; }
         if (EnumItem* e = to_enum(L, idx)) { std::string k = std::string(e->type) + "." + e->name; js_arg(T_ENUM, e->value, k.c_str(), 0, 0, 0); break; }
@@ -284,6 +287,7 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_BRICKCOLOR: push_bc(L, bc_of_number((int)js_ret_num(i))); break;
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
     case T_RECT: push_rect(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2)); break;
+    case T_DATETIME: push_dt(L, js_ret_num(i)); break;
     case T_PHYSPROPS: { // density in n, friction, elasticity and frictionWeight in v, "elasticityWeight,acousticAbsorption" in s
         char* s = js_ret_str(i); double ew = 1, aa = 0;
         if (s) { sscanf(s, "%lf,%lf", &ew, &aa); free(s); }
@@ -637,6 +641,7 @@ static int l_resetmemorycategory(lua_State* L) { g_memcat.clear(); return 0; }
 static int l_printidentity(lua_State* L) { std::string s = luaL_optstring(L, 1, "Current identity is"); s += " 2"; js_print(s.c_str(), 0); return 0; }
 static int l_version(lua_State* L) { lua_pushstring(L, "0.0.0.0"); return 1; }
 static int l_warn(lua_State* L) { return g_print(L, 1); }
+#include "more_globals.h"
 
 // ------------------------------------------------------------------ Vector3
 static int vec_new(lua_State* L) {
@@ -1112,6 +1117,7 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     register_seq_types(L0);
     register_more_types(L0); // after Vector3 and CFrame: it adds to their tables
     register_time_types(L0); // Random, DateTime
+    register_int16_types(L0); // Axes, Faces, Vector3int16, Vector2int16, Region3int16
     luaL_newmetatable(L0, TWEENINFO_MT);
     lua_pushcfunction(L0, ti_index, "__index"); lua_setfield(L0, -2, "__index");
     lua_pushcfunction(L0, color_newindex, "__newindex"); lua_setfield(L0, -2, "__newindex");
@@ -1156,6 +1162,8 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_pushcfunction(L0, l_setmemorycategory, "setmemorycategory"); lua_setfield(L0, -2, "setmemorycategory");
     lua_pushcfunction(L0, l_resetmemorycategory, "resetmemorycategory"); lua_setfield(L0, -2, "resetmemorycategory");
     lua_pop(L0, 1);
+    register_more_globals(L0); // debug.getmemorycategory, utf8 normalising and graphemes, buffer vectors (more_globals.h)
+    lua_pushcfunction(L0, l_studio_compile, "compile"); lua_setglobal(L0, "__studio_compile"); // (taken by lib_callbacks.h, then removed)
 
     push_instance(L0, js_global("game"));
     lua_setglobal(L0, "game");
@@ -1226,7 +1234,8 @@ end)";
         static const char* libMutable[] = { "typeof", nullptr };
         lua_CompileOptions copts = {};
         copts.optimizationLevel = 1; copts.debugLevel = 1; copts.mutableGlobals = libMutable;
-        char* cbc = luau_compile(CALLBACK_LIB, strlen(CALLBACK_LIB), &copts, &clen);
+        std::string cbsrc = std::string(CALLBACK_LIB) + CHAT_LIB + "\nreturn lib\n"; // (the chat, lib_chat.h, shares its callbacks)
+        char* cbc = luau_compile(cbsrc.c_str(), cbsrc.size(), &copts, &clen);
         if (luau_load(L0, "=CallbackLib", cbc, clen, 0) != 0) js_print(lua_tostring(L0, -1), 2);
         free(cbc);
         if (lua_pcall(L0, 0, 1, 0) != LUA_OK) { js_print(lua_tostring(L0, -1), 2); lua_pop(L0, 1); lua_newtable(L0); }
@@ -1238,6 +1247,9 @@ end)";
         lua_getglobal(L0, "task");
         for (const char* k : { "synchronize", "desynchronize" }) { lua_getfield(L0, -2, k); lua_setfield(L0, -2, k); }
         lua_pop(L0, 1);
+        // loadstring (needs the calling script) and stats(), written there too.
+        for (const char* k : { "loadstring", "stats" }) { lua_getfield(L0, -1, k); lua_setglobal(L0, k); }
+        lua_pushnil(L0); lua_setglobal(L0, "__studio_compile");
         callbacks_ref = lua_ref(L0, -1);
         lua_pop(L0, 1);
     }
@@ -1249,7 +1261,7 @@ end)";
         lua_setfield(L0, idx < 0 ? idx - 1 : idx, "__metatable");
         lua_setreadonly(L0, idx, true);
     };
-    for (const char* mt : { INST_MT, SIGNAL_MT, CONN_MT, COLOR_MT, ENUMITEM_MT, ENUM_MT, CFRAME_MT, TWEENINFO_MT, UDIM_MT, UDIM2_MT, VEC2_MT, BRICKCOLOR_MT, RECT_MT, REGION3_MT, FONT_MT, RANDOM_MT, DATETIME_MT }) { luaL_getmetatable(L0, mt); lock(-1); lua_pop(L0, 1); }
+    for (const char* mt : { INST_MT, SIGNAL_MT, CONN_MT, COLOR_MT, ENUMITEM_MT, ENUM_MT, CFRAME_MT, TWEENINFO_MT, UDIM_MT, UDIM2_MT, VEC2_MT, BRICKCOLOR_MT, RECT_MT, REGION3_MT, FONT_MT, RANDOM_MT, DATETIME_MT, AXES_MT, FACES_MT, V3I16_MT, V2I16_MT, R3I16_MT }) { luaL_getmetatable(L0, mt); lock(-1); lua_pop(L0, 1); }
     lua_pushvector(L0, 0, 0, 0); lua_getmetatable(L0, -1); lock(-1); lua_pop(L0, 2);
     lua_getglobal(L0, "Enum"); lua_getmetatable(L0, -1); lock(-1); lua_pop(L0, 2);
 
