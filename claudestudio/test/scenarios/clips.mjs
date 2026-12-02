@@ -1,5 +1,5 @@
 // The R15 clips (assets/characters/r15/anims, tools/kaykitanims.mjs) on the default character, held at chosen
-// times (the character's own state machine paused), from a three-quarter view:
+// times (the character's own state machine paused), from the side:
 // - every clip the character plays is ours or CC0 (its file names its source; none is Roblox's);
 // - each one's poses are shot at four times through it (build/play/clip-<name>-<k>.png, for looking at), and one
 //   pose of each is a golden (clip-<name>);
@@ -29,17 +29,18 @@ export default async function (t) {
     a._play = a.play; a._update = a.update;
     a.play = () => {}; a.update = function () { return a._update.call(a, 0); };
   });
-  const hold = (clip, u) => E(([clip, u]) => {
+  const STATE = { run: 'sprint' }; // (the character's state for a clip file, where they differ: runtime/r15clips.js)
+  const hold = (file, u) => E(([clip, u]) => {
     const P = window.studio.player, a = P.anim, c = a.clips[clip], len = (c.to - c.from) / c.fps;
     a.layers = [{ clip, time: u * len, weight: 1, target: 1, speed: 0 }]; a._update.call(a, 0);
     // The lowest and highest point of the drawn body, in studs over the feet's ground.
     let lo = Infinity, hi = -Infinity;
-    for (const m of P.parts) { m.computeWorldMatrix(true); const b = m.getBoundingInfo().boundingBox; lo = Math.min(lo, b.minimumWorld.y); hi = Math.max(hi, b.maximumWorld.y); }
+    for (const b of P.parts) for (const c of b.corners()) { lo = Math.min(lo, c.y); hi = Math.max(hi, c.y); }
     return { lo: lo - P.footPosition.y, hi: hi - P.footPosition.y };
-  }, [clip, u]);
+  }, [STATE[file] || file, u]);
   const view = (yawDeg, pitchDeg, zoom) => E(([y, p, z]) => { const c = window.studio.camera; c.yaw = y * Math.PI / 180; c.pitch = p * Math.PI / 180; c.zoom = z; c.dist = z; }, [yawDeg, pitchDeg, zoom]);
   const face = await E(() => window.studio.player.yaw * 180 / Math.PI);
-  await view(face + 180 + 40, 12, 11);
+  await view(face + 90 - 25, 8, 10); // the side, a little to the front (the cape hides the legs from behind)
   const ground = {};
   for (const n of names) {
     ground[n] = [];

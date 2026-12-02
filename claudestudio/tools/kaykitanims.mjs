@@ -28,7 +28,8 @@ export const FROM_KAYKIT = {
   idle: { clip: 'Idle', loop: true, priority: 'Core' },
   walk: { clip: 'Walking_A', loop: true, priority: 'Core' },
   run: { clip: 'Running_A', loop: true, priority: 'Core' },
-  jump: { clip: 'Jump_Start', loop: false, priority: 'Core' },
+  // (from its deepest crouch: the jump clip starts as the character leaves the ground, so KayKit's wind-up is cut)
+  jump: { clip: 'Jump_Start', from: 0.27, loop: false, priority: 'Core' },
   fall: { clip: 'Jump_Idle', loop: true, priority: 'Action' },
   sit: { clip: 'Sit_Chair_Idle', loop: true, priority: 'Core', rootMove: false },
 };
@@ -112,13 +113,13 @@ const r6 = v => +v.toFixed(5);
 
 /** One R15 clip from a KayKit clip: Transforms per joint at FPS. */
 export function retarget(sk, scale, spec) {
-  const { clip, loop, priority, rootMove = true } = spec, length = sk.clips.get(clip).length;
+  const { clip, loop, priority, rootMove = true, from = 0 } = spec, length = sk.clips.get(clip).length - from;
   const driver = Object.fromEntries(R15_JOINTS.map(([jn, , part1]) => [part1, jn === 'Waist' ? 'chest' : JOINT_BONE[jn]]));
   const turn = (w, b) => toRoblox(qOfMatrix(M.mul(w.bone(b), M.inv(sk.restOf(b))))); // the bone's turn since the rest
   const hipsRest = sk.restOf('hips');
   const n = Math.max(1, Math.round(length * FPS)), keyframes = [];
   for (let i = 0; i <= n; i++) {
-    const t = Math.min(length, i / FPS), w = sk.world(clip, t), Q = { HumanoidRootPart: [0, 0, 0, 1] };
+    const t = Math.min(length, i / FPS), w = sk.world(clip, from + t), Q = { HumanoidRootPart: [0, 0, 0, 1] };
     for (const [part, b] of Object.entries(driver)) Q[part] = turn(w, b);
     const poses = [];
     for (const [jn, p0, p1] of R15_JOINTS) {
@@ -131,7 +132,7 @@ export function retarget(sk, scale, spec) {
     }
     keyframes.push({ t: r6(t), poses });
   }
-  return { name: spec.name, loop, priority, length: r6(length), source: `KayKit ${clip} (CC0)`, keyframes };
+  return { name: spec.name, loop, priority, length: r6(length), source: `KayKit ${clip}${from ? ` from ${from} s` : ''} (CC0)`, keyframes };
 }
 
 // ------------------------------------------------------------------ our own clips (KayKit has no climb or swim)
