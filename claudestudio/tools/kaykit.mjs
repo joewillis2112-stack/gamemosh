@@ -43,7 +43,7 @@ export function readGltf(bytes) {
 }
 
 // 4x4 matrices, column-major (glTF's).
-const M = {
+export const M = {
   id: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
   mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
   trs(t = [0, 0, 0], q = [0, 0, 0, 1], s = [1, 1, 1]) {
@@ -72,7 +72,7 @@ const M = {
 
 // KayKit bone -> R15 part (the bones a vertex can carry weight on). Anything else (IK, controls) goes
 // to the part of its nearest weighted ancestor.
-const BONE_PART = {
+export const BONE_PART = {
   root: 'LowerTorso', hips: 'LowerTorso', spine: 'UpperTorso', chest: 'UpperTorso', head: 'Head',
   'upperarm.l': 'LeftUpperArm', 'lowerarm.l': 'LeftLowerArm', 'wrist.l': 'LeftHand', 'hand.l': 'LeftHand', 'handslot.l': 'LeftHand',
   'upperarm.r': 'RightUpperArm', 'lowerarm.r': 'RightLowerArm', 'wrist.r': 'RightHand', 'hand.r': 'RightHand', 'handslot.r': 'RightHand',
@@ -80,12 +80,26 @@ const BONE_PART = {
   'upperleg.r': 'RightUpperLeg', 'lowerleg.r': 'RightLowerLeg', 'foot.r': 'RightFoot', 'toes.r': 'RightFoot',
 };
 // Each R15 joint's place: the head of this KayKit bone (KayKit's .l is the character's left).
-const JOINT_BONE = {
+export const JOINT_BONE = {
   Root: 'hips', Waist: 'spine', Neck: 'head',
   LeftShoulder: 'upperarm.l', LeftElbow: 'lowerarm.l', LeftWrist: 'wrist.l', RightShoulder: 'upperarm.r', RightElbow: 'lowerarm.r', RightWrist: 'wrist.r',
   LeftHip: 'upperleg.l', LeftKnee: 'lowerleg.l', LeftAnkle: 'foot.l', RightHip: 'upperleg.r', RightKnee: 'lowerleg.r', RightAnkle: 'foot.r',
 };
 const BODY_MESH = /_(Body|Head|Head_Hooded|ArmLeft|ArmRight|LegLeft|LegRight)$/;
+
+export const ARM_DROP = 68 * Math.PI / 180; // (KayKit's shoulders sit inside its wide chest: straight down, the arms vanish into it)
+/** The bind pose (each skin joint's world matrix) with the arms down: each upper arm turned about the forward axis
+ *  (+Z, KayKit faces +Z) at its shoulder by `drop`, its children with it. Shared with tools/kaykitanims.mjs, whose
+ *  clips are measured from this pose. */
+export function armsDown(bind, joints, parent, name, drop = ARM_DROP) {
+  const at = b => { const m = bind[joints.findIndex(n => name(n) === b)]; return [m[12], m[13], m[14]]; };
+  const descends = (k, root) => { for (let n = joints[k]; n !== undefined; n = parent[n]) if (name(n) === root) return true; return false; };
+  return bind.map((m, k) => {
+    for (const [bone, sgn] of [['upperarm.l', -1], ['upperarm.r', 1]]) // .l is at +X: down is a negative turn about +Z
+      if (descends(k, bone)) return M.mul(M.rotAbout([0, 0, 1], sgn * drop, at(bone)), m);
+    return m;
+  });
+}
 
 /** The conversion, pure (bytes in, { glb, info } out), so a test can run it on a fixture. */
 export function convertKayKit(bytes, { keep = [], height = 5, armDrop = null } = {}) {
@@ -97,18 +111,11 @@ export function convertKayKit(bytes, { keep = [], height = 5, armDrop = null } =
   const skin = j.skins[0], joints = skin.joints, ibm = acc(skin.inverseBindMatrices), name = i => j.nodes[i].name;
   const bind = joints.map((_, k) => M.inv(ibm[k])); // each joint's world matrix at the bind pose
   const jointIndex = new Map(joints.map((n, k) => [name(n), k]));
-  const head = b => { const m = bind[jointIndex.get(b)]; return [m[12], m[13], m[14]]; };
 
   // The arms down: each upper arm turned about the forward axis (+Z, KayKit faces +Z) at its shoulder,
   // its children with it. The angle: from the T-pose's arm line to straight down, less a gap so the arm
   // clears the body (armDrop, radians, if given).
-  const drop = armDrop ?? (68 * Math.PI / 180); // (KayKit's shoulders sit inside its wide chest: straight down, the arms vanish into it)
-  const descends = (k, root) => { for (let n = joints[k]; n !== undefined; n = parent[n]) if (name(n) === root) return true; return false; };
-  const pose = bind.map((m, k) => {
-    for (const [bone, sgn] of [['upperarm.l', -1], ['upperarm.r', 1]]) // .l is at +X: down is a negative turn about +Z
-      if (descends(k, bone)) return M.mul(M.rotAbout([0, 0, 1], sgn * drop, head(bone)), m);
-    return m;
-  });
+  const pose = armsDown(bind, joints, parent, name, armDrop ?? ARM_DROP);
   const skinMat = pose.map((p, k) => M.mul(p, ibm[k]));
   const poseHead = b => { const m = pose[jointIndex.get(b)]; return [m[12], m[13], m[14]]; };
 

@@ -102,7 +102,7 @@ async function main() {
     charSrc = new File([await (await fetch(d)).blob()], 'character.glb', { type: 'model/gltf-binary' });
   }
   // ?body=<preset> or ?body=<JSON of parameters>: an R15 body generated here (runtime/bodygen.js), its
-  // shape adjustable, playing Roblox's R15 clips.
+  // shape adjustable, playing the R15 clips (runtime/r15clips.js).
   let params = null;
   if (q.get('body')) {
     // (session: the parameters the character maker's body panel handed over.)

@@ -13,7 +13,10 @@ mesh on them, KayKit's palette texture. Each `.json` records how it was made and
 | `mage.glb` | `Mage.glb` | Cape, Hat | |
 
 Not converted: `Rogue_Hooded` (green tunic and pointed hood: it reads as another game's hero).
-Weapons and props are dropped; the pack's own clips aren't used (the R15 clips play, as on every R15 body).
+Weapons and props are dropped. The pack's own clips (76 in each character file) are where every R15 body's idle,
+walk, run, jump, fall and sit come from: `tools/kaykitanims.mjs` retargets them onto R15's joints
+(`assets/characters/r15/anims/`; climb, swim and swimidle are keyed by us, as KayKit has none).
+`node tools/kaykitanims.mjs` reads `.cache/kaykit/Rogue.glb`.
 
 Rebuild: put the pack's `Characters/gltf/*.glb` in `.cache/kaykit/`, then for example
 `node tools/kaykit.mjs .cache/kaykit/Rogue.glb rogue --keep Cape`.

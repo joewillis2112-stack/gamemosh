@@ -1,4 +1,4 @@
-// Roblox's R15 clips (assets/characters/r15/anims, tools/r15anims.mjs) on an R15 body drawn from a .glb
+// The R15 clips (assets/characters/r15/anims, tools/kaykitanims.mjs: KayKit's CC0 clips and our own, not Roblox's) on an R15 body drawn from a .glb
 // whose part nodes carry their joints (extras.r15: joint, c0, c1, size; tools/body.mjs, tools/r15.mjs).
 // Roblox's rule for a joint: Part1 = Part0 * C0 * Transform * C1:Inverse(), so each part's node, a
 // child of its Part0's node, sits at C0 * T(t) * C1:Inverse(): a pose turns the part about its joint.

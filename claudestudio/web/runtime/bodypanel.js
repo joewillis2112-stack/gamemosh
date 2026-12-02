@@ -1,5 +1,5 @@
 // The character maker's body panel (web/maker.html): an R15 body's shape (runtime/bodygen.js) from
-// presets and sliders, its six body colours, previewed walking with Roblox's own R15 clips, and handed to the game (play.html
+// presets and sliders, its six body colours, previewed walking with the R15 clips, and handed to the game (play.html
 // ?body=session reads the parameters from sessionStorage 'studio.body'). The shape is ours to set: the
 // presets are starting points, not a look to keep (the user, 2026-11-24).
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';

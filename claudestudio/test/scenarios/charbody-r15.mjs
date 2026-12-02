@@ -1,6 +1,6 @@
 // An R15 character (run with --character assets/characters/r15/studio.glb, or --body <preset>: a generated body:
 import { FACE_BITS } from '../../web/runtime/bodygen.js';
-// runtime/bodygen.js; Roblox's own R15 clips: runtime/r15clips.js), as scripts see it:
+// runtime/bodygen.js; the R15 clips: runtime/r15clips.js), as scripts see it:
 // - Humanoid.RigType is R15; R15's 15 parts beside the HumanoidRootPart, each Motor6D in its Part1,
 //   named and joined as R15's (Root, Waist, Neck, Shoulders, Elbows, Wrists, Hips, Knees, Ankles);
 // - each part is where its drawn part is, and every joint holds Part1 = Part0 * C0 * Transform *

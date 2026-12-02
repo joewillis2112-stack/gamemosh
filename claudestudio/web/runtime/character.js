@@ -224,7 +224,7 @@ export class Character {
     return new Character(scene, res, shadows, spawn, { rig, clips });
   }
   /** A body file loaded: { res, rig, clips } (an R15 body, whose part nodes carry their joints, plays
-   *  Roblox's R15 clips: runtime/r15clips.js). For the constructor, or setBody. */
+   *  the R15 clips: runtime/r15clips.js). For the constructor, or setBody. */
   static async loadRes(scene, url) {
     let res;
     if (typeof url === 'string') { const cut = url.lastIndexOf('/') + 1; res = await SceneLoader.ImportMeshAsync('', url.slice(0, cut), url.slice(cut), scene); }
@@ -299,7 +299,7 @@ export class Character {
     }
     // Jump and fall: held poses (the pack has no clips), shared with the turntable gate.
     const restOf = name => { const n = this.anim.nodes.find(n => n.name === name); return n && this.anim.rest.get(n).q; };
-    if (rig) { addR15Clips(this.anim, rig, clips); addR15Die(this.anim, rig); } // Roblox's own idle, walk, run, jump, fall... about each joint; our fall on death
+    if (rig) { addR15Clips(this.anim, rig, clips); addR15Die(this.anim, rig); } // the R15 clips (KayKit's CC0 and our own): idle, walk, run, jump, fall... about each joint; our fall on death
     else for (const name of Object.keys(POSES)) this.anim.addPose(name, t => poseRotations(name, restOf, t), posePeriod(name));
     // Hip-to-sole distance in studs: the leg's pivot height (soles are at y 0).
     const leg = rig ? rig.get('LeftUpperLeg').node : res.transformNodes.concat(res.meshes).find(n => n.name === 'leg-left');
