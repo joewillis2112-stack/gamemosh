@@ -240,11 +240,13 @@ async function main() {
     play: () => { scriptEditor.close(); sessionStorage.setItem('studio.place', JSON.stringify(savePlace(dm))); const p = new URLSearchParams(q); p.set('place', 'session'); p.set('from', 'editor'); location.href = 'play.html?' + p; },
     save: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(savePlace(dm), null, 1)], { type: 'application/json' })); a.download = 'place.json'; a.click(); URL.revokeObjectURL(a.href); },
     open: () => document.getElementById('openFile').click(),
-    toolbox: () => { store.close(); toolbox.toggle(); },
-    store: () => { if (!toolbox.panel.hidden) toolbox.close(); store.toggle(); }, // (they open in the same place)
+    // The Toolbox button opens the Toolbox, or closes it or the Store (which opens from the Toolbox, in its place).
+    toolbox: () => { if (!store.panel.hidden) store.close(); else toolbox.toggle(); },
   };
-  toolbox.onState = on => ui.querySelector('[data-act=toolbox]').classList.toggle('on', on);
-  store.onState = on => ui.querySelector('[data-act=store]').classList.toggle('on', on);
+  const lightToolbox = () => ui.querySelector('[data-act=toolbox]').classList.toggle('on', !toolbox.panel.hidden || !store.panel.hidden);
+  toolbox.onState = lightToolbox; store.onState = lightToolbox;
+  toolbox.onStore = () => { toolbox.close(); store.open(); };
+  store.onBack = () => toolbox.open();
   document.getElementById('openFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     const file = JSON.parse(await f.text());

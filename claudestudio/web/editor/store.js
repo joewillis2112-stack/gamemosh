@@ -1,7 +1,7 @@
 // The place's store: its developer products, passes and badges, which MarketplaceService and BadgeService read (web/datamodel.js
 // dm.store; saved in the place file as `store`). Roblox keeps these on its site; here the place holds them (OURS;
 // mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md).
-// A side panel in the editor's own look, where the Toolbox opens. It has:
+// A side panel in the editor's own look, in the Toolbox's place: the Toolbox's Store button opens it, ‹ goes back. It has:
 // - three tabs: Products, Passes, Badges;
 // - a card per item: its id (the number a script passes, as in PromptProductPurchase(player, id)), name, price
 //   (products and passes) or enabled (badges), description and icon;
@@ -21,6 +21,7 @@ export class StorePanel {
     Object.assign(this, { panel, dm, history, storage });
     this.tab = 'products';
     this.onState = null; // (open) => void: the toolbar button's state
+    this.onBack = null; // () => void: back to the Toolbox (web/editor.js)
     this.note = '';
   }
   open() { this.panel.hidden = false; this.render(); this.onState && this.onState(true); }
@@ -74,7 +75,7 @@ export class StorePanel {
   render() {
     const k = KINDS[this.tab], items = this.list();
     const field = (it, f, label, type = 'text') => `<label class="st-f"><span>${label}</span><input data-st-id="${it.id}" data-st-field="${f}" type="${type}" value="${esc(it[f] ?? '')}"${type === 'number' ? ' min="0" step="1"' : ''}></label>`;
-    this.panel.innerHTML = `<div class="tb-head st-head">${Object.entries(KINDS).map(([key, v]) => `<button data-st-tab="${key}" class="${key === this.tab ? 'on' : ''}">${v.label}</button>`).join('')}<button data-st-close title="Close">×</button></div>`
+    this.panel.innerHTML = `<div class="tb-head st-head"><button data-st-back title="Back to the Toolbox">‹</button>${Object.entries(KINDS).map(([key, v]) => `<button data-st-tab="${key}" class="${key === this.tab ? 'on' : ''}">${v.label}</button>`).join('')}<button data-st-close title="Close">×</button></div>`
       + `<div class="st-list">${items.length ? items.map(it => `<div class="st-item" data-st-item="${it.id}">`
         + `<div class="st-row">${field(it, 'id', 'Id', 'number')}${k.price ? field(it, 'price', 'Price', 'number') : `<label class="st-f st-check"><input type="checkbox" data-st-id="${it.id}" data-st-field="enabled"${it.enabled !== false ? ' checked' : ''}><span>Enabled</span></label>`}<button data-st-remove="${it.id}" title="Remove">Remove</button></div>`
         + field(it, 'name', 'Name') + field(it, 'description', 'Description') + field(it, 'icon', 'Icon (an image URL or rbxassetid://)') + '</div>').join('')
@@ -89,6 +90,7 @@ export class StorePanel {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.stTab) { this.tab = b.dataset.stTab; this.note = ''; this.render(); }
       else if ('stClose' in b.dataset) this.close();
+      else if ('stBack' in b.dataset) { this.close(); if (this.onBack) this.onBack(); }
       else if ('stAdd' in b.dataset) this.add();
       else if ('stForget' in b.dataset) this.forgetTests();
       else if (b.dataset.stRemove) this.remove(+b.dataset.stRemove);

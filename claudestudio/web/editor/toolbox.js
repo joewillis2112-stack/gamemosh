@@ -31,7 +31,7 @@ export class Toolbox {
 
   build() {
     const P = this.panel;
-    P.innerHTML = `<div class="tb-head"><input type="search" placeholder="Search models" aria-label="Search models"><button data-tb-close title="Close">×</button></div>` +
+    P.innerHTML = `<div class="tb-head"><input type="search" placeholder="Search models" aria-label="Search models"><button data-tb-store class="tb-store" title="Store: the place's developer products, passes and badges">Store</button><button data-tb-close title="Close">×</button></div>` +
       `<div class="tb-cats"><button data-cat="" class="on">All</button>${this.categories().slice(0, 24).map(c => `<button data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>` +
       `<div class="tb-grid"></div><div class="tb-foot">Poly Haven (CC0) and Kenney (MIT)</div>`;
     const input = P.querySelector('input');
@@ -39,6 +39,7 @@ export class Toolbox {
     input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.blur(); this.close(); } });
     P.addEventListener('click', e => {
       if (e.target.closest('[data-tb-close]')) return this.close();
+      if (e.target.closest('[data-tb-store]')) return this.onStore && this.onStore();
       const cat = e.target.closest('[data-cat]');
       if (cat) { this.category = cat.dataset.cat; P.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b === cat)); return this.render(); }
       const tile = e.target.closest('[data-item]');
