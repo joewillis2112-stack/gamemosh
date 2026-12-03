@@ -713,6 +713,18 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **Library functions:** `debug.getmemorycategory`, `utf8.nfcnormalize` / `nfdnormalize` / `graphemes` (the page's Intl.Segmenter), and `buffer.read/writevectorf32x2/x3`.
       - **Tests:** `test/datatypes.test.mjs`.
       - **Not yet:** coroutine.finally, SharedTable, Content, User, the curve keys, Path2DControlPoint, SecurityCapabilities, settings(). debug.dumpcodesize is Command Bar only.
+    - [Studio] **Services batch F (2026-12-03)**: services the engine didn't have at all (the API dump's documented services compared with `dm.service`).
+      - **MemoryStoreService** (in memory, for the page's life; game-clock expirations up to 45 days):
+        - A queue: priority then the order added, invisibility timeouts, waiting reads polled each frame.
+        - A sorted map: the documented sort-key order, exclusive bounds.
+        - A hash map, with ListItemsAsync pages.
+        - UpdateAsync for both maps is in Luau (`lib_callbacks.h`).
+      - **ScriptContext.Error**(message, stackTrace, script): the binding's error reporter passes the failing thread's script (at most 50 a frame).
+      - **UserService.GetUserInfosByUserIdsAsync**: the players here.
+      - **VoiceChatService**: no voice here.
+      - **TestService**: Check, Require, Warn, Message, Checkpoint, Error, Fail and Done print the documented lines in their colours, and counts are kept.
+      - **Tests:** `test/services.test.mjs`.
+      - **Not yet:** EncodingService (Zstd compression, hashes), MaterialService and MaterialVariant, GeometryService (runtime CSG), InsertService, AvatarEditorService, MemoryStore's distributed counter.
     - [Studio] **API gaps batch E (2026-12-02)**, from `tools/api-gaps.mjs`:
       - **GuiService:** MenuOpened / MenuClosed and MenuIsOpen follow the page's menu.
         - Also TopbarInset (right of the menu and chat buttons), GetInsetArea, PreferredTextSize, ViewportDisplaySize, and Select.

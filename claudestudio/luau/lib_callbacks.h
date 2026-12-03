@@ -179,7 +179,24 @@ end
 
 -- GlobalDataStore:UpdateAsync(key, transform): the value and key info (GetAsync), the callback's new value written
 -- (SetAsync), or nothing written when it returns nil ("the write operation is cancelled"). Returns (value, keyInfo).
-function lib.methods.UpdateAsync(self, key, transform)
+-- MemoryStoreSortedMap / MemoryStoreHashMap:UpdateAsync(key, transform, expiration) (classes/MemoryStoreSortedMap.yaml,
+-- MemoryStoreHashMap.yaml): "If the key does not exist, the old value ... passed to the function will be nil"; "If the
+-- function returns nil, the update is canceled"; the sorted map's transform takes and returns the value and the sort
+-- key, and UpdateAsync returns "the last value and sort key returned by the transform function". (No other server
+-- writes here, so the transform runs once.)
+local function memoryUpdate(self, key, transform, expiration)
+  if type(transform) ~= "function" then error("UpdateAsync: transformFunction must be a function", 3) end
+  local sorted = self:IsA("MemoryStoreSortedMap")
+  local old, oldSort = self:GetAsync(key)
+  local new, newSort
+  if sorted then new, newSort = transform(old, oldSort) else new = transform(old) end
+  if new == nil then return nil end
+  if sorted then self:SetAsync(key, new, expiration, newSort) return new, newSort end
+  self:SetAsync(key, new, expiration)
+  return new
+end
+function lib.methods.UpdateAsync(self, key, transform, expiration)
+  if typeof(self) == "Instance" and (self:IsA("MemoryStoreSortedMap") or self:IsA("MemoryStoreHashMap")) then return memoryUpdate(self, key, transform, expiration) end
   member(self, "GlobalDataStore", "UpdateAsync")
   if type(transform) ~= "function" then error("UpdateAsync: the transform function is missing", 2) end
   local old, info = self:GetAsync(key)

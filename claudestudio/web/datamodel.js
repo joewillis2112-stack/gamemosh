@@ -139,6 +139,7 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
+  SortDirection: { Ascending: 0, Descending: 1 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
   ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
   ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
@@ -836,6 +837,199 @@ export function statsTick(dm, { frame = 0, heartbeat = 0, physics = 0 } = {}) {
   walk(dm.workspace);
   Object.assign(s.props, { InstanceCount: live, PrimitivesCount: parts, MovingPrimitivesCount: moving });
 }
+// ---- MemoryStoreService (classes/MemoryStoreService.yaml, MemoryStoreQueue, MemoryStoreSortedMap, MemoryStoreHashMap,
+// MemoryStoreHashMapPages). This one server is the whole game, so a store lives as long as the page (OURS; Roblox keeps
+// them across servers). Values go in and out as the DataStores' do (copied as JSON). Times are the game clock.
+// - Every write takes an expiration in seconds: "The maximum expiration time is 45 days (3,888,000 seconds)" (OURS: it
+//   must be above 0). An expired item is gone.
+// - Queue (GetQueue(name, invisibilityTimeout = 30)): AddAsync(value, expiration, priority = 0); "Items with a higher
+//   priority are retrieved from the queue before items with a lower priority, and items with the same priority are
+//   retrieved in the order they were added". ReadAsync(count, allOrNothing = false, waitTimeout = -1) returns the values
+//   and an id, and makes them invisible for the invisibility timeout; with too few items it waits (-1: as long as it
+//   takes; 0: not at all), then returns what it has (OURS: an empty array and nil when nothing came; with allOrNothing,
+//   all or none). RemoveAsync(id) removes those items ("If called after the invisibility timeout has expired, the call
+//   has no effect"). GetSizeAsync(excludeInvisible = false).
+// - Sorted map: SetAsync(key, value, expiration, sortKey?) ("true if the value of an existing key was overwritten");
+//   GetAsync → value, sortKey; RemoveAsync; GetSizeAsync; GetRangeAsync(direction, count (1 to 200), lower?, upper?) →
+//   { key, value, sortKey } in order: "Items with numeric sort keys are sorted before items with string sort keys,
+//   which are sorted before items with no sort key. Items with the same sort key and items with no sort key are
+//   arranged in alphabetical order by key"; the bounds are exclusive { key, sortKey } (either or both). UpdateAsync is
+//   written in Luau (luau/lib_callbacks.h).
+// - Hash map: SetAsync(key, value, expiration) (true when overwritten), GetAsync, RemoveAsync, ListItemsAsync(count, 1 to
+//   200) → MemoryStoreHashMapPages of { key, value }; UpdateAsync in Luau.
+// - Keys: strings of 1 to 128 characters (OURS: Roblox's documented key limit, as its error text isn't given).
+const MS_MAX_EXPIRATION = 3888000;
+const msNow = dm => dm.clock || 0;
+function msKey(k) { if (typeof k !== 'string' || !k.length || k.length > 128) throw new Error('MemoryStore: the key must be a string of 1 to 128 characters'); return k; }
+function msExpiry(dm, e) { const n = +e; if (!(n > 0) || n > MS_MAX_EXPIRATION) throw new Error(`MemoryStore: expiration must be above 0 and at most ${MS_MAX_EXPIRATION} seconds`); return msNow(dm) + n; }
+function msStore(dm, kind, name) {
+  if (typeof name !== 'string' || !name.length) throw new Error(`MemoryStoreService: the ${kind}'s name must be a string`);
+  const all = dm.memoryStores || (dm.memoryStores = {}), key = kind + '|' + name;
+  return all[key] || (all[key] = { items: new Map(), queue: [], seq: 0 });
+}
+const msLive = (dm, rec) => rec && rec.expiresAt > msNow(dm);
+// Sorted-map order: numeric sort keys, then string ones, then none; then the key.
+const sortRank = s => typeof s === 'number' ? 0 : typeof s === 'string' ? 1 : 2;
+function sortCompare(a, b) {
+  const ra = sortRank(a.sortKey), rb = sortRank(b.sortKey);
+  if (ra !== rb) return ra - rb;
+  if (ra < 2 && a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+// An exclusive bound { key?, sortKey? }: compared on what it gives (the sort key first).
+function beyondBound(item, bound, sign) {
+  if (!bound) return true;
+  if ('sortKey' in bound) {
+    const ra = sortRank(item.sortKey), rb = sortRank(bound.sortKey);
+    if (ra !== rb) return Math.sign(ra - rb) === sign;
+    if (ra < 2 && item.sortKey !== bound.sortKey) return Math.sign(item.sortKey < bound.sortKey ? -1 : 1) === sign;
+    if (!('key' in bound)) return false;
+  }
+  if ('key' in bound) return item.key !== bound.key && Math.sign(item.key < bound.key ? -1 : 1) === sign;
+  return true;
+}
+const msBound = v => { if (v == null) return null; const t = v instanceof LuaTable ? Object.fromEntries(v.entries) : v; const b = {}; if (t.key != null) b.key = String(t.key); if (t.sortKey != null) b.sortKey = t.sortKey; return b; };
+const msSortKey = v => { if (v == null) return undefined; if (typeof v !== 'number' && typeof v !== 'string') throw new Error('MemoryStoreSortedMap: a sort key must be a number or a string'); return v; };
+// The queue's waiting reads: resumed by the frame (dm.flushDeferred) once they can be served or time out.
+function queueRead(dm, q, count, all) {
+  const now = msNow(dm);
+  q.queue = q.queue.filter(it => it.expiresAt > now);
+  const visible = q.queue.filter(it => it.invisibleUntil <= now).sort((a, b) => b.priority - a.priority || a.seq - b.seq);
+  if (!visible.length || (all && visible.length < count)) return null;
+  const take = visible.slice(0, count), id = uuid4();
+  for (const it of take) { it.invisibleUntil = now + q.invisibility; it.readId = id; }
+  return [take.map(it => fromJson(it.value)), id];
+}
+export function memoryStorePoll(dm) {
+  const w = dm.memoryWaits; if (!w || !w.length) return;
+  dm.memoryWaits = [];
+  for (const r of w) {
+    const got = queueRead(dm, r.q, r.count, r.all);
+    if (got) dm.fire(r.inst, r.ev, got);
+    else if (r.until !== Infinity && msNow(dm) >= r.until) dm.fire(r.inst, r.ev, [[], null]);
+    else dm.memoryWaits.push(r);
+  }
+}
+defineClass('MemoryStoreService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetQueue(self, name, timeout) { const q = new Instance(self.dm, 'MemoryStoreQueue'); q.store = msStore(self.dm, 'queue', name); q.store.invisibility = timeout == null ? 30 : Math.max(0, +timeout || 0); q.props.Name = name; return [q]; },
+    GetSortedMap(self, name) { const m = new Instance(self.dm, 'MemoryStoreSortedMap'); m.store = msStore(self.dm, 'sorted', name); m.props.Name = name; return [m]; },
+    GetHashMap(self, name) { const m = new Instance(self.dm, 'MemoryStoreHashMap'); m.store = msStore(self.dm, 'hash', name); m.props.Name = name; return [m]; },
+  },
+});
+defineClass('MemoryStoreQueue', 'Instance', {
+  creatable: false,
+  methods: {
+    AddAsync(self, value, expiration, priority) {
+      const v = storeValue(value ?? null); if (v === null) throw new Error('MemoryStoreQueue:AddAsync: value missing or nil');
+      const q = self.store; q.queue.push({ value: v, expiresAt: msExpiry(self.dm, expiration), priority: +priority || 0, seq: q.seq++, invisibleUntil: 0, readId: null });
+      return self.dm.defer(self, []);
+    },
+    ReadAsync(self, count, allOrNothing, waitTimeout) {
+      const n = Math.floor(+count); if (!(n >= 1 && n <= 100)) throw new Error('MemoryStoreQueue:ReadAsync: count must be from 1 to 100');
+      const got = queueRead(self.dm, self.store, n, !!allOrNothing), wait = waitTimeout == null ? -1 : +waitTimeout;
+      if (got) return self.dm.defer(self, got);
+      if (wait === 0) return self.dm.defer(self, [[], null]);
+      const ev = '__memread' + (self.dm.nextAsync = (self.dm.nextAsync || 0) + 1);
+      (self.dm.memoryWaits || (self.dm.memoryWaits = [])).push({ inst: self, ev, q: self.store, count: n, all: !!allOrNothing, until: wait < 0 ? Infinity : msNow(self.dm) + wait });
+      return new Yield(self, ev);
+    },
+    RemoveAsync(self, id) { const q = self.store, now = msNow(self.dm); q.queue = q.queue.filter(it => !(it.readId === id && it.invisibleUntil > now)); return self.dm.defer(self, []); },
+    GetSizeAsync(self, excludeInvisible) { const q = self.store, now = msNow(self.dm); q.queue = q.queue.filter(it => it.expiresAt > now); return self.dm.defer(self, [q.queue.filter(it => !excludeInvisible || it.invisibleUntil <= now).length]); },
+  },
+});
+const msLiveItems = self => { const now = msNow(self.dm), m = self.store.items; for (const [k, r] of m) if (r.expiresAt <= now) m.delete(k); return m; };
+defineClass('MemoryStoreSortedMap', 'Instance', {
+  creatable: false,
+  methods: {
+    GetAsync(self, key) { const r = msLiveItems(self).get(msKey(key)); return self.dm.defer(self, r ? [fromJson(r.value), r.sortKey ?? null] : [null, null]); },
+    SetAsync(self, key, value, expiration, sortKey) {
+      const k = msKey(key), v = storeValue(value ?? null); if (v === null) throw new Error('MemoryStoreSortedMap:SetAsync: value missing or nil');
+      const m = msLiveItems(self), had = m.has(k);
+      m.set(k, { key: k, value: v, sortKey: msSortKey(sortKey), expiresAt: msExpiry(self.dm, expiration) });
+      return self.dm.defer(self, [had]);
+    },
+    RemoveAsync(self, key) { msLiveItems(self).delete(msKey(key)); return self.dm.defer(self, []); },
+    GetSizeAsync(self) { return self.dm.defer(self, [msLiveItems(self).size]); },
+    GetRangeAsync(self, direction, count, lower, upper) {
+      const dir = direction instanceof EnumItem ? direction.name : enumName(direction) || direction;
+      if (dir !== 'Ascending' && dir !== 'Descending') throw new Error('MemoryStoreSortedMap:GetRangeAsync: direction must be an Enum.SortDirection');
+      const n = Math.floor(+count); if (!(n >= 1 && n <= 200)) throw new Error('MemoryStoreSortedMap:GetRangeAsync: count must be from 1 to 200');
+      const lo = msBound(lower), hi = msBound(upper);
+      const items = [...msLiveItems(self).values()].filter(it => beyondBound(it, lo, 1) && beyondBound(it, hi, -1)).sort(sortCompare);
+      if (dir === 'Descending') items.reverse();
+      return self.dm.defer(self, [items.slice(0, n).map(it => new LuaTable([['key', it.key], ['value', fromJson(it.value)], ...(it.sortKey != null ? [['sortKey', it.sortKey]] : [])]))]);
+    },
+    UpdateAsync() { return []; }, // (luau/lib_callbacks.h)
+  },
+});
+defineClass('MemoryStoreHashMap', 'Instance', {
+  creatable: false,
+  methods: {
+    GetAsync(self, key) { const r = msLiveItems(self).get(msKey(key)); return self.dm.defer(self, [r ? fromJson(r.value) : null]); },
+    SetAsync(self, key, value, expiration) {
+      const k = msKey(key), v = storeValue(value ?? null); if (v === null) throw new Error('MemoryStoreHashMap:SetAsync: value missing or nil');
+      const m = msLiveItems(self), had = m.has(k);
+      m.set(k, { key: k, value: v, expiresAt: msExpiry(self.dm, expiration) });
+      return self.dm.defer(self, [had]);
+    },
+    RemoveAsync(self, key) { msLiveItems(self).delete(msKey(key)); return self.dm.defer(self, []); },
+    ListItemsAsync(self, count) {
+      const n = Math.floor(+count); if (!(n >= 1 && n <= 200)) throw new Error('MemoryStoreHashMap:ListItemsAsync: count must be from 1 to 200');
+      const items = [...msLiveItems(self).values()].map(it => new LuaTable([['key', it.key], ['value', fromJson(it.value)]]));
+      const pg = standardPages(self.dm, items, n, 'MemoryStoreHashMapPages');
+      return self.dm.defer(self, [pg]);
+    },
+    UpdateAsync() { return []; }, // (luau/lib_callbacks.h)
+  },
+});
+// ScriptContext (classes/ScriptContext.yaml): Error(message, stackTrace, script) fires for each error a script doesn't
+// catch (the binding's error reporter: host.scriptError). OURS: at most 50 a frame, so a handler that itself errors
+// can't flood the page. Coverage isn't measured here (EnableCoverage does nothing; GetCoverageStats, an empty array).
+defineClass('ScriptContext', 'Instance', { creatable: false, service: true, methods: { EnableCoverage() { return []; }, GetCoverageStats() { return [[]]; } }, events: ['Error'] });
+// UserService (classes/UserService.yaml): GetUserInfosByUserIdsAsync(ids): { Id, Username, DisplayName, HasVerifiedBadge }
+// for each id it finds (OURS: the players in this game; nobody else is known here).
+defineClass('UserService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetUserInfosByUserIdsAsync(self, ids) {
+      const list = Array.isArray(ids) ? ids : ids instanceof LuaTable ? ids.list() : null;
+      if (!list) throw new Error('UserService:GetUserInfosByUserIdsAsync: userIds must be an array');
+      return self.dm.defer(self, [list.map(id => playerByUserId(self.dm, id)).filter(Boolean).map(p => new LuaTable([['Id', p.props.UserId], ['Username', p.props.Name], ['DisplayName', p.props.DisplayName || p.props.Name], ['HasVerifiedBadge', !!p.props.HasVerifiedBadge]]))]);
+    },
+    GetUserFromGlobalUserIdAsync(self, id) { return self.dm.defer(self, [playerByUserId(self.dm, id) ? id : null]); },
+  },
+});
+// VoiceChatService (classes/VoiceChatService.yaml): there's no voice chat here (OURS), so nobody has it on.
+defineClass('VoiceChatService', 'Instance', {
+  creatable: false, service: true,
+  props: { DefaultDistanceAttenuation: ['Enum.VoiceChatDistanceAttenuationType', 'Inverse'], EnableDefaultVoice: ['bool', true], UseAudioApi: ['Enum.AudioApiRollout', 'Automatic'] },
+  methods: {
+    IsVoiceEnabledForUserIdAsync(self) { return self.dm.defer(self, [false]); },
+    GetChatGroupsAsync(self, players) { return self.dm.defer(self, [(Array.isArray(players) ? players : []).map(() => [])]); },
+  },
+});
+// TestService (classes/TestService.yaml): its messages, as the docs give them, in the output's blue (info), yellow
+// (warning) and red (error), counted in TestCount, WarnCount and ErrorCount. Fail reports in red as Error does (OURS: no
+// debugger to break into).
+const testLine = (self, text, level, count) => { if (count) self.props[count] = (self.props[count] || 0) + 1; self.dm.emit(text, level); return []; };
+defineClass('TestService', 'Instance', {
+  creatable: false, service: true,
+  props: { AutoRuns: ['bool', true], Description: ['string', ''], Enabled: ['bool', false], ErrorCount: ['number', 0], ExecuteWithStudioRun: ['bool', false], IsPhysicsEnvironmentalThrottled: ['bool', true], IsSleepAllowed: ['bool', true], NumberOfPlayers: ['number', 0], SimulateSecondsLag: ['number', 0], TestCount: ['number', 0], ThrottlePhysicsToRealtime: ['bool', true], Timeout: ['number', 10], WarnCount: ['number', 0] },
+  methods: {
+    Check(self, ok, desc) { self.props.TestCount++; return ok ? testLine(self, `Check passed: ${desc}`, 3) : testLine(self, `Check failed: ${desc}`, 2, 'ErrorCount'); },
+    Require(self, ok, desc) { self.props.TestCount++; return ok ? testLine(self, `Require passed: ${desc}`, 3) : testLine(self, `Require failed. Test ended: ${desc}`, 2, 'ErrorCount'); },
+    Warn(self, ok, desc) { return ok ? testLine(self, `Warning passed: ${desc}`, 3) : testLine(self, `Warning: ${desc}`, 1, 'WarnCount'); },
+    Message(self, text) { return testLine(self, `TestService: ${text}`, 3); },
+    Checkpoint(self, text) { return testLine(self, `Test checkpoint: ${text}`, 3); },
+    Error(self, desc) { return testLine(self, `TestService: ${desc}`, 2, 'ErrorCount'); },
+    Fail(self, desc) { return testLine(self, `TestService: ${desc}`, 2, 'ErrorCount'); },
+    Done(self) { return testLine(self, 'Testing Done', 3); },
+    ScopeTime() { return []; },
+    isFeatureEnabled() { return [false]; },
+  },
+});
 // CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
 // ScreenGui "RobloxGui" in it for the CoreScripts (web/corescripts). OURS: scripts can see it (Roblox keeps it from
 // them).
@@ -2673,7 +2867,9 @@ defineClass('StandardPages', 'Pages', {
     },
   },
 });
-function standardPages(dm, items, size = 50) { const p = new Instance(dm, 'StandardPages'); Object.assign(p, { items, size, at: 0 }); p.props.IsFinished = items.length <= size; return p; }
+// (MemoryStoreHashMap:ListItemsAsync's pages: after StandardPages, which it extends; the script checker's types follow this order)
+defineClass('MemoryStoreHashMapPages', 'StandardPages', { creatable: false });
+function standardPages(dm, items, size = 50, cls = 'StandardPages') { const p = new Instance(dm, cls); Object.assign(p, { items, size, at: 0 }); p.props.IsFinished = items.length <= size; return p; }
 
 // ------------------------------------------------------------------ platform services, offline
 // (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md; classes/MarketplaceService.yaml, BadgeService.yaml,
@@ -3240,6 +3436,7 @@ export class DataModel {
   }
   flushDeferred() {
     if (this.receiptsDue) { this.receiptsDue = false; deliverReceipts(this); } // (MarketplaceService: after a purchase, or a handler set)
+    if (this.memoryWaits && this.memoryWaits.length) memoryStorePoll(this); // (MemoryStoreQueue:ReadAsync waiting for items)
     const d = this.deferred; if (!d || !d.length) return;
     this.deferred = [];
     for (const [inst, ev, vals] of d) this.fire(inst, ev, vals);
@@ -3904,7 +4101,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -4139,6 +4336,16 @@ export function makeHost(dm, log = console.log) {
     disconnect(id) { dm.disconnect(id); },
     connected(id) { return dm.conns.has(id) ? 1 : 0; },
     print(s, level) { dm.emit(s, level); },
+    // An error no script caught (binding.cpp report_error): the output, and ScriptContext.Error(message, stackTrace,
+    // script) when a script has the service (at most 50 a frame).
+    scriptError(msg, trace, h) {
+      dm.emit(msg + '\n' + trace, 2);
+      const sc = dm.services.ScriptContext;
+      if (!sc) return;
+      const f = dm.frames || 0;
+      if (host.errFrame !== f) { host.errFrame = f; host.errCount = 0; }
+      if (++host.errCount <= 50) dm.fire(sc, 'Error', [msg, trace, dm.byHandle[h] || null]);
+    },
   };
   return host;
 }

@@ -34,6 +34,8 @@ EM_JS(int, js_yield_h, (), { const y = Module.studio.yieldOn; return y ? y.h : 0
 EM_JS(char*, js_yield_ev, (), { const y = Module.studio.yieldOn; Module.studio.yieldOn = null; return stringToNewUTF8(y.ev); });
 EM_JS(int, js_connected, (int id), { return Module.studio.connected(id); });
 EM_JS(void, js_print, (const char* s, int level), { Module.studio.print(UTF8ToString(s), level); });
+// A script's uncaught error: its message, the traceback and the script (ScriptContext.Error; web/datamodel.js scriptError).
+EM_JS(void, js_script_error, (const char* msg, const char* trace, int script), { if (Module.studio.scriptError) Module.studio.scriptError(UTF8ToString(msg), UTF8ToString(trace), script); else Module.studio.print(UTF8ToString(msg) + "\n" + UTF8ToString(trace), 2); });
 EM_JS(int, js_global, (const char* name), { return Module.studio.global(UTF8ToString(name)); });
 // The value channel: JS fills `ret` (results of index/call), C fills `args`.
 EM_JS(int, js_ret_count, (), { return Module.studio.ret.length; });
@@ -463,9 +465,11 @@ static int conn_index(lua_State* L) {
 // ------------------------------------------------------------------ scheduler
 static void report_error(lua_State* T) {
     std::string msg = lua_tostring(T, -1) ? lua_tostring(T, -1) : "error";
-    msg += "\n";
-    msg += lua_debugtrace(T);
-    js_print(msg.c_str(), 2);
+    std::string trace = lua_debugtrace(T);
+    // The script whose thread this is: its environment's `script` (0 when none, as for the engine's own code).
+    int h = 0;
+    if (lua_checkstack(T, 2)) { lua_getglobal(T, "script"); if (lua_type(T, -1) == LUA_TUSERDATA) h = to_instance(T, -1); lua_pop(T, 1); }
+    js_script_error(msg.c_str(), trace.c_str(), h);
 }
 
 // Script timeout, as Roblox Studio's (default 10 s): a resumption that runs that long without
