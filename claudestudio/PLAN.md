@@ -713,6 +713,13 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **Library functions:** `debug.getmemorycategory`, `utf8.nfcnormalize` / `nfdnormalize` / `graphemes` (the page's Intl.Segmenter), and `buffer.read/writevectorf32x2/x3`.
       - **Tests:** `test/datatypes.test.mjs`.
       - **Not yet:** coroutine.finally, SharedTable, Content, User, the curve keys, Path2DControlPoint, SecurityCapabilities, settings(). debug.dumpcodesize is Command Bar only.
+    - [Studio] **MaterialService and MaterialVariant (2026-12-03)**: custom materials (`web/datamodel.js` variantOf; `runtime/world.js` variantTextures).
+      - **Which variant a part draws:** one named by its MaterialVariant, or by MaterialService's <Material>Name (SetBaseMaterialOverride), whose BaseMaterial is the part's Material and which is under MaterialService.
+      - **Maps:** ColorMap (tinted by the part's Color, OURS), NormalMap, RoughnessMap and MetalnessMap (two packed into one texture), tiled every StudsPerTile studs.
+        - A map loads when it's a URL or a file of this site. Roblox's asset ids aren't fetchable, and then the base material draws.
+        - The maps and BaseMaterial are PluginSecurity, so scripts can't touch them. That's the first members hidden from scripts here (`STUDIO_ONLY`).
+      - **Tests:** `test/materialvariant.test.mjs`; `test/scenarios/materialvariant.mjs` (golden `material-variant`).
+      - **Not yet:** making MaterialService and variants in the editor (the Explorer lists it only when a place has it), a variant's CustomPhysicalProperties, MaterialPattern Organic, EmissiveMask, AlphaMode, variants on SpecialMeshes and Terrain.
     - [Studio] **Services batch F (2026-12-03)**: services the engine didn't have at all (the API dump's documented services compared with `dm.service`).
       - **MemoryStoreService** (in memory, for the page's life; game-clock expirations up to 45 days):
         - A queue: priority then the order added, invisibility timeouts, waiting reads polled each frame.

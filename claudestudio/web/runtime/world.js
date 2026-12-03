@@ -16,7 +16,7 @@ import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShap
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { partShape } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3, physicalOf } from '../datamodel.js';
+import { isA, CF, V3, physicalOf, variantOf } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -152,7 +152,18 @@ export class World {
     const m = e.mat || (e.mat = new PBRMaterial(inst.Name + '#' + inst.handle, this.scene));
     // Part colours are sRGB, like Color3.fromRGB in Roblox.
     const color = new Color3(P.Color.r, P.Color.g, P.Color.b).toLinearSpace();
-    if (T && target === e.mesh) {
+    // A MaterialVariant (web/datamodel.js variantOf) whose maps load draws instead of the base material's look.
+    const V = target === e.mesh ? variantOf(this.dm, inst) : null, vt = V && this.variantTextures(V);
+    e.variant = vt ? V : null;
+    if (vt) {
+      m.albedoTexture = vt.albedo; m.bumpTexture = vt.normal; m.metallicTexture = vt.rm;
+      m.albedoColor = color; // the part's Color tints the ColorMap (OURS)
+      m.useAmbientOcclusionFromMetallicTextureRed = false;
+      m.useRoughnessFromMetallicTextureGreen = !!vt.rough; m.useMetallnessFromMetallicTextureBlue = !!vt.metal;
+      m.roughness = vt.rough ? 1 : r.roughness; m.metallic = vt.metal ? 1 : r.metallic;
+      m.emissiveColor = Color3.Black();
+      this.studUVs(e.mesh, P.Size, Math.max(0.01, +V.props.StudsPerTile || 10));
+    } else if (T && target === e.mesh) {
       const tx = this.materialTextures(P.Material);
       m.albedoTexture = tx.albedo; m.bumpTexture = tx.normal; m.metallicTexture = tx.orm;
       m.albedoColor = color.scale(2); // the albedo map stores the part's colour at 0.5
@@ -241,6 +252,37 @@ export class World {
     else if (!want && has) list.splice(list.indexOf(rt), 1);
   }
   // One set of textures per material, shared by every part that uses it.
+  // A MaterialVariant's maps as textures: ColorMap, NormalMap, and RoughnessMap / MetalnessMap packed into one texture's
+  // green and blue (as PBR reads them). null when none of its maps can be loaded here (then the part keeps its base
+  // material's look; Roblox's own asset ids aren't fetchable). The packed map is made once both images load, then the
+  // parts are drawn again.
+  variantTextures(V) {
+    const P = V.props, ok = u => typeof u === 'string' && u && !/^rbx/i.test(u) ? this.resolveUrl(u) : null;
+    const color = ok(P.ColorMap), normal = ok(P.NormalMap), rough = ok(P.RoughnessMap), metal = ok(P.MetalnessMap);
+    if (!color && !normal && !rough && !metal) return null;
+    const cache = this.urlTex || (this.urlTex = new Map());
+    const tex = u => { if (!u) return null; if (!cache.has(u)) { const t = new Texture(u, this.scene, false, true, Texture.TRILINEAR_SAMPLINGMODE); t.anisotropicFilteringLevel = 8; cache.set(u, t); } return cache.get(u); };
+    return { albedo: tex(color), normal: tex(normal), rm: (rough || metal) ? this.packedRM(rough, metal) : null, rough: !!rough, metal: !!metal };
+  }
+  packedRM(rough, metal) {
+    const key = 'rm|' + rough + '|' + metal, cache = this.urlTex;
+    if (cache.has(key)) return cache.get(key);
+    // One map alone is used as it is (its green and blue are its grey); two are packed on a canvas.
+    if (!rough || !metal) { const t = new Texture(rough || metal, this.scene, false, true, Texture.TRILINEAR_SAMPLINGMODE); cache.set(key, t); return t; }
+    cache.set(key, null);
+    const load = u => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = u; });
+    Promise.all([load(rough), load(metal)]).then(([a, b]) => {
+      const w = Math.max(a.width, b.width), h = Math.max(a.height, b.height), c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.drawImage(a, 0, 0, w, h); const A = g.getImageData(0, 0, w, h); g.drawImage(b, 0, 0, w, h); const B = g.getImageData(0, 0, w, h);
+      for (let i = 0; i < A.data.length; i += 4) { A.data[i] = 255; A.data[i + 2] = B.data[i]; } // R: no occlusion; G: roughness; B: metalness
+      g.putImageData(A, 0, 0);
+      cache.set(key, new Texture(c.toDataURL(), this.scene, false, true, Texture.TRILINEAR_SAMPLINGMODE));
+      this.revariant();
+    }).catch(() => {});
+    return null;
+  }
+  /** MaterialService or a MaterialVariant changed: parts that draw (or drew) a variant are drawn again. */
+  revariant() { for (const [inst, e] of this.parts) if (e.variant || variantOf(this.dm, inst)) this.updateMaterial(inst, e); }
   materialTextures(name) {
     const cache = this.matTex || (this.matTex = {});
     if (!cache[name]) {
@@ -842,6 +884,7 @@ export class World {
   changed(inst, key) {
     if (inst.ClassName === 'Terrain') return; // runtime/terrain.js draws it
     if (inst.ClassName === 'PhysicsService' && key === 'CollisionGroups') return this.regroup(); // (the groups changed)
+    if (inst.ClassName === 'MaterialVariant' || inst.ClassName === 'MaterialService') return this.revariant(); // (which parts draw a variant, or how)
     // A decal changed (or moved): redo its part's decals.
     if (inst.ClassName === 'Decal' || inst.ClassName === 'Texture') {
       for (const p of [inst.parent, inst.lastParent]) { const e = p && this.parts.get(p); if (e) this.decals(p, e); }
@@ -865,6 +908,7 @@ export class World {
       case 'CollisionGroup': return this.regroup(inst);
       case 'Color': this.updateMaterial(inst, e); return e.special && this.specialLook(inst, e);
       case 'Material': this.updateMaterial(inst, e); if (e.special) this.specialLook(inst, e); return this.body(inst, e); // looks and physics both change
+      case 'MaterialVariant': return this.updateMaterial(inst, e);
       case 'CustomPhysicalProperties': return this.body(inst, e);
       case 'Transparency': return this.visibility(inst, e);
       case 'CFrame':
@@ -883,7 +927,7 @@ export class World {
       case 'Size':
         if (e.meshPart) { this.transform(inst, e); return this.body(inst, e); }
         if (inst.ClassName === 'WedgePart' || inst.props.Shape === 'Wedge' || inst.props.Shape === 'Cylinder' || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)
-        this.transform(inst, e); this.decals(inst, e); if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); if (e.special) this.placeSpecial(inst, e); return this.body(inst, e);
+        this.transform(inst, e); this.decals(inst, e); if (e.variant) this.studUVs(e.mesh, inst.props.Size, Math.max(0.01, +e.variant.props.StudsPerTile || 10)); else if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); if (e.special) this.placeSpecial(inst, e); return this.body(inst, e);
       case 'Shape': case 'Style': return this.build(inst);
       case 'CanCollide': case 'Anchored': e.moving = false; return this.body(inst, e);
       // On an unanchored part, setting a velocity sets it for this frame and physics takes over (Roblox).

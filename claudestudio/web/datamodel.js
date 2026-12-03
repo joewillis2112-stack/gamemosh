@@ -139,7 +139,7 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
-  SortDirection: { Ascending: 0, Descending: 1 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
+  SortDirection: { Ascending: 0, Descending: 1 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
   ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
   ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
@@ -1028,6 +1028,43 @@ defineClass('TestService', 'Instance', {
     Done(self) { return testLine(self, 'Testing Done', 3); },
     ScopeTime() { return []; },
     isFeatureEnabled() { return [false]; },
+  },
+});
+// MaterialService and MaterialVariant (classes/MaterialService.yaml, MaterialVariant.yaml; defaults from the API dump).
+// "MaterialVariant objects only work as descendants of MaterialService". A part draws a variant when its MaterialVariant
+// names one whose BaseMaterial is the part's Material, or when MaterialService's <Material>Name ("globally override a
+// built-in material") names one; the variant's maps (ColorMap, NormalMap, RoughnessMap, MetalnessMap; Studio's to set:
+// PluginSecurity, so scripts can't read or write them here either) tile every StudsPerTile studs (runtime/world.js).
+// OURS: a map is loaded when it's a URL or a file of this site (Roblox's own asset ids aren't fetchable here); the part's
+// Color tints ColorMap. Get/SetBaseMaterialOverride read and write the <Material>Name; GetMaterialVariant(material,
+// name) finds the variant.
+const OVERRIDABLE = ['Asphalt', 'Basalt', 'Brick', 'Cardboard', 'Carpet', 'CeramicTiles', 'ClayRoofTiles', 'Cobblestone', 'Concrete', 'CorrodedMetal', 'CrackedLava', 'DiamondPlate', 'Fabric', 'Foil', 'Glacier', 'Granite', 'Grass', 'Ground', 'Ice', 'LeafyGrass', 'Leather', 'Limestone', 'Marble', 'Metal', 'Mud', 'Pavement', 'Pebble', 'Plaster', 'Plastic', 'Rock', 'RoofShingles', 'Rubber', 'Salt', 'Sand', 'Sandstone', 'Slate', 'SmoothPlastic', 'Snow', 'Wood', 'WoodPlanks'];
+const materialName = v => { const e = v instanceof EnumItem ? v : enumItem('Material', v); if (!e || e.type !== 'Material') throw new Error('Unable to cast value to Enum.Material'); return e.name; };
+/** The MaterialVariant a part draws, or null (runtime/world.js). */
+export function variantOf(dm, part) {
+  const svc = dm.services.MaterialService; if (!svc) return null;
+  const mat = enumName(part.props.Material), own = part.props.MaterialVariant;
+  const name = own || (OVERRIDABLE.includes(mat) && svc.props[mat + 'Name'] !== mat ? svc.props[mat + 'Name'] : '');
+  return name ? findVariant(svc, mat, name) : null;
+}
+function findVariant(svc, mat, name) {
+  const walk = i => { for (const c of i.children) { if (c.ClassName === 'MaterialVariant' && c.props.Name === name && enumName(c.props.BaseMaterial) === mat) return c; const r = walk(c); if (r) return r; } return null; };
+  return walk(svc);
+}
+defineClass('MaterialService', 'Instance', {
+  creatable: false, service: true,
+  props: Object.fromEntries(OVERRIDABLE.map(m => [m + 'Name', ['string', m]])),
+  methods: {
+    GetBaseMaterialOverride(self, material) { const m = materialName(material); return [OVERRIDABLE.includes(m) ? self.props[m + 'Name'] : '']; },
+    SetBaseMaterialOverride(self, material, name) { const m = materialName(material); if (!OVERRIDABLE.includes(m)) throw new Error(`SetBaseMaterialOverride: ${m} can't be overridden`); self.dm.set(self, m + 'Name', String(name ?? m) || m); return []; },
+    GetMaterialVariant(self, material, name) { return [findVariant(self, materialName(material), String(name ?? ''))]; },
+  },
+});
+defineClass('MaterialVariant', 'Instance', {
+  props: {
+    AlphaMode: ['Enum.AlphaMode', 'Opaque'], BaseMaterial: ['Enum.Material', 'Plastic'], CustomPhysicalProperties: ['PhysicalProperties', null], EmissiveStrength: ['number', 1], EmissiveTint: ['Color3', [1, 1, 1]],
+    MaterialPattern: ['Enum.MaterialPattern', 'Regular'], StudsPerTile: ['number', 10],
+    ColorMap: ['string', ''], NormalMap: ['string', ''], RoughnessMap: ['string', ''], MetalnessMap: ['string', ''],
   },
 });
 // CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
@@ -4135,6 +4172,11 @@ export function allClasses() { return Object.values(CLASSES).map(c => ({ name: c
 /** Service classes (game:GetService's names), by name. */
 export function serviceClasses() { return Object.values(CLASSES).filter(c => c.service).map(c => c.name).sort(); }
 export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable: c.creatable, service: c.service, base: c.base } : null; }
+// Members only Studio (and the editor here) may touch: PluginSecurity in Roblox's API dump. A script that reads or writes
+// one gets Roblox's kind of error (UNSURE: its exact words).
+const STUDIO_ONLY = new Set(['MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial']);
+const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial']); // (readable by scripts, written only by Studio)
+function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host
@@ -4260,6 +4302,7 @@ export function makeHost(dm, log = console.log) {
       // a GUI object's AbsoluteSize, AbsolutePosition, TextBounds and TextFits (OURS: Roblox's CoreScripts read them
       // right after building a frame; the layout only runs when something changed).
       if ((key === 'AbsoluteContentSize' || key === 'AbsoluteSize' || key === 'AbsolutePosition' || key === 'TextBounds' || key === 'TextFits') && dm.hooks.layoutNow) dm.hooks.layoutNow();
+      if (key in inst.props && studioOnly(inst.ClassName, key, false)) return host.err(`The current thread cannot read '${key}' (lacking capability Plugin)`);
       if (key in inst.props) {
         dm.readout(inst, key); // (worked out when read)
         const ty = typeOf(inst.ClassName, key);
@@ -4297,6 +4340,7 @@ export function makeHost(dm, log = console.log) {
       if (!ty) return host.err(`${key} is not a valid member of ${inst.ClassName} "${inst.Name}"`);
       if (v instanceof LuauFunction) return host.err(`Unable to assign property ${key}. ${ty} expected, got function`);
       if (readOnly(inst.ClassName, key)) return host.err(`Unable to assign property ${key}. Property is read only`);
+      if (studioOnly(inst.ClassName, key, true)) return host.err(`The current thread cannot write '${key}' (lacking capability Plugin)`);
       const ok = { string: 'string', number: 'number', bool: 'boolean' }[ty];
       if (ok && typeof v !== ok) return host.err(`Unable to assign property ${key}. ${ty} expected, got ${v === null ? 'nil' : typeof v}`);
       if (ty === 'Vector3' && !(v instanceof V3)) return host.err(`Unable to assign property ${key}. Vector3 expected`);
