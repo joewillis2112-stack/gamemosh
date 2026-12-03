@@ -647,6 +647,7 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] In Luau a call in the middle of an argument list keeps only its first value: `print(pcall(f), x)` prints `false x`, without the error. Put `pcall` last in a print a test reads.
   - [Studio] Events fire deferred (web/luau.js: the queue runs when the running script yields or ends). A handler connected to SendingMessage runs at SendAsync's own yield, after the engine's synchronous callbacks. Write expected orders that way.
   - [Studio] The script checker's type definitions are made from the class table in the order classes are defined. A class whose base is defined later (MemoryStoreHashMapPages extends StandardPages) makes the definitions fail to load, and then every source in `luaucheck.test.mjs` fails (187 at once). Define a subclass after its base. Run the checker test after adding classes.
+  - [Studio] A container restart kills a background suite with no result (suite 50, 2026-12-03). The scratchpad (the worktree, its build links), `/tmp/claude-0/apisrc` and the cmake cache all survived. Start the suite again, and run any browser step that was waiting first, while no suite is running.
 
 ## 5. Ways to work that held up
 
