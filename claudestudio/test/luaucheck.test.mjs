@@ -126,7 +126,7 @@ for (const [code, line, re] of [
   ['local e = Instance.new("ParticleEmitter")\nlocal c = CFrame.new("x")', 2, /Expected this to be 'Vector3', but got 'string'/],
   // Only what the VM has: Roblox members, functions and datatypes this engine lacks are flagged (they'd fail at run time).
   ['RaycastParams.new().Margin = 1', 1, /Key 'Margin' not found in .*'RaycastParams'/],
-  ['local r16 = Region3int16.new()', 1, /Unknown global 'Region3int16'/],
+  ['local st = SharedTable.new()', 1, /Unknown global 'SharedTable'/], // (Region3int16 was the example until it was added, 2026-12-02)
   // BrickColor, Rect, Region3 and the members added with them.
   ['workspace.Baseplate.BrickColor = Color3.new(1, 0, 0)', 1, /Expected this to be 'BrickColor', but got 'Color3'/],
   ['local bc = BrickColor.new("Bright red") + 1', 1, /Binary operator '\+' not supported by types 'BrickColor' and 'number'/],
