@@ -28,6 +28,26 @@ export class CF {
     cf.raw = raw; // so toOrientation gives back the angles set, not float noise around them
     return cf;
   }
+  // Rotation from XYZ Euler degrees: Rx(x) * Ry(y) * Rz(z), as CFrame.Angles (BasePart.Rotation's order).
+  static fromEulerXYZ(px, py, pz, xd, yd, zd) {
+    const [cx, sx] = [Math.cos(xd * DEG), Math.sin(xd * DEG)], [cy, sy] = [Math.cos(yd * DEG), Math.sin(yd * DEG)], [cz, sz] = [Math.cos(zd * DEG), Math.sin(zd * DEG)];
+    const raw = [px, py, pz,
+      cy * cz, -cy * sz, sy,
+      cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+      sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy];
+    return new CF(raw);
+  }
+  // XYZ Euler degrees (ToEulerAnglesXYZ), which inverts fromEulerXYZ.
+  toEulerXYZ() {
+    const r = this.raw || this.m, R = (i, j) => r[3 + i * 3 + j];
+    const y = Math.asin(Math.max(-1, Math.min(1, R(0, 2))));
+    let x, z;
+    if (Math.abs(R(0, 2)) < 0.9999999) { x = Math.atan2(-R(1, 2), R(2, 2)); z = Math.atan2(-R(0, 1), R(0, 0)); }
+    else { x = Math.atan2(R(2, 1), R(1, 1)); z = 0; }
+    // -180 and 180 are the same turn: always 180, so one CFrame reads one way however it was made (a place file's
+    // matrix or an Orientation's exact one).
+    return [x / DEG, y / DEG, z / DEG].map(a => (a < -179.9999 ? 180 : a));
+  }
   // Orientation in degrees (Roblox's ToOrientation, which inverts fromOrientation).
   toOrientation() {
     const r = this.raw || this.m, R = (i, j) => r[3 + i * 3 + j];

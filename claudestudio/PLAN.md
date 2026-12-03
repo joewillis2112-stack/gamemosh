@@ -741,7 +741,11 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **HumanoidDescription:** every property (asset ids kept, not loaded); accessories (AccessoryBlob, rigid ones); emotes and equipped emotes, with their events.
       - **Model:** LevelOfDetail, ModelStreamingMode.
       - **Tests:** `test/coremembers.test.mjs`.
-      - **Not yet:** BasePart.Rotation (an XYZ Euler view of CFrame, to be kept in step with Orientation), Workspace's Model members, GuiService:SendNotification, Camera's orthographic mode, Sky's skybox images, Decal's newer properties.
+      - **BasePart.Rotation** (2026-12-03): the turn as XYZ Euler degrees (CFrame.Angles / ToEulerAnglesXYZ; Orientation is YXZ). The order is Roblox's known behaviour: the docs give none.
+        - It's worked out from CFrame when read (moving parts too), and setting it places the part as Orientation does.
+        - Not saved (derived), and not in the editor's Properties (as in Studio). -180 reads as 180.
+        - Tests: `test/coremembers.test.mjs`.
+      - **Not yet:** Workspace's Model members, GuiService:SendNotification, Camera's orthographic mode, Sky's skybox images, Decal's newer properties.
     - [Studio] **Chat (2026-12-01)**: TextChatService and the legacy Chat service, with a window, input bar and bubbles in our own look. Behaviour, sources and every OURS/UNSURE call: `mashup-research/ROBLOX_CHAT_2026-12-01.md`.
       - **Classes** (`web/datamodel.js`): TextChatService, TextChannel, TextSource, TextChatMessage, TextChatCommand, TextChatMessageProperties (Bubble/ChatWindow), the four configurations, and Chat, with defaults from the API dump. ChatVersion is TextChatService (OURS).
       - **Pipeline** (`luau/lib_chat.h`, joined to the callbacks lib):

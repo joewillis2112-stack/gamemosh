@@ -3,7 +3,7 @@
 // contents (Players' players, characters in Workspace), each instance's class,
 // its properties that differ from the class's defaults, and its children.
 // Engine-written properties (read-only to scripts) and ones derived from others
-// (a part's Position and Orientation, from its CFrame; its BrickColor, from its Color) aren't saved. References
+// (a part's Position, Orientation and Rotation, from its CFrame; its BrickColor, from its Color) aren't saved. References
 // (a Model's PrimaryPart, Workspace.CurrentCamera) are saved as ids inside the
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
@@ -18,7 +18,7 @@ export const PLACE_VERSION = 1;
 const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'Teams', 'SoundService'];
 // A text object's Font is a view of its FontFace (saved, as Roblox saves it); a file that has only Font
 // (saved before FontFace) still loads (fontsAfterLoad).
-const DERIVED = new Set(['Position', 'Orientation', 'BrickColor', 'Font']);
+const DERIVED = new Set(['Position', 'Orientation', 'Rotation', 'BrickColor', 'Font']);
 // A Model's WorldPivot is its bounding box's centre until a script sets it: saved only once set. BodyColors' BrickColor
 // views are their Color3s; a text object's FontSize is a view of its TextSize, a UICorner's CornerRadius of its corners.
 const derived = (inst, k) => (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
@@ -179,7 +179,7 @@ export function loadInstance(dm, n) {
       if (ty === 'Instance') { refs.push([inst, k, v]); continue; }
       try { inst.props[k] = decode(ty, v); } catch { /* keeps the default */ }
     }
-    if (inst.props.CFrame && isA(inst.ClassName, 'BasePart')) { const cf = inst.props.CFrame; inst.props.Position = new V3(cf.x, cf.y, cf.z); inst.props.Orientation = new V3(...cf.toOrientation()); }
+    if (inst.props.CFrame && isA(inst.ClassName, 'BasePart')) { const cf = inst.props.CFrame; inst.props.Position = new V3(cf.x, cf.y, cf.z); inst.props.Orientation = new V3(...cf.toOrientation()); inst.props.Rotation = new V3(...cf.toEulerXYZ()); }
     fontsAfterLoad(inst, n.props);
     loadExtras(dm, inst, n);
     if (parent) dm.setParent(inst, parent);
@@ -211,6 +211,7 @@ export function loadPlace(dm, file) {
       const cf = inst.props.CFrame, R = cf.m;
       if (types.has('Position')) inst.props.Position = new V3(cf.x, cf.y, cf.z);
       if (types.has('Orientation')) inst.props.Orientation = new V3(...cf.toOrientation());
+      if (types.has('Rotation')) inst.props.Rotation = new V3(...cf.toEulerXYZ());
       if (inst.ClassName === 'Attachment') { inst.props.Axis = new V3(R[3], R[6], R[9]); inst.props.SecondaryAxis = new V3(R[4], R[7], R[10]); }
     }
   };

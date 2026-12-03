@@ -131,5 +131,21 @@ print("model2", mdl.LevelOfDetail, mdl.ModelStreamingMode)`);
 check(said('acc')[0] === '1 5 Enum.AccessoryType.Jacket 1 2 6  333 444 true', `HumanoidDescription accessories: layered in AccessoryBlob, rigid by kind (SetAccessories replaces the rigid ones it's given) (${said('acc')[0]})`);
 check(said('emo')[0] === '1 nil Salute 1 4', `emotes: Add, Set, Remove (a missing name fires nothing), equipped by slot (${said('emo')[0]})`);
 check(said('model2')[0] === 'Enum.ModelLevelOfDetail.Automatic Enum.ModelStreamingMode.Default', `Model's streaming settings (${said('model2')[0]})`);
+// BasePart.Rotation: the turn as XYZ Euler degrees (CFrame.Angles / ToEulerAnglesXYZ), read and written; Orientation
+// (YXZ) follows; not saved in a place file.
+run(`local p = Instance.new("Part") p.Parent = workspace
+p.Rotation = Vector3.new(30, 45, 60)
+local want = CFrame.Angles(math.rad(30), math.rad(45), math.rad(60))
+local d = 0 for i, v in { p.CFrame:GetComponents() } do if i > 3 then d = math.max(d, math.abs(v - select(i, want:GetComponents()))) end end
+local o = p.Orientation
+p.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(math.rad(-20), math.rad(10), math.rad(100))
+local r = p.Rotation
+local spin = 0 local changed = 0 p:GetPropertyChangedSignal("Orientation"):Connect(function() changed += 1 end)
+p.Rotation = p.Rotation + Vector3.new(0, 5, 0)
+print("rot", d < 1e-5, math.abs(o.Y - 45) > 1, string.format("%.3f %.3f %.3f", r.X, r.Y, r.Z), p.Position == Vector3.new(1, 2, 3))
+task.wait()
+print("rot2", changed, string.format("%.3f", p.Rotation.Y))`);
+check(/^true true -20\.000 10\.000 100\.000 true$/.test(said('rot')[0] || ''), `BasePart.Rotation: XYZ Euler degrees as CFrame.Angles, Orientation (YXZ) different; read back from a CFrame; the position kept (${said('rot')[0]})`);
+check(said('rot2')[0] === '1 15.000', `setting Rotation moves the part (its Orientation changes) (${said('rot2')[0]})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

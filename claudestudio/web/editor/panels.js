@@ -8,7 +8,7 @@ import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSeque
 // Studio shows these services in the Explorer, in this order (others it hides).
 const SHOWN = ['Workspace', 'Players', 'Lighting', 'MaterialService', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'SoundService']; // (each when the place has it)
 // Properties the panel doesn't offer (engine-written, or shown another way).
-const HIDDEN = new Set(['FontSize', 'CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData']); // MeshData: edited in Edit Mode, not as text
+const HIDDEN = new Set(['FontSize', 'CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData', 'BasePart.Rotation']); // MeshData: edited in Edit Mode, not as text; a part's Rotation: Orientation shows its turn (as in Studio); Owner.Name hides one class's
 
 export class Explorer {
   constructor(el, dm, commands) {
@@ -61,7 +61,7 @@ export class Properties {
     const props = cls ? propertiesOf(cls) : propertiesOf('Instance');
     for (const i of items) for (const p of props) if (p.name in i.props) this.dm.readout(i, p.name); // (AssemblyMass and the like: worked out when read)
     const groups = new Map();
-    for (const p of props) { if (HIDDEN.has(p.name) || !(p.name in first.props)) continue; if (!groups.has(p.owner)) groups.set(p.owner, []); groups.get(p.owner).push(p); }
+    for (const p of props) { if (HIDDEN.has(p.name) || HIDDEN.has(p.owner + '.' + p.name) || !(p.name in first.props)) continue; if (!groups.has(p.owner)) groups.set(p.owner, []); groups.get(p.owner).push(p); }
     const html = [`<div class="head">${esc(cls || 'Instances')} (${items.length})</div>`];
     if (items.length === 1 && ['Script', 'LocalScript', 'ModuleScript'].includes(cls)) html.push(`<button class="editscript" data-edit>Edit Script</button>`);
     for (const [owner, list] of [...groups].reverse()) {

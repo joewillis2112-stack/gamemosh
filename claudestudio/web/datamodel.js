@@ -1409,7 +1409,9 @@ function modelBox(model) {
 defineClass('BasePart', 'Instance', {
   creatable: false,
   props: {
-    CFrame: ['CFrame', null], Position: ['Vector3', [0, 0, 0]], Orientation: ['Vector3', [0, 0, 0]], Size: ['Vector3', [4, 1, 2]],
+    // Rotation: the same turn as XYZ Euler degrees (CFrame.Angles' order; Orientation's is YXZ). Roblox's known behaviour:
+    // the docs give no order.
+    CFrame: ['CFrame', null], Position: ['Vector3', [0, 0, 0]], Orientation: ['Vector3', [0, 0, 0]], Rotation: ['Vector3', [0, 0, 0]], Size: ['Vector3', [4, 1, 2]],
     Anchored: ['bool', false], CanCollide: ['bool', true], CanTouch: ['bool', true], CanQuery: ['bool', true], Transparency: ['number', 0],
     // BrickColor: a view of Color (brickcolor.js), the nearest named colour; setting it sets Color.
     BrickColor: ['BrickColor', null], Color: ['Color3', [163 / 255, 162 / 255, 165 / 255]], Material: ['Enum.Material', 'Plastic'], Reflectance: ['number', 0],
@@ -3600,7 +3602,7 @@ export class DataModel {
       const world = key === 'WorldCFrame' ? value : key === 'WorldPosition' ? w.withPosition(value.x, value.y, value.z) : CF.fromOrientation(w.x, w.y, w.z, value.x, value.y, value.z);
       return this.place(inst, 'CFrame', this.attachmentParentCF(inst).inverse().mul(world));
     }
-    if ((key === 'CFrame' || key === 'Position' || key === 'Orientation') && inst.props.CFrame) return this.place(inst, key, value);
+    if ((key === 'CFrame' || key === 'Position' || key === 'Orientation' || key === 'Rotation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
     if (key === 'FontSize' && 'TextSize' in inst.props) { const n = +String(enumName(value)).replace('Size', ''); if (n > 0) this.set(inst, 'TextSize', n); }
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView') && typeof value === 'number') { const V = inst.props.ViewportSize; return this.set(inst, 'FieldOfView', fovFrom(key, value, V.x, V.y)); }
@@ -3659,12 +3661,14 @@ export class DataModel {
     let cf;
     if (key === 'CFrame') cf = value;
     else if (key === 'Position') cf = old.withPosition(value.x, value.y, value.z);
+    else if (key === 'Rotation') cf = CF.fromEulerXYZ(old.x, old.y, old.z, value.x, value.y, value.z);
     else cf = CF.fromOrientation(old.x, old.y, old.z, value.x, value.y, value.z);
     // Position and Orientation follow the CFrame on classes that have them (a part, an Attachment),
     // not on ones that don't (a Camera has only CFrame, as in Roblox).
     const next = { CFrame: cf };
     if (lookup(inst.ClassName, 'props', 'Position')) next.Position = new V3(cf.x, cf.y, cf.z);
     if (lookup(inst.ClassName, 'props', 'Orientation')) { const [ox, oy, oz] = cf.toOrientation(); next.Orientation = new V3(Math.fround(ox), Math.fround(oy), Math.fround(oz)); }
+    if (lookup(inst.ClassName, 'props', 'Rotation')) { const [rx, ry, rz] = cf.toEulerXYZ(); next.Rotation = new V3(Math.fround(rx), Math.fround(ry), Math.fround(rz)); }
     const changed = Object.keys(next).filter(k => !sameValue(P[k], next[k]));
     if (!changed.length) return;
     const part = isA(inst.ClassName, 'BasePart');
@@ -3673,7 +3677,7 @@ export class DataModel {
     if (inst.ClassName === 'Attachment') { const R = cf.m; Object.assign(P, { Axis: new V3(R[3], R[6], R[9]), SecondaryAxis: new V3(R[4], R[7], R[10]) }); this.attachmentWorld(inst); }
     else for (const c of inst.children) if (c.ClassName === 'Attachment') this.attachmentWorld(c);
     this.notify(inst, 'CFrame');
-    if (part && key !== 'CFrame') this.assemblies.reweld(inst); // Position, Orientation: it moves alone; its WeldConstraints re-take their offsets
+    if (part && key !== 'CFrame') this.assemblies.reweld(inst); // Position, Orientation, Rotation: it moves alone; its WeldConstraints re-take their offsets
     for (const k of changed) this.fire(inst, 'Changed', [k]);
   }
   /** A player's Mouse (Player:GetMouse, and what Tool.Equipped passes): one per player, outside the tree. */
@@ -3686,7 +3690,8 @@ export class DataModel {
     if (ASSEMBLY_READS.has(key)) this.assemblies.flush();
     if (inst.ClassName === 'Attachment' && key.startsWith('World')) this.attachmentWorld(inst);
     if (isA(inst.ClassName, 'BasePart')) {
-      if (key === 'Mass') inst.props.Mass = partMass(inst);
+      if (key === 'Rotation' && inst.props.CFrame) { const [rx, ry, rz] = inst.props.CFrame.toEulerXYZ(); inst.props.Rotation = new V3(Math.fround(rx), Math.fround(ry), Math.fround(rz)); } // (a moving part's, as now)
+      else if (key === 'Mass') inst.props.Mass = partMass(inst);
       else if (key === 'CenterOfMass') inst.props.CenterOfMass = new V3(...centerOfMass(inst));
       else if (key === 'AssemblyCenterOfMass') inst.props.AssemblyCenterOfMass = new V3(...assemblyCOM(inst));
       else if (key === 'ExtentsCFrame') inst.props.ExtentsCFrame = inst.props.CFrame;
@@ -4123,7 +4128,7 @@ export const STUDIO_OWN = new Map([
   ['BodyShape.Chest', 'How much wider the upper torso is at the shoulders than at the waist (0 none).'],
   ['BodyShape.Face', 'The face on the head: 0 none, 1 our eyes and smile.'],
 ]);
-const ASSEMBLY_READS = new Set(['CFrame', 'Position', 'Orientation', 'AssemblyRootPart', 'AssemblyMass', 'Active', 'ChildName']);
+const ASSEMBLY_READS = new Set(['CFrame', 'Position', 'Orientation', 'Rotation', 'AssemblyRootPart', 'AssemblyMass', 'Active', 'ChildName']);
 // A part's mass, as World's bodies have it (runtime/world.js): density x the shape's own volume.
 // ContentText (TextLabel's docs): Text as drawn. With RichText its tags go (<br /> a new line), comments too, and its
 // escapes (&lt; &gt; &quot; &apos; &amp;) are read.
