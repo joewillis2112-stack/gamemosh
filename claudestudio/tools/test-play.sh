@@ -25,7 +25,10 @@ cd "$(dirname "$0")/.."
 node tools/build.mjs >/dev/null || exit 1
 U="${1:-}"
 fail=0
-run() { echo "== $*"; out=$(timeout 1800 node tools/play.mjs $U "$@" 2>&1); code=$?; echo "$out" | grep -v '^\s*- \|^\s*\[\|^shot '; [ $code -ne 0 ] && { echo "FAILED ($code): $*"; fail=1; }; }
+# SUITE_FROM=N skips the first N scenario runs: to finish a suite a restart cut short, on the same commit (the runs it
+# had passed stay passed; the Node tests at the end always run).
+nrun=0
+run() { nrun=$((nrun + 1)); if [ "$nrun" -le "${SUITE_FROM:-0}" ]; then echo "== (skipped: run $nrun) $*"; return; fi; echo "== $*"; out=$(timeout 1800 node tools/play.mjs $U "$@" 2>&1); code=$?; echo "$out" | grep -v '^\s*- \|^\s*\[\|^shot '; [ $code -ne 0 ] && { echo "FAILED ($code): $*"; fail=1; }; }
 run --scenario test/scenarios/move.mjs
 run --noshots --scenario test/scenarios/feet.mjs
 run --noshots --scenario test/scenarios/rig.mjs
