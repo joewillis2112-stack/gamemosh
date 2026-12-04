@@ -20,10 +20,11 @@ const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'Replicate
 // (saved before FontFace) still loads (fontsAfterLoad).
 const DERIVED = new Set(['Position', 'Orientation', 'Rotation', 'BrickColor', 'Font']);
 // A Model's WorldPivot is its bounding box's centre until a script sets it: saved only once set. BodyColors' BrickColor
-// views are their Color3s; a text object's FontSize is a view of its TextSize, a UICorner's CornerRadius of its corners.
-const derived = (inst, k) => (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
+// views are their Color3s; a script's Disabled is its Enabled turned over; a text object's FontSize is a view of its TextSize, a UICorner's CornerRadius of its corners.
+const derived = (inst, k) => (k === 'Disabled' && 'RunContext' in inst.props) || (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
   || (DERIVED.has(k) && (k === 'BrickColor' ? 'Color' in inst.props : k === 'Font' ? 'FontFace' in inst.props : !!inst.props.CFrame));
 function fontsAfterLoad(inst, props) {
+  if ('RunContext' in inst.props) inst.props.Disabled = !inst.props.Enabled; // (a script's Disabled: Enabled turned over)
   if ('ContentText' in inst.props) inst.dm.syncContentText(inst); // (worked out from Text and RichText, not saved)
   if (inst.ClassName === 'Model' && props && 'WorldPivot' in props) inst.pivotSet = true;
   if (!('FontFace' in inst.props) || !props) return;

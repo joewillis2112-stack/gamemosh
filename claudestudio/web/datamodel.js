@@ -139,7 +139,7 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
-  SortDirection: { Ascending: 0, Descending: 1 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
+  SortDirection: { Ascending: 0, Descending: 1 }, RunContext: { Legacy: 0, Server: 1, Client: 2, Plugin: 3 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
   ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
   ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
@@ -387,7 +387,20 @@ defineClass('Debris', 'Instance', {
 // the bound functions run, "in parallel", with an Enum.CloseReason when the session ends (dm.close: the page going away);
 // Close fires then too. OURS: a closing page can't wait 30 seconds, so a bound function gets until its first yield.
 const serviceName = (method, name) => { if (!CLASSES[name] || !CLASSES[name].service) throw new Error(`${method}: '${name}' is not a valid Service name`); return name; };
-defineClass('DataModel', 'Instance', {
+// Roblox's abstract classes between Instance and the ones scripts meet (the API dump's class tree), so IsA answers as
+// Roblox's: ServiceProvider, WorldRoot (OURS: on Instance; in Roblox it is a Model, which the Workspace isn't here yet),
+// PVInstance (Model, BasePart, Camera), BasePlayerGui, GuiBase, GuiLabel, SurfaceGuiBase, UIBase, UIConstraint,
+// FormFactorPart, FaceInstance, CharacterAppearance, GenericSettings. Nothing is made of them.
+defineClass('ServiceProvider', 'Instance', { creatable: false });
+defineClass('WorldRoot', 'Instance', { creatable: false });
+defineClass('PVInstance', 'Instance', { creatable: false });
+defineClass('BasePlayerGui', 'Instance', { creatable: false });
+defineClass('GuiBase', 'Instance', { creatable: false });
+defineClass('UIBase', 'Instance', { creatable: false });
+defineClass('FaceInstance', 'Instance', { creatable: false });
+defineClass('CharacterAppearance', 'Instance', { creatable: false });
+defineClass('GenericSettings', 'ServiceProvider', { creatable: false });
+defineClass('DataModel', 'ServiceProvider', {
   creatable: false,
   props: { PlaceId: ['number', 0], GameId: ['number', 0], JobId: ['string', ''], PlaceVersion: ['number', 0], CreatorId: ['number', 0], CreatorType: ['Enum.CreatorType', 'User'], PrivateServerId: ['string', ''], PrivateServerOwnerId: ['number', 0] },
   methods: {
@@ -462,7 +475,7 @@ const GROUP_METHODS = {
   GetMaxCollisionGroups() { return [32]; },
 };
 defineClass('PhysicsService', 'Instance', { creatable: false, service: true, methods: { ...GROUP_METHODS } });
-defineClass('Workspace', 'Instance', {
+defineClass('Workspace', 'WorldRoot', {
   // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
   // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
   // one machine, everything loaded, so streaming changes nothing).
@@ -570,8 +583,54 @@ defineClass('TweenService', 'Instance', {
       return [tw];
     },
     GetValue(self, alpha, style, dir) { return [ease(alpha, enumName(style), enumName(dir))]; },
+    SmoothDamp(self, current, target, velocity, smoothTime, maxSpeed, dt) { return smoothDamp(self.dm, current, target, velocity, smoothTime, maxSpeed, dt); },
   },
 });
+// TweenService:SmoothDamp(current, target, velocity, smoothTime, maxSpeed?, dt?) (classes/TweenService.yaml): "a critically
+// damped spring", giving (newValue, newVelocity), for a number, Vector2, Vector3 or CFrame; maxSpeed nil: unlimited; dt nil:
+// "the current engine delta time" (the last frame's). OURS, as the docs give no formula: the usual critically damped step
+// (omega = 2 / smoothTime, exp(-omega dt) as 1 / (1 + x + 0.48x² + 0.235x³)), the change limited to maxSpeed * smoothTime
+// and never carried past the target. A CFrame's velocity is a CFrame ("initialize ... with CFrame.identity"): its position
+// the linear velocity, its turn the angular one as the turn made in a hundredth of a second (a CFrame can't hold more than
+// half a turn); the turn eases the short way round to the target's, maxSpeed limiting both (radians a second for it).
+function dampStep(cur, tgt, vel, T, maxSpeed, dt) {
+  T = Math.max(1e-4, T);
+  const om = 2 / T, x = om * dt, ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  let ch = cur.map((c, i) => c - tgt[i]);
+  const maxCh = maxSpeed * T, len = Math.hypot(...ch);
+  if (len > maxCh) ch = ch.map(c => c * maxCh / len);
+  const to = cur.map((c, i) => c - ch[i]);
+  const tmp = vel.map((v, i) => (v + om * ch[i]) * dt);
+  let nv = vel.map((v, i) => (v - om * tmp[i]) * ex);
+  let out = to.map((t, i) => t + (ch[i] + tmp[i]) * ex);
+  if (tgt.reduce((s, t, i) => s + (t - cur[i]) * (out[i] - t), 0) > 0) { out = tgt.slice(); nv = nv.map(() => 0); }
+  return [out, nv];
+}
+function smoothDamp(dm, current, target, velocity, smoothTime, maxSpeed, dt) {
+  const T = +smoothTime, ms = maxSpeed == null ? Infinity : +maxSpeed, d = dt == null ? (dm.lastDt || 1 / 60) : +dt;
+  if (!(T >= 0)) throw new Error('SmoothDamp: smoothTime must be a number');
+  if (typeof current === 'number') {
+    if (typeof target !== 'number' || typeof velocity !== 'number') throw new Error('SmoothDamp: current, target and velocity must be of the same type');
+    const [o, v] = dampStep([current], [target], [velocity], T, ms, d); return [o[0], v[0]];
+  }
+  const same = C => current instanceof C && target instanceof C && velocity instanceof C;
+  if (same(V3)) { const [o, v] = dampStep([current.x, current.y, current.z], [target.x, target.y, target.z], [velocity.x, velocity.y, velocity.z], T, ms, d); return [new V3(...o), new V3(...v)]; }
+  if (same(V2)) { const [o, v] = dampStep([current.x, current.y], [target.x, target.y], [velocity.x, velocity.y], T, ms, d); return [new V2(...o), new V2(...v)]; }
+  if (!same(CF)) throw new Error('SmoothDamp: current, target and velocity must all be a number, Vector2, Vector3 or CFrame');
+  const [pos, pv] = dampStep([current.x, current.y, current.z], [target.x, target.y, target.z], [velocity.x, velocity.y, velocity.z], T, ms, d);
+  // The turn left: target · current⁻¹ (world), as an axis and an angle in [0, π].
+  const qc = current.toQuat(), qt = target.toQuat(), qv = velocity.toQuat();
+  const mulQ = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  const axisAngle = q => { if (q[3] < 0) q = q.map(c => -c); const sn = Math.hypot(q[0], q[1], q[2]); return sn < 1e-9 ? [[0, 0, 0], 0] : [[q[0] / sn, q[1] / sn, q[2] / sn], 2 * Math.atan2(sn, q[3])]; };
+  const fromAxis = (a, ang) => { const h = ang / 2, sn = Math.sin(h); return [a[0] * sn, a[1] * sn, a[2] * sn, Math.cos(h)]; };
+  let [axis, ang] = axisAngle(mulQ(qt, [-qc[0], -qc[1], -qc[2], qc[3]]));
+  const [vAxis, vAng] = axisAngle(qv);
+  if (!ang) axis = vAxis; // (no turn left: what spin there is slows along its own axis)
+  const w = vAxis[0] * axis[0] + vAxis[1] * axis[1] + vAxis[2] * axis[2], PER = 0.01;
+  const [[step], [nw]] = dampStep([0], [ang], [vAng / PER * w], T, ms, d);
+  const q = mulQ(fromAxis(axis, step), qc), nq = fromAxis(axis, nw * PER);
+  return [CF.fromQuat(pos[0], pos[1], pos[2], ...q), CF.fromQuat(pv[0], pv[1], pv[2], ...nq)];
+}
 // Roblox's standard containers. Nothing replicates (one local session), so they only hold things.
 for (const name of ['ReplicatedStorage', 'ServerStorage', 'StarterPack'])
   defineClass(name, 'Instance', { creatable: false, service: true });
@@ -597,7 +656,7 @@ defineClass('StarterPlayer', 'Instance', {
 });
 // StarterGui also switches Roblox's own UI on and off; `All` sets every type.
 const coreGuiType = v => { const e = v instanceof EnumItem ? v : enumItem('CoreGuiType', v); if (!e || e.type !== 'CoreGuiType') throw new Error('Unable to cast value to Enum.CoreGuiType'); return e.name; };
-defineClass('StarterGui', 'Instance', {
+defineClass('StarterGui', 'BasePlayerGui', {
   creatable: false, service: true,
   methods: {
     SetCoreGuiEnabled(self, type, on) {
@@ -1070,12 +1129,12 @@ defineClass('MaterialVariant', 'Instance', {
 // CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
 // ScreenGui "RobloxGui" in it for the CoreScripts (web/corescripts). OURS: scripts can see it (Roblox keeps it from
 // them).
-defineClass('CoreGui', 'Instance', { creatable: false, service: true });
+defineClass('CoreGui', 'BasePlayerGui', { creatable: false, service: true });
 // ---- UI (create.roblox.com/docs/ui; defaults are Instance.new's, from Roblox's
 // reflection data: mashup-research/ROBLOX_GUI_2026-10-09.md). Drawn by
 // runtime/gui.js. AbsolutePosition/AbsoluteSize are written by its layout pass.
 const rgb = (r, g, b) => [r / 255, g / 255, b / 255];
-defineClass('GuiBase2d', 'Instance', { creatable: false, props: { AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]], AbsoluteRotation: ['number', 0], AutoLocalize: ['bool', true], RootLocalizationTable: ['Instance', null],
+defineClass('GuiBase2d', 'GuiBase', { creatable: false, props: { AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]], AbsoluteRotation: ['number', 0], AutoLocalize: ['bool', true], RootLocalizationTable: ['Instance', null],
   // Gamepad selection (kept; OURS: no gamepad navigation, so SelectionChanged never fires).
   SelectionBehaviorDown: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorLeft: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorRight: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorUp: ['Enum.SelectionBehavior', 'Escape'], SelectionGroup: ['bool', false],
 }, events: ['SelectionChanged'] }); // (AutoLocalize, RootLocalizationTable: kept; OURS: nothing is translated)
@@ -1102,7 +1161,8 @@ defineClass('BillboardGui', 'LayerCollector', {
 // SurfaceGui (Roblox): a GUI canvas drawn on a face of its Adornee (or its parent part), by runtime/gui.js (layout,
 // the texture, AlwaysOnTop) and runtime/surfaces.js (the face in the 3D view). Defaults from the API dump (Active:
 // the docs, "true by default"; SurfaceGuiBase isn't creatable, so the dump has none). MaxDistance 0: no limit.
-defineClass('SurfaceGui', 'LayerCollector', {
+defineClass('SurfaceGuiBase', 'LayerCollector', { creatable: false });
+defineClass('SurfaceGui', 'SurfaceGuiBase', {
   props: {
     Active: ['bool', true], Adornee: ['Instance', null], Face: ['Enum.NormalId', 'Front'], AlwaysOnTop: ['bool', false], Brightness: ['number', 1],
     CanvasSize: ['Vector2', [800, 600]], ClipsDescendants: ['bool', false], LightInfluence: ['number', 0], MaxDistance: ['number', 0],
@@ -1173,8 +1233,9 @@ const IMAGE = {
   ImageRectOffset: ['Vector2', [0, 0]], ImageRectSize: ['Vector2', [0, 0]], ResampleMode: ['Enum.ResamplerMode', 'Default'], IsLoaded: ['bool', false],
   TileSize: ['UDim2', [1, 0, 1, 0]], SliceScale: ['number', 1], SliceCenter: ['Rect', [0, 0, 0, 0]],
 };
-defineClass('TextLabel', 'GuiObject', { props: { ...TEXT }, aliases: TEXT_ALIASES });
-defineClass('ImageLabel', 'GuiObject', { props: { ...IMAGE } });
+defineClass('GuiLabel', 'GuiObject', { creatable: false });
+defineClass('TextLabel', 'GuiLabel', { props: { ...TEXT }, aliases: TEXT_ALIASES });
+defineClass('ImageLabel', 'GuiLabel', { props: { ...IMAGE } });
 // Buttons: Active by default; Activated fires on a press and release inside (only while Active).
 // The right button: MouseButton2Down / Up, and MouseButton2Click and SecondaryActivated(input) for a press and release
 // inside (OURS: a touch's long press isn't one). Modal, Selected, Style, the haptic effects: kept.
@@ -1206,7 +1267,8 @@ defineClass('TextBox', 'GuiObject', {
   events: ['Focused', 'FocusLost'],
 });
 // Modifiers: children of a GuiObject that change how it's drawn or laid out.
-defineClass('UIComponent', 'Instance', { creatable: false });
+defineClass('UIComponent', 'UIBase', { creatable: false });
+defineClass('UIConstraint', 'UIComponent', { creatable: false });
 // UICorner (classes/UICorner.yaml): each corner's radius; CornerRadius "sets all four ... and reads from TopLeftRadius"
 // (DataModel.set, readout; not saved: placefile.js).
 defineClass('UICorner', 'UIComponent', { props: { CornerRadius: ['UDim', [0, 8]], TopLeftRadius: ['UDim', [0, 8]], TopRightRadius: ['UDim', [0, 8]], BottomRightRadius: ['UDim', [0, 8]], BottomLeftRadius: ['UDim', [0, 8]] } });
@@ -1242,13 +1304,13 @@ defineClass('UIGridLayout', 'UIGridStyleLayout', { props: {
 defineClass('UIGradient', 'UIComponent', { props: {
   Color: ['ColorSequence', '0 1 1 1 0 1 1 1 1 0 '], Transparency: ['NumberSequence', '0 0 0 1 0 0 '], Offset: ['Vector2', [0, 0]], Rotation: ['number', 0], Enabled: ['bool', true],
 } });
-defineClass('UIAspectRatioConstraint', 'UIComponent', { props: { AspectRatio: ['number', 1], AspectType: ['Enum.AspectType', 'FitWithinMaxSize'], DominantAxis: ['Enum.DominantAxis', 'Width'] } });
+defineClass('UIAspectRatioConstraint', 'UIConstraint', { props: { AspectRatio: ['number', 1], AspectType: ['Enum.AspectType', 'FitWithinMaxSize'], DominantAxis: ['Enum.DominantAxis', 'Width'] } });
 // UIScale (classes/UIScale.yaml): multiplies its parent's AbsoluteSize, and everything inside it, by
 // Scale. UISizeConstraint (classes/UISizeConstraint.yaml): keeps its parent between MinSize and MaxSize
 // pixels, over any size a layout gives it. Both drawn by runtime/gui.js.
 defineClass('UIScale', 'UIComponent', { props: { Scale: ['number', 1] } });
-defineClass('UISizeConstraint', 'UIComponent', { props: { MinSize: ['Vector2', [0, 0]], MaxSize: ['Vector2', [Infinity, Infinity]] } });
-defineClass('UITextSizeConstraint', 'UIComponent', { props: { MinTextSize: ['number', 1], MaxTextSize: ['number', 100] } });
+defineClass('UISizeConstraint', 'UIConstraint', { props: { MinSize: ['Vector2', [0, 0]], MaxSize: ['Vector2', [Infinity, Infinity]] } });
+defineClass('UITextSizeConstraint', 'UIConstraint', { props: { MinTextSize: ['number', 1], MaxTextSize: ['number', 100] } });
 
 // Per-player containers, and StarterPlayer's two script folders.
 // GetGuiObjectsAtPosition(x, y) (BasePlayerGui, LayerCollector): the GuiObjects at that screen point (below the inset),
@@ -1258,7 +1320,7 @@ function guiObjectsAt(self, x, y, within) {
   if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Argument 1 missing or nil');
   return [self.dm.hooks.guiObjectsAt ? self.dm.hooks.guiObjectsAt(x, y, within) : []];
 }
-defineClass('PlayerGui', 'Instance', { creatable: false, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
+defineClass('PlayerGui', 'BasePlayerGui', { creatable: false, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
 for (const name of ['Backpack', 'PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
   defineClass(name, 'Instance', { creatable: false });
 // Pivots: a part's pivot is its CFrame (PivotOffset isn't modelled). A model's
@@ -1313,7 +1375,7 @@ function modelPivot(model) {
 // bounding box (read as that). PivotTo moves it with the parts. GetScale / ScaleTo: its scale factor (1 when made),
 // and scaling it about its pivot (OURS, of what Roblox scales: parts' sizes and offsets, attachments, joints' C0 and
 // C1, SpecialMesh Scale and Offset, the Humanoid's HipHeight, particle and light sizes left as they are).
-defineClass('Model', 'Instance', {
+defineClass('Model', 'PVInstance', {
   // LevelOfDetail, ModelStreamingMode: streaming settings, kept (OURS: nothing streams here; the whole place is loaded).
   props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'], LevelOfDetail: ['Enum.ModelLevelOfDetail', 'Automatic'], ModelStreamingMode: ['Enum.ModelStreamingMode', 'Default'] },
   methods: {
@@ -1406,7 +1468,7 @@ function modelBox(model) {
   const centre = [0, 1, 2].map(r => R[r] + R[3 + r * 3] * c[0] + R[4 + r * 3] * c[1] + R[5 + r * 3] * c[2]);
   return { cf: new CF([...centre, ...R.slice(3, 12)]), size: new V3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
 }
-defineClass('BasePart', 'Instance', {
+defineClass('BasePart', 'PVInstance', {
   creatable: false,
   props: {
     // Rotation: the same turn as XYZ Euler degrees (CFrame.Angles' order; Orientation's is YXZ). Roblox's known behaviour:
@@ -1560,7 +1622,8 @@ defineClass('Terrain', 'BasePart', {
     SetMaterialColor(self, mat, col) { const name = terrainMaterial(mat); if (!(col instanceof C3)) throw new Error('Unable to cast value to Color3'); self.voxels.colors[name] = [col.r * 255, col.g * 255, col.b * 255].map(Math.round); for (const k of self.voxels.chunks.keys()) self.voxels.dirty.add(k); terrainChanged(self); return []; },
   },
 });
-defineClass('Part', 'BasePart', { props: { Shape: ['Enum.PartType', 'Block'] } });
+defineClass('FormFactorPart', 'BasePart', { creatable: false });
+defineClass('Part', 'FormFactorPart', { props: { Shape: ['Enum.PartType', 'Block'] } });
 // A new instance's Name is its ClassName, but for these (Roblox names a new SpecialMesh "Mesh", as in every
 // character's head; the others: UNSURE, as Studio is commonly seen to show them).
 const DEFAULT_NAMES = { SpecialMesh: 'Mesh', BlockMesh: 'Mesh', CylinderMesh: 'Mesh', FileMesh: 'Mesh' };
@@ -1599,7 +1662,7 @@ defineClass('VehicleSeat', 'BasePart', {
   methods: sitMethod,
 });
 // A wedge: its sloped face is the front (-Z), rising to the back (+Z) top edge.
-defineClass('WedgePart', 'BasePart');
+defineClass('WedgePart', 'FormFactorPart');
 // TrussPart (classes/TrussPart.yaml): a lattice characters climb (runtime/character.js), colliding as its box. Its size
 // is 2 x 2 x n, n a multiple of 2 up to 512 (the docs; OURS: any one axis is the long one, each rounded to its
 // nearest multiple of 2, the other two 2). Defaults from rbx-dom (Size 2, 2, 2).
@@ -1658,11 +1721,15 @@ defineClass('AssetService', 'Instance', {
 });
 // Images on a part's face. Texture tiles in studs; Decal stretches. Built-in
 // images: "studio://grid" (the baseplate grid). Roblox asset ids aren't available.
-defineClass('Decal', 'Instance', { props: { Texture: ['string', ''], Face: ['Enum.NormalId', 'Front'], Transparency: ['number', 0], Color3: ['Color3', [1, 1, 1]] } });
+defineClass('Decal', 'FaceInstance', { props: { Texture: ['string', ''], Face: ['Enum.NormalId', 'Front'], Transparency: ['number', 0], Color3: ['Color3', [1, 1, 1]] } });
 defineClass('Texture', 'Decal', { props: { StudsPerTileU: ['number', 2], StudsPerTileV: ['number', 2], OffsetStudsU: ['number', 0], OffsetStudsV: ['number', 0] } });
-defineClass('LuaSourceContainer', 'Instance', { creatable: false, props: { Source: ['string', ''], Enabled: ['bool', true] } });
-defineClass('Script', 'LuaSourceContainer');
-defineClass('LocalScript', 'LuaSourceContainer');
+// Scripts (Roblox's API dump: LuaSourceContainer > BaseScript > Script > LocalScript; ModuleScript beside BaseScript).
+// BaseScript.Disabled is Enabled turned over (DataModel.set keeps the two together; place files keep Enabled). RunContext
+// says where a Script runs (web/luau.js runsHere); LinkedSource: deprecated, kept as a string.
+defineClass('LuaSourceContainer', 'Instance', { creatable: false, props: { Source: ['string', ''] } });
+defineClass('BaseScript', 'LuaSourceContainer', { creatable: false, props: { Enabled: ['bool', true], Disabled: ['bool', false], RunContext: ['Enum.RunContext', 'Legacy'], LinkedSource: ['string', ''] } });
+defineClass('Script', 'BaseScript');
+defineClass('LocalScript', 'Script');
 defineClass('ModuleScript', 'LuaSourceContainer');
 // ---- Lighting (runtime/lighting.js draws it). Research and sources:
 // mashup-research/ROBLOX_LIGHTING_2026-10-09.md. Defaults are a new Studio
@@ -1690,6 +1757,8 @@ defineClass('Lighting', 'Instance', {
   },
   methods: {
     GetSunDirection(self) { return [new V3(...sunDirection(self.props.ClockTime, self.props.GeographicLatitude))]; },
+    // "There is no way to change the moon's phase so this will always return 0.75" (classes/Lighting.yaml).
+    GetMoonPhase() { return [0.75]; },
     // The moon mirrors the sun in X and Y (not simply opposite).
     GetMoonDirection(self) { const [x, y, z] = sunDirection(self.props.ClockTime, self.props.GeographicLatitude); return [new V3(-x, -y, z)]; },
     GetMinutesAfterMidnight(self) { return [self.props.ClockTime * 60]; },
@@ -1734,6 +1803,12 @@ defineClass('Attachment', 'Instance', {
     CFrame: ['CFrame'], Position: ['Vector3', [0, 0, 0]], Orientation: ['Vector3', [0, 0, 0]], Visible: ['bool', false],
     Axis: ['Vector3', [1, 0, 0]], SecondaryAxis: ['Vector3', [0, 1, 0]],
     WorldCFrame: ['CFrame'], WorldPosition: ['Vector3', [0, 0, 0]], WorldOrientation: ['Vector3', [0, 0, 0]], WorldAxis: ['Vector3', [1, 0, 0]], WorldSecondaryAxis: ['Vector3', [0, 1, 0]],
+  },
+  methods: {
+    // GetConstraints (classes/Attachment.yaml): "Constraints that use this attachment as either Attachment0 or
+    // Attachment1", a snapshot (OURS: those in the DataModel or not yet parented, as long as they aren't destroyed; in
+    // the order they were made).
+    GetConstraints(self) { return [self.dm.byHandle.filter(i => i && !i.destroyed && isA(i.ClassName, 'Constraint') && (i.props.Attachment0 === self || i.props.Attachment1 === self))]; },
   },
 });
 // Bodies. HumanoidDescription (Roblox): a character's look, here its body scales and six body colours
@@ -1800,7 +1875,7 @@ defineClass('HumanoidDescription', 'Instance', {
   },
   events: ['EmotesChanged', 'EquippedEmotesChanged'],
 });
-defineClass('BodyColors', 'Instance', {
+defineClass('BodyColors', 'CharacterAppearance', {
   props: {
     HeadColor3: ['Color3', [0.992157, 0.917647, 0.552941]], TorsoColor3: ['Color3', [0.156863, 0.498039, 0.278431]], LeftArmColor3: ['Color3', [0.992157, 0.917647, 0.552941]],
     RightArmColor3: ['Color3', [0.992157, 0.917647, 0.552941]], LeftLegColor3: ['Color3', [0.0509804, 0.411765, 0.67451]], RightLegColor3: ['Color3', [0.0509804, 0.411765, 0.67451]],
@@ -1817,7 +1892,8 @@ defineClass('BodyShape', 'Instance', { props: Object.fromEntries(SHAPE_PROPS.map
 defineClass('JointInstance', 'Instance', { creatable: false, props: { Part0: ['Instance', null], Part1: ['Instance', null], C0: ['CFrame'], C1: ['CFrame'], Enabled: ['bool', true], Active: ['bool', false] } });
 defineClass('Weld', 'JointInstance', {});
 defineClass('Snap', 'JointInstance', {});
-defineClass('Motor', 'JointInstance', { props: { CurrentAngle: ['number', 0], DesiredAngle: ['number', 0], MaxVelocity: ['number', 0] } });
+defineClass('Motor', 'JointInstance', { props: { CurrentAngle: ['number', 0], DesiredAngle: ['number', 0], MaxVelocity: ['number', 0] },
+  methods: { SetDesiredAngle(self, a) { self.dm.set(self, 'DesiredAngle', +a || 0); return []; } } }); // "Sets DesiredAngle" (classes/Motor.yaml)
 defineClass('Motor6D', 'Motor', { props: { Transform: ['CFrame'], ChildName: ['string', ''] } });
 // Constraints (mashup-research/ROBLOX_CONSTRAINTS_2026-11-26.md; runtime/constraints.js does what they do): between
 // two Attachments' parts. Defaults: rbx-dom's (Instance.new's; its nulls are infinities). Color: a BrickColor (UNSURE:
@@ -1938,7 +2014,7 @@ export const LIGHT_RANGE_MAX = 120;
 // degrees, clamped to [1, 120]. Projections are a pinhole from these properties:
 // viewport pixels from the top-left, depth in studs along LookVector; the screen
 // is the viewport less the GUI inset at the top (runtime/gui.js).
-defineClass('Camera', 'Instance', {
+defineClass('Camera', 'PVInstance', {
   props: {
     CFrame: ['CFrame', null], Focus: ['CFrame', null], FieldOfView: ['number', 70], CameraType: ['Enum.CameraType', 'Custom'],
     CameraSubject: ['Instance', null], ViewportSize: ['Vector2', [1, 1]], NearPlaneZ: ['number', -0.1],
@@ -1952,6 +2028,9 @@ defineClass('Camera', 'Instance', {
     // SetRoll (Scriptable only, else a warning; lost when CameraType leaves Scriptable): a turn about the camera's Z kept
     // beside CFrame; GetRoll gives it back; GetRenderCFrame is CFrame with it (runtime/camera.js draws that).
     GetRoll(self) { return [self.roll || 0]; },
+    // Camera is a PVInstance (Roblox's class tree): its pivot is its CFrame.
+    GetPivot(self) { return [self.props.CFrame || new CF()]; },
+    PivotTo(self, cf) { if (!(cf instanceof CF)) throw new Error('Unable to cast value to CFrame'); self.dm.set(self, 'CFrame', cf); return []; },
     SetRoll(self, r) {
       if (enumName(self.props.CameraType) !== 'Scriptable') { console.warn('Camera:SetRoll works only while CameraType is Scriptable'); return []; }
       self.roll = +r || 0; self.dm.notify(self, 'Roll'); return [];
@@ -2025,7 +2104,7 @@ export function baseplateLighting(dm) {
 // The player's own settings, outside the game tree: UserSettings():GetService("UserGameSettings").
 // SavedQualityLevel is the graphics quality the player chose (Automatic or 1..10); scripts may read
 // and set it (Roblox: no security on it), the in-game menu sets it, runtime/quality.js follows it.
-defineClass('UserSettings', 'Instance', {
+defineClass('UserSettings', 'GenericSettings', {
   creatable: false,
   methods: {
     GetService(self, name) {
@@ -2906,8 +2985,8 @@ defineClass('StandardPages', 'Pages', {
     },
   },
 });
-// (MemoryStoreHashMap:ListItemsAsync's pages: after StandardPages, which it extends; the script checker's types follow this order)
-defineClass('MemoryStoreHashMapPages', 'StandardPages', { creatable: false });
+// MemoryStoreHashMap:ListItemsAsync's pages: a Pages (Roblox), paged as StandardPages is.
+defineClass('MemoryStoreHashMapPages', 'Pages', { creatable: false, methods: CLASSES.StandardPages.methods });
 function standardPages(dm, items, size = 50, cls = 'StandardPages') { const p = new Instance(dm, cls); Object.assign(p, { items, size, at: 0 }); p.props.IsFinished = items.length <= size; return p; }
 
 // ------------------------------------------------------------------ platform services, offline
@@ -3565,6 +3644,7 @@ export class DataModel {
     for (const c of inst.children.slice()) this.destroy(c);
     this.setParent(inst, null);
     inst.destroyed = true;
+    if (this.onDestroy) this.onDestroy(inst); // (web/luau.js: a script's run stops)
     // Its connections end (Roblox: Connected becomes false); their Luau refs are released by the binding.
     const gone = [];
     for (const ids of (this.connsOf.get(inst) || new Map()).values()) for (const id of ids) { const c = this.conns.get(id); if (c && c.ref > 0) gone.push(c.ref); if (c) this.listening.set(c.ev, (this.listening.get(c.ev) || 1) - 1); this.conns.delete(id); }
@@ -3634,6 +3714,16 @@ export class DataModel {
       if (inst.props.Font !== item) { inst.props.Font = item; changed.push('Font'); }
       for (const k of changed) this.notify(inst, k);
       for (const k of changed) this.fire(inst, 'Changed', [k]);
+      return;
+    }
+    // A script's Enabled and Disabled (BaseScript.yaml: "similar but opposite"): setting either sets both; each fires its
+    // Changed (OURS: Enabled first). Watchers hear 'Enabled' (web/luau.js starts or stops the script).
+    if ((key === 'Enabled' || key === 'Disabled') && 'RunContext' in inst.props) {
+      const on = key === 'Enabled' ? !!value : !value;
+      if (inst.props.Enabled === on) return;
+      inst.props.Enabled = on; inst.props.Disabled = !on;
+      this.notify(inst, 'Enabled');
+      this.fire(inst, 'Changed', ['Enabled']); this.fire(inst, 'Changed', ['Disabled']);
       return;
     }
     if (inst.ClassName === 'Camera' && key === 'FieldOfView') value = Math.min(Math.max(+value || 0, 1), 120);
@@ -4055,6 +4145,7 @@ export class DataModel {
   }
   // The game's clock moves on (runtime/play.js each frame): Debris items whose time has come go.
   stepClock(dt) {
+    this.lastDt = dt; // (TweenService:SmoothDamp's default)
     this.clock = (this.clock || 0) + dt; this.frames = (this.frames || 0) + 1;
     if (this.explosions && this.explosions.length) for (const e of this.explosions.splice(0)) { if (e.went || e.destroyed || !isDescendant(e, this.workspace)) continue; e.went = this.clock; detonate(this, e); (this.spent || (this.spent = [])).push(e); }
     if (this.spent && this.spent.length) this.spent = this.spent.filter(e => { if (this.clock - e.went < 3) return true; if (!e.destroyed && e.parent) this.setParent(e, null); return false; });
