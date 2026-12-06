@@ -1888,6 +1888,12 @@ defineClass('HumanoidDescription', 'Instance', {
   },
   events: ['EmotesChanged', 'EquippedEmotesChanged'],
 });
+// Clothing (classes/Shirt.yaml, Pants.yaml, ShirtGraphic.yaml; defaults: the API dump's): kept (OURS: not drawn yet;
+// their templates are Roblox assets and our bodies have their own UVs).
+defineClass('Clothing', 'CharacterAppearance', { creatable: false, props: { Color3: ['Color3', [1, 1, 1]] } });
+defineClass('Shirt', 'Clothing', { props: { ShirtTemplate: ['string', ''] } });
+defineClass('Pants', 'Clothing', { props: { PantsTemplate: ['string', ''] } });
+defineClass('ShirtGraphic', 'CharacterAppearance', { props: { Color3: ['Color3', [1, 1, 1]], Graphic: ['string', ''] } });
 defineClass('BodyColors', 'CharacterAppearance', {
   props: {
     HeadColor3: ['Color3', [0.992157, 0.917647, 0.552941]], TorsoColor3: ['Color3', [0.156863, 0.498039, 0.278431]], LeftArmColor3: ['Color3', [0.992157, 0.917647, 0.552941]],
@@ -2823,6 +2829,18 @@ defineClass('Sound', 'Instance', {
   events: SOUND_EVENTS,
 });
 defineClass('SoundGroup', 'Instance', { props: { Volume: ['number', 0.5] } });
+// Sound effects (classes/SoundEffect.yaml and its subclasses; defaults: the API dump's): under a Sound or a SoundGroup,
+// they shape what it plays, higher Priority first (runtime/soundplayer.js builds them as Web Audio nodes).
+defineClass('SoundEffect', 'Instance', { creatable: false, props: { Enabled: ['bool', true], Priority: ['number', 0] } });
+defineClass('ReverbSoundEffect', 'SoundEffect', { props: { DecayTime: ['number', 1.5], Density: ['number', 1], Diffusion: ['number', 1], DryLevel: ['number', -6], WetLevel: ['number', 0] } });
+defineClass('EchoSoundEffect', 'SoundEffect', { props: { Delay: ['number', 1], DryLevel: ['number', 0], Feedback: ['number', 0.5], WetLevel: ['number', 0] } });
+defineClass('EqualizerSoundEffect', 'SoundEffect', { props: { HighGain: ['number', 0], LowGain: ['number', -20], MidGain: ['number', -10] } });
+defineClass('ChorusSoundEffect', 'SoundEffect', { props: { Depth: ['number', 0.15], Mix: ['number', 0.5], Rate: ['number', 0.5] } });
+defineClass('CompressorSoundEffect', 'SoundEffect', { props: { Attack: ['number', 0.1], GainMakeup: ['number', 0], Ratio: ['number', 40], Release: ['number', 0.1], SideChain: ['Instance', null], Threshold: ['number', -40] } });
+defineClass('DistortionSoundEffect', 'SoundEffect', { props: { Level: ['number', 0.75] } });
+defineClass('FlangeSoundEffect', 'SoundEffect', { props: { Depth: ['number', 0.45], Mix: ['number', 0.85], Rate: ['number', 5] } });
+defineClass('PitchShiftSoundEffect', 'SoundEffect', { props: { Octave: ['number', 1.25] } });
+defineClass('TremoloSoundEffect', 'SoundEffect', { props: { Depth: ['number', 1], Duty: ['number', 0.5], Frequency: ['number', 5] } });
 defineClass('SoundService', 'Instance', {
   creatable: false, service: true,
   props: { RolloffScale: ['number', 1], DistanceFactor: ['number', 3.33], DopplerScale: ['number', 1], AmbientReverb: ['Enum.ReverbType', 'NoReverb'], RespectFilteringEnabled: ['bool', false] },

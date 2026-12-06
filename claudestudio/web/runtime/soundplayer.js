@@ -11,8 +11,12 @@
 //   is from the listener (OURS: a stereo balance, no HRTF, no Doppler). The listener: SoundService:SetListener's (a
 //   CFrame, an object's position or CFrame), else the current Camera.
 // - PlaybackLoudness: the source's RMS level times 1000 (OURS: Roblox doesn't say how it measures, only 0 to 1000).
-// - PlayOnRemove and SoundService:PlayLocalSound play a copy once.
+// - Its SoundEffects (and its SoundGroup's) between the source and the volume (runtime/soundfx.js). A change to an
+//   effect's settings reaches its nodes at once; adding, removing, enabling or reordering effects restarts the sound
+//   where it is.
+// - PlayOnRemove and SoundService:PlayLocalSound play a copy once (OURS: without effects).
 import { soundGain } from '../datamodel.js';
+import { isEffect, effectsOf, buildChain } from './soundfx.js';
 
 const BUILTIN = { // Roblox's built-in character sounds -> our CC0 stand-ins (assets/sounds/README.md)
   'rbxasset://sounds/action_jump.mp3': 'jump', 'rbxasset://sounds/action_jump_land.mp3': 'land', 'rbxasset://sounds/uuhhh.mp3': 'death',
@@ -29,6 +33,12 @@ export class SoundPlayer {
     this.stale = new Set(); // Sounds whose source must restart (a script moved them)
     dm.hooks.sound = { oneShot: s => this.oneShot(s) };
     dm.watch((inst, key) => {
+      if (isEffect(inst.ClassName)) {
+        if (key === 'Parent' || key === 'Enabled' || key === 'Priority') for (const s of this.live.keys()) this.stale.add(s);
+        else for (const e of this.live.values()) { const n = e.chain && e.chain.nodes.get(inst); if (n) n.update(inst.props); }
+        return;
+      }
+      if (inst.ClassName === 'Sound' && key === 'SoundGroup') this.stale.add(inst);
       if (inst.ClassName !== 'Sound') return;
       if (key === 'SoundId' || key === 'Parent') this.load(inst);
       if (key === 'TimePosition' || key === 'PlaybackSpeed' || key === 'Looped' || key === 'PlaybackRegion' || key === 'LoopRegion' || key === 'PlaybackRegionsEnabled') this.stale.add(inst);
@@ -94,7 +104,7 @@ export class SoundPlayer {
   stop(s) {
     const e = this.live.get(s); if (!e) return;
     try { e.src.stop(); } catch { /* not started */ }
-    e.src.disconnect(); e.gain.disconnect(); e.pan.disconnect();
+    e.src.disconnect(); e.gain.disconnect(); e.pan.disconnect(); if (e.chain) e.chain.stop();
     this.live.delete(s);
     s.props.PlaybackLoudness = 0;
   }
@@ -105,13 +115,15 @@ export class SoundPlayer {
     src.buffer = b; src.playbackRate.value = Math.max(0.01, P.PlaybackSpeed);
     if (P.Looped) { src.loop = true; src.loopStart = R ? Math.max(start, LR.min) : start; src.loopEnd = R ? Math.min(end, LR.max) : end; }
     an.fftSize = 256;
-    src.connect(gain).connect(pan).connect(this.audio.master); gain.connect(an);
+    const fx = effectsOf(s), chain = fx.length ? buildChain(this.ctx, fx) : null;
+    if (chain) { src.connect(chain.input); chain.output.connect(gain); } else src.connect(gain);
+    gain.connect(pan).connect(this.audio.master); gain.connect(an);
     const from = Math.min(Math.max(P.TimePosition, start), end);
     if (P.Looped) src.start(0, from); else src.start(0, from, Math.max(0, end - from));
     const [g, p] = this.mix(s, L);
     gain.gain.value = g; if (pan.pan) pan.pan.value = p;
-    this.live.set(s, { src, gain, pan, an, data: new Float32Array(an.fftSize), g, p });
-    this.audio.log.push('sound:' + P.SoundId);
+    this.live.set(s, { src, gain, pan, an, chain, data: new Float32Array(an.fftSize), g, p });
+    this.audio.log.push('sound:' + P.SoundId + (chain ? ' fx:' + chain.kinds.join(',') : ''));
   }
   // Each frame, after the DataModel's clocks moved.
   update() {

@@ -1,7 +1,8 @@
 // Sounds heard (runtime/soundplayer.js): a place's own file loads (Loaded, IsLoaded, TimeLength the decoded length),
 // plays through Web Audio (a source started; the audio log), and ends (Ended) on the DataModel's clock; under a part 20
 // studs from the camera with RollOffMinDistance 10 its gain is Volume x 0.5 (Inverse), and a SoundGroup's Volume
-// multiplies it; a Roblox asset id is never fetched (never loads, never plays); PlayOnRemove plays a copy once.
+// multiplies it; a Roblox asset id is never fetched (never loads, never plays); PlayOnRemove plays a copy once; its
+// SoundEffects and its SoundGroup's play in Priority order.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -41,6 +42,22 @@ export default async function (t) {
   await t.sim(40); await t.page.waitForTimeout(800); await t.sim(2);
   const after = await t.eval(() => window.studio.audio.log.filter(x => /^oneshot:/.test(x)));
   check(after.includes('oneshot:../assets/sounds/checkpoint.mp3'), `PlayOnRemove: destroyed, a copy plays (${after.join(', ')})`);
+  // SoundEffects (runtime/soundfx.js): the Sound's own by Priority (higher first; 0 after, in child order), then its
+  // SoundGroup's; a setting reaches the live node; disabling one restarts the sound without it.
+  await run(`local q = workspace.Quiet
+    local rv = Instance.new("ReverbSoundEffect"); rv.Parent = q
+    local eq = Instance.new("EqualizerSoundEffect"); eq.Priority = 5; eq.Parent = q
+    local ech = Instance.new("EchoSoundEffect"); ech.Parent = q.SoundGroup
+    local ps = Instance.new("PitchShiftSoundEffect"); ps.Enabled = false; ps.Parent = q`); await t.sim(3);
+  const chain = () => t.eval(() => { for (const [s, e] of window.studio.soundPlayer.live) if (s.props.Name === 'Quiet') return e.chain ? e.chain.kinds.join(',') : ''; return null; });
+  const c1 = await chain();
+  check(c1 === 'EqualizerSoundEffect,ReverbSoundEffect,EchoSoundEffect', `effects in order: Priority 5, then 0, then the SoundGroup's; a disabled one left out (${c1})`);
+  await run(`workspace.Quiet.EqualizerSoundEffect.HighGain = -30`); await t.sim(2);
+  const high = await t.eval(() => { for (const [s, e] of window.studio.soundPlayer.live) if (s.props.Name === 'Quiet') { for (const [fx, n] of e.chain.nodes) if (fx.ClassName === 'EqualizerSoundEffect') return [+n.output.gain.value.toFixed(2), +n.input.gain.value.toFixed(3)]; } return null; });
+  check(high && high[0] === -20 && high[1] === 0.316, `a setting reaches the live equalizer: the high shelf HighGain - MidGain dB, Mid as a gain (${JSON.stringify(high)})`);
+  await run(`workspace.Quiet.ReverbSoundEffect.Enabled = false`); await t.sim(3);
+  const c2 = await chain();
+  check(c2 === 'EqualizerSoundEffect,EchoSoundEffect', `disabled, an effect drops out of the restarted chain (${c2})`);
   await run(`workspace.Box.Wind:Stop()`); await t.sim(3);
   check(!(await t.eval(() => [...window.studio.soundPlayer.live.keys()].some(s => s.props.Name === 'Wind'))), 'Stop takes it off the mixer');
   if (fail.length) throw new Error(fail.length + ' failed');
