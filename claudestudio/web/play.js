@@ -29,6 +29,7 @@ import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Adornments } from './runtime/adornments.js';
+import { Dialogs } from './runtime/dialogs.js';
 import { Tools } from './runtime/tools.js';
 import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
@@ -241,6 +242,7 @@ async function main() {
   const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
   const prompts = new Prompts(dm, players, { isTouch: controls.isTouch }); // ProximityPrompts shown, held, triggered (runtime/prompts.js)
   const promptUI = new PromptUI(prompts, gui, gui.root); // their default look: Claude Studio's own (runtime/promptui.js)
+  const dialogs = new Dialogs(dm, players, gui, gui.root); // NPC Dialogs: badges and conversations, our own look (runtime/dialogs.js)
   const overhead = new Overhead(dm, players, gui); // each Humanoid's name and health over its Head (runtime/overhead.js)
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
@@ -346,6 +348,7 @@ async function main() {
     rigs.update(dt);
     gui.update(dt);
     promptUI.update(dt); // (after the camera: cards at this frame's projection)
+    dialogs.update(dt);
     overhead.update(dt);
     chat.update(dt);
     notifications.update(dt);
@@ -391,7 +394,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames
