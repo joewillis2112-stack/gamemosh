@@ -164,6 +164,8 @@ async function main() {
   // The camera's look vector (the player swims where it looks).
   player.look = () => { const c = dm.workspace.props.CurrentCamera, f = c && c.props.CFrame; return f ? [-f.m[5], -f.m[8], -f.m[11]] : null; };
   // The character's AnimationTracks (its Humanoid's Animator) pose it over its own clips.
+  // Humanoid:GetRelativeVelocityAtFloor: the floor's velocity under the character (when airborne, the one it left).
+  dm.hooks.floorVelocity = hum => { if (hum !== players.humanoid) return null; const v = player.grounded ? player.floorVel : player.carried; return v ? [v.x, v.y, v.z] : null; };
   player.joints = () => { const h = players.humanoid, a = h && !h.destroyed && h.children.find(c => c.ClassName === 'Animator'), j = a ? animatedJoints(a) : new Map(); return dm.hooks.toolPose && players.hasCharacter ? dm.hooks.toolPose(players.model, j) : j; };
   const rigs = new Rigs(scene, dm, R.shadows, { quality });
   graphics.add(rigs);

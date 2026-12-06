@@ -120,6 +120,8 @@ export class Gui {
     };
     dm.hooks.textSize = (text, size, font, maxW) => this.textBounds({ Text: text, TextSize: size, Font: font, LineHeight: 1 }, maxW); // TextService:GetTextSize
     dm.hooks.textBounds = (P, maxW) => this.textBounds(P, maxW); // TextService:GetTextBoundsAsync
+    dm.hooks.scrollVelocity = f => { const e = this.els.get(f); return e && e.fling ? [e.fling.vx, e.fling.vy] : null; }; // ScrollingFrame:GetScrollVelocity
+    dm.hooks.resetScrollVelocity = f => { const e = this.els.get(f); if (e) e.fling = null; };
     dm.hooks.layoutNow = () => { if (this.dirty || innerWidth !== this.W || innerHeight !== this.H) this.update(); }; // a script reading AbsoluteSize and the like gets the layout as it is now
     this.small = false; // a touch device: the player list shows one stat column
     this.playerList = new PlayerList(dm, players, this.root, () => { this.dirty = true; });

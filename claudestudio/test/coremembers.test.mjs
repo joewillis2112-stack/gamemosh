@@ -185,5 +185,23 @@ local b = TS:GetTextBoundsAsync(p)
 p.Text = "<b>ab</b>" p.RichText = true
 print("tb", d, b.X, b.Y, TS:GetTextBoundsAsync(p).X, (pcall(TS.GetTextBoundsAsync, TS, Instance.new("Part"))))`);
 check(said('tb')[0] === ' 20 0 false Font 20 20 10 false', `GetTextBoundsParams defaults; GetTextBoundsAsync measures lines, drops rich tags, wants params (${said('tb')[0]})`);
+// BasePart's torque and angular acceleration (τ = I·α + ω × (I·ω)): a 2 x 4 x 6 block of density 1 (Plastic is 0.7).
+run(`local p = Instance.new("Part") p.Size = Vector3.new(2, 4, 6) p.CustomPhysicalProperties = PhysicalProperties.new(1, 0.3, 0.5) p.Position = Vector3.new(0, 50, 0) p.Parent = workspace
+local m = p.Mass
+local t = p:AngularAccelerationToTorque(Vector3.new(1, 1, 1))
+local a = p:TorqueToAngularAcceleration(t)
+local g = p:AngularAccelerationToTorque(Vector3.zero, Vector3.new(0, 1, 1))
+local q = Instance.new("Part") q.Size = Vector3.new(2, 2, 2) q.Anchored = true q.Parent = workspace
+local off = Instance.new("Part") off.Size = Vector3.new(1, 1, 1)
+print("inertia", m, string.format("%.3f %.3f %.3f", t.X, t.Y, t.Z), string.format("%.3f %.3f %.3f", a.X, a.Y, a.Z), string.format("%.3f %.3f %.3f", g.X, g.Y, g.Z),
+  q:AngularAccelerationToTorque(Vector3.one).X, q:TorqueToAngularAcceleration(Vector3.one).X, off:AngularAccelerationToTorque(Vector3.one).Y)`);
+check(said('inertia')[0] === '48 208.000 160.000 80.000 1.000 1.000 1.000 -80.000 0.000 0.000 inf 0 inf', `AngularAccelerationToTorque: I·α (block: m(y²+z²)/12 ...); TorqueToAngularAcceleration undoes it; ω × (I·ω); anchored or outside the Workspace (${said('inertia')[0]})`);
+// Model persistent players, AnimationClip.Length, GetRelativeVelocityAtFloor (no runtime: the floor is still), ScrollingFrame velocity.
+run(`local m = Instance.new("Model") m:AddPersistentPlayer(game.Players.LocalPlayer)
+local n1 = #m:GetPersistentPlayers() m:RemovePersistentPlayer(game.Players.LocalPlayer)
+local ks = Instance.new("KeyframeSequence") for _, tm in { 0, 0.4, 1.25 } do local k = Instance.new("Keyframe") k.Time = tm k.Parent = ks end
+local sf = Instance.new("ScrollingFrame")
+print("misc2", n1, #m:GetPersistentPlayers(), ks.Length, (pcall(function() ks.Length = 3 end)), sf:GetScrollVelocity() == Vector2.zero, game:GetService("TextService"):GetTextSizeOffsetAsync(18, Font.fromEnum(Enum.Font.Arial)))`, 6);
+check(said('misc2')[0] === '1 0 1.25 false true 0', `persistent players; AnimationClip.Length (read-only); GetScrollVelocity; GetTextSizeOffsetAsync (${said('misc2')[0]})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

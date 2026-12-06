@@ -702,6 +702,9 @@ defineClass('TextService', 'Instance', {
       const r = new Instance(self.dm, 'TextFilterResult'); r.text = text;
       return self.dm.defer(self, [r]);
     },
+    // GetTextSizeOffsetAsync: "the offset used to up-scale text based on GuiService.PreferredTextSize"; "fontSize and font
+    // ... do not affect the outcome" (OURS: there's no text-size setting here, so it's 0).
+    GetTextSizeOffsetAsync(self) { return self.dm.defer(self, [0]); },
     GetTextSize(self, text, size, font, frame) {
       if (typeof text !== 'string') throw new Error('Argument 1 missing or nil');
       size = +size || 0; const fontName = enumName(font) || 'Legacy', maxW = frame instanceof V2 ? frame.x : Infinity;
@@ -1224,6 +1227,12 @@ defineClass('ScrollingFrame', 'GuiObject', {
     ScrollingDirection: ['Enum.ScrollingDirection', 'XY'], ScrollingEnabled: ['bool', true],
     TopImage: ['string', 'rbxasset://textures/ui/Scroll/scroll-top.png'], MidImage: ['string', 'rbxasset://textures/ui/Scroll/scroll-middle.png'], BottomImage: ['string', 'rbxasset://textures/ui/Scroll/scroll-bottom.png'],
   },
+  // GetScrollVelocity: the fling a released touch drag left it, in canvas offset a second (runtime/gui.js, dm.hooks
+  // scrollVelocity); ResetScrollVelocity stops it.
+  methods: {
+    GetScrollVelocity(self) { const v = self.dm.hooks.scrollVelocity ? self.dm.hooks.scrollVelocity(self) : null; return [new V2(v ? v[0] : 0, v ? v[1] : 0)]; },
+    ResetScrollVelocity(self) { if (self.dm.hooks.resetScrollVelocity) self.dm.hooks.resetScrollVelocity(self); return []; },
+  },
 });
 const TEXT = {
   Text: ['string', 'Label'], TextColor3: ['Color3', rgb(27, 42, 53)], TextSize: ['number', 8], Font: ['Enum.Font', 'Legacy'],
@@ -1397,6 +1406,35 @@ function massless(q, a) {
   for (let x = q.parent; x; x = x.parent) if (isA(x.ClassName, 'Accoutrement')) return true;
   return false;
 }
+// An assembly's inertia tensor about its centre of mass, in world axes (row-major 3 x 3), for BasePart's
+// AngularAccelerationToTorque / TorqueToAngularAcceleration. OURS (the docs give the equations, not the tensor): each
+// part a solid of its shape (a ball of its smallest size; a cylinder along X; anything else its box) of partMass, turned
+// into world axes and moved to the assembly's centre (parallel axes); massless parts left out.
+const worldCOM = q => { const c = centerOfMass(q), m = q.props.CFrame.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * c[0] + m[4 + r * 3] * c[1] + m[5 + r * 3] * c[2]); };
+function assemblyInertia(p) {
+  const a = p.dm.assemblies.assemblyOf(p), parts = a ? a.parts.filter(q => !massless(q, a)) : [p], c = assemblyCOM(p), I = new Array(9).fill(0);
+  for (const q of parts) {
+    const S = q.props.Size, m = partMass(q), sh = q.ClassName === 'Part' ? enumName(q.props.Shape) : 'Block';
+    let d;
+    if (sh === 'Ball') { const r = Math.min(S.x, S.y, S.z) / 2; d = [0.4 * m * r * r, 0.4 * m * r * r, 0.4 * m * r * r]; }
+    else if (sh === 'Cylinder') { const r = Math.min(S.y, S.z) / 2, h = S.x, t = m * (3 * r * r + h * h) / 12; d = [0.5 * m * r * r, t, t]; }
+    else d = [m * (S.y * S.y + S.z * S.z) / 12, m * (S.x * S.x + S.z * S.z) / 12, m * (S.x * S.x + S.y * S.y) / 12];
+    const M = q.props.CFrame.m, R = (i, j) => M[3 + i * 3 + j], o = worldCOM(q), r = [o[0] - c[0], o[1] - c[1], o[2] - c[2]], rr = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      let v = 0; for (let k = 0; k < 3; k++) v += R(i, k) * d[k] * R(j, k);
+      I[i * 3 + j] += v + m * ((i === j ? rr : 0) - r[i] * r[j]);
+    }
+  }
+  return I;
+}
+const mat3v = (I, v) => [I[0] * v[0] + I[1] * v[1] + I[2] * v[2], I[3] * v[0] + I[4] * v[1] + I[5] * v[2], I[6] * v[0] + I[7] * v[1] + I[8] * v[2]];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function solve3(I, b) { // I x = b (Cramer's rule)
+  const det = I[0] * (I[4] * I[8] - I[5] * I[7]) - I[1] * (I[3] * I[8] - I[5] * I[6]) + I[2] * (I[3] * I[7] - I[4] * I[6]);
+  if (!det) return [0, 0, 0];
+  const col = (k) => { const M = I.slice(); for (let r = 0; r < 3; r++) M[r * 3 + k] = b[r]; return M[0] * (M[4] * M[8] - M[5] * M[7]) - M[1] * (M[3] * M[8] - M[5] * M[6]) + M[2] * (M[3] * M[7] - M[4] * M[6]); };
+  return [col(0) / det, col(1) / det, col(2) / det];
+}
 // The world centre of mass of a part's assembly (mass-weighted; an anchored assembly's is its anchored part's).
 function assemblyCOM(p) {
   const a = p.dm.assemblies.assemblyOf(p), at = q => { const c = centerOfMass(q), m = q.props.CFrame.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * c[0] + m[4 + r * 3] * c[1] + m[5 + r * 3] * c[2]); };
@@ -1432,6 +1470,11 @@ defineClass('Model', 'PVInstance', {
   props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'], LevelOfDetail: ['Enum.ModelLevelOfDetail', 'Automatic'], ModelStreamingMode: ['Enum.ModelStreamingMode', 'Default'] },
   methods: {
     GetPivot(self) { return [modelPivot(self)]; },
+    // Persistent players (classes/Model.yaml): kept for ModelStreamingMode PersistentPerPlayer (OURS: nothing streams, so
+    // the list is all it does).
+    AddPersistentPlayer(self, pl) { if (pl instanceof Instance && pl.ClassName === 'Player') (self.persistent || (self.persistent = new Set())).add(pl); return []; },
+    RemovePersistentPlayer(self, pl) { if (self.persistent) self.persistent.delete(pl); return []; },
+    GetPersistentPlayers(self) { return [[...(self.persistent || [])].filter(p => !p.destroyed)]; },
     TranslateBy(self, d) { if (!(d instanceof V3)) throw new Error('Unable to cast value to Vector3'); const pv = modelPivot(self); return CLASSES.Model.methods.PivotTo(self, pv.withPosition(pv.x + d.x, pv.y + d.y, pv.z + d.z)); },
     GetScale(self) { return [self.scale || 1]; },
     ScaleTo(self, k) {
@@ -1559,6 +1602,22 @@ defineClass('BasePart', 'PVInstance', {
     ApplyImpulse(self, j) { if (j instanceof V3) self.dm.pendingImpulses.push([self, j, null, false]); return []; },
     ApplyImpulseAtPosition(self, j, at) { if (j instanceof V3 && at instanceof V3) self.dm.pendingImpulses.push([self, j, at, false]); return []; },
     ApplyAngularImpulse(self, j) { if (j instanceof V3) self.dm.pendingImpulses.push([self, j, null, true]); return []; },
+    // AngularAccelerationToTorque (τ = I·α + ω × (I·ω)) and TorqueToAngularAcceleration (α = I⁻¹·(τ − ω × (I·ω))), I the
+    // assembly's world inertia tensor (assemblyInertia); outside the Workspace or anchored: infinity / zero, as the docs say.
+    AngularAccelerationToTorque(self, acc, vel) {
+      if (!(acc instanceof V3)) throw new Error('AngularAccelerationToTorque: angAcceleration must be a Vector3');
+      const a = isDescendant(self, self.dm.workspace) && self.dm.assemblies.assemblyOf(self);
+      if (!a || a.anchored) return [new V3(Infinity, Infinity, Infinity)];
+      const I = assemblyInertia(self), w = vel instanceof V3 ? [vel.x, vel.y, vel.z] : [0, 0, 0], Ia = mat3v(I, [acc.x, acc.y, acc.z]), g = cross3(w, mat3v(I, w));
+      return [new V3(Ia[0] + g[0], Ia[1] + g[1], Ia[2] + g[2])];
+    },
+    TorqueToAngularAcceleration(self, tq, vel) {
+      if (!(tq instanceof V3)) throw new Error('TorqueToAngularAcceleration: torque must be a Vector3');
+      const a = isDescendant(self, self.dm.workspace) && self.dm.assemblies.assemblyOf(self);
+      if (!a || a.anchored) return [new V3(0, 0, 0)];
+      const I = assemblyInertia(self), w = vel instanceof V3 ? [vel.x, vel.y, vel.z] : [0, 0, 0], g = cross3(w, mat3v(I, w));
+      return [new V3(...solve3(I, [tq.x - g[0], tq.y - g[1], tq.z - g[2]]))];
+    },
     // GetTouchingParts: the parts its shape overlaps ("Parts that are adjacent but not intersecting are not considered
     // touching"); with CanCollide false, none unless something listens to its Touched (Roblox's TouchInterest).
     // OURS: the other parts need CanTouch.
@@ -2462,6 +2521,13 @@ defineClass('Humanoid', 'Instance', {
     },
     // GetMoveVelocity: the velocity it's walking at, MoveDirection x WalkSpeed (OURS: Roblox's page doesn't say more).
     GetMoveVelocity(self) { const d = self.props.MoveDirection, w = self.props.WalkSpeed; return [new V3(d.x * w, d.y * w, d.z * w)]; },
+    // GetRelativeVelocityAtFloor: its root's velocity less the floor's under it (the runtime's, kept from when it last
+    // stood when airborne: dm.hooks.floorVelocity; none known: the floor is still).
+    GetRelativeVelocityAtFloor(self) {
+      const m = self.parent, root = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && c.props.CFrame);
+      const v = root ? root.props.AssemblyLinearVelocity : new V3(0, 0, 0), f = (self.dm.hooks.floorVelocity && self.dm.hooks.floorVelocity(self)) || [0, 0, 0];
+      return [new V3(v.x - f[0], v.y - f[1], v.z - f[2])];
+    },
     // Accessories (attachAccessory, below): the ones its character wears (its Accessory children), AddAccessory puts one
     // on (in the character, welded where an attachment matches), RemoveAccessories takes them all off.
     GetAccessories(self) { return [self.parent ? self.parent.children.filter(c => isA(c.ClassName, 'Accessory')) : []]; },
@@ -2777,7 +2843,7 @@ export function checkPaths(dm, t) {
 // Keyframe animation (create.roblox.com/docs/animation): the data, Animator and
 // AnimationTrack. The sampling and blending are in animation.js; the renderer
 // applies the result to rigs (runtime/rigs.js, runtime/character.js).
-defineClass('AnimationClip', 'Instance', { creatable: false, props: { Loop: ['bool', true], Priority: ['Enum.AnimationPriority', 'Action'] } }); // UNSURE: defaults as remembered
+defineClass('AnimationClip', 'Instance', { creatable: false, props: { Loop: ['bool', true], Priority: ['Enum.AnimationPriority', 'Action'], Length: ['number', 0] } }); // UNSURE: Loop and Priority defaults as remembered; Length: worked out when read (its last Keyframe's Time)
 defineClass('KeyframeSequence', 'AnimationClip', {
   methods: {
     AddKeyframe(self, kf) { if (kf instanceof Instance) self.dm.setParent(kf, self); return []; },
@@ -4077,6 +4143,7 @@ export class DataModel {
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
     if (inst.ClassName === 'Workspace' && key === 'DistributedGameTime') inst.props.DistributedGameTime = this.clock || 0;
+    if (key === 'Length' && isA(inst.ClassName, 'AnimationClip')) inst.props.Length = Math.max(0, ...inst.children.filter(c => c.ClassName === 'Keyframe').map(k => +k.props.Time || 0));
     if (inst.ClassName === 'RunService' && key === 'FrameNumber') inst.props.FrameNumber = this.frames || 0;
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (massless(q, a) ? 0 : partMass(q)), 0) : partMass(inst); }
   }
@@ -4533,7 +4600,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'BuoyancySensor.FullySubmerged', 'BuoyancySensor.TouchingSurface', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
