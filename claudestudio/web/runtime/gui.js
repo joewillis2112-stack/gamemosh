@@ -20,7 +20,8 @@
 // - an Active GuiObject takes the pointer (it "will sink input to 3D space"); every GuiObject under the pointer hears
 //   InputBegan/Changed/Ended and MouseEnter/Leave/Moved (runtime/input.js, through hitTest).
 // Where Roblox leaves a choice open (hover tint amounts), the value is ours.
-import { V2, EnumItem, isA, contentText } from '../datamodel.js';
+import { V2, EnumItem, isA, contentText, pagesOf, methodOf } from '../datamodel.js';
+import { ease } from '../tween.js';
 
 import { PlayerList } from './playerlist.js';
 import { BackpackHotbar } from './backpackgui.js';
@@ -139,6 +140,31 @@ export class Gui {
     R.addEventListener('pointerup', ev => this.dragEnd(ev), { capture: true });
     R.addEventListener('pointercancel', ev => this.dragEnd(ev), { capture: true });
     R.addEventListener('wheel', ev => this.onWheel(ev), { capture: true, passive: false });
+    // UIPageLayout input (classes/UIPageLayout.yaml): a touch swipe across a paged parent (TouchInputEnabled) or the
+    // wheel over it (ScrollWheelInputEnabled; down: the next page) turns the page. Seen on the window, since the parent
+    // needn't take input itself (OURS: a swipe is 40 px along the fill direction; a wheel turn waits for the move under way).
+    this.pages = new Map(); // UIPageLayout -> { page, pos, anim, shown }
+    this.swipes = new Map();
+    addEventListener('pointerdown', ev => { const l = ev.pointerType === 'touch' && this.pageLayoutAt(ev.clientX, ev.clientY, 'TouchInputEnabled'); if (l) this.swipes.set(ev.pointerId, { l, x: ev.clientX, y: ev.clientY }); }, { capture: true });
+    addEventListener('pointerup', ev => {
+      const s = this.swipes.get(ev.pointerId); if (!s) return; this.swipes.delete(ev.pointerId);
+      const d = en(s.l.props.FillDirection) === 'Vertical' ? ev.clientY - s.y : ev.clientX - s.x;
+      if (Math.abs(d) >= 40) methodOf('UIPageLayout', d < 0 ? 'Next' : 'Previous')(s.l);
+    }, { capture: true });
+    addEventListener('pointercancel', ev => this.swipes.delete(ev.pointerId), { capture: true });
+    addEventListener('wheel', ev => {
+      const l = this.pageLayoutAt(ev.clientX, ev.clientY, 'ScrollWheelInputEnabled'), st = l && this.pages.get(l);
+      if (!l || (st && st.anim) || !ev.deltaY) return;
+      methodOf('UIPageLayout', ev.deltaY > 0 ? 'Next' : 'Previous')(l);
+    }, { capture: true, passive: true });
+  }
+  // The UIPageLayout whose parent is drawn under (x, y) on the screen, with that kind of input on.
+  pageLayoutAt(x, y, input) {
+    for (const l of this.pages.keys()) {
+      const e = !l.destroyed && l.parent && l.props[input] && this.els.get(l.parent), r = e && e.el.isConnected && e.el.getBoundingClientRect();
+      if (r && r.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return l;
+    }
+    return null;
   }
   // The fonts the screen uses now (the CoreGui's, and every Font in the player's GUI), loaded: the
   // other families wait until something shows them (the browser fetches a face on first use, and
@@ -154,6 +180,7 @@ export class Gui {
   // Per frame (after RenderStepped): lay out and draw when anything changed or the screen resized.
   update(dt = 0) {
     this.stepScroll(dt); // released touch drags: flings and elastic spring-back
+    this.stepPages(dt); // UIPageLayout moves
     const W = innerWidth, H = innerHeight;
     if (!this.dirty && W === this.W && H === this.H) { this.placeBillboards(false); this.placeSurfaces(false); return; }
     this.dirty = false; this.W = W; this.H = H;
@@ -437,8 +464,8 @@ export class Gui {
       rects.set(c, { x: ox + cw * Pp.xs + Pp.xo - A.x * sw, y: oy + ch * Pp.ys + Pp.yo - A.y * sh, w: sw, h: sh });
     }
     const shown = kids.filter(c => c.props.Visible);
-    const layout = parent.children.find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout');
-    const content = !layout ? null : layout.ClassName === 'UIGridLayout' ? this.gridLayout(layout.props, shown, rects, ox, oy, cw, ch) : this.listLayout(layout.props, shown, rects, ox, oy, cw, ch);
+    const layout = parent.children.find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout' || c.ClassName === 'UIPageLayout');
+    const content = !layout ? null : layout.ClassName === 'UIGridLayout' ? this.gridLayout(layout.props, shown, rects, ox, oy, cw, ch) : layout.ClassName === 'UIPageLayout' ? this.pageLayout(layout, rects, ox, oy, cw, ch) : this.listLayout(layout.props, shown, rects, ox, oy, cw, ch);
     let ex = 0, ey = 0;
     if (content) { ex = l + content.x + rt; ey = t + content.y + b; }
     else for (const c of shown) { const q = rects.get(c); ex = Math.max(ex, q.x + q.w + rt); ey = Math.max(ey, q.y + q.h + b); }
@@ -499,6 +526,60 @@ export class Gui {
       if (!c.props.Visible) continue;
       if (c.ClassName === 'ScrollingFrame') this.scrollLayout(c, e, r, ax + x * k, ay + y * k, seen, k * s);
       else this.layoutChildren(c, e.el, r.w, r.h, ax + x * k, ay + y * k, seen, k * s);
+    }
+  }
+
+  // UIPageLayout: its pages (pagesOf: the visible GuiObject siblings in SortOrder) side by side along FillDirection, each
+  // its own size, a page and Padding apart (OURS: the current page's length sets that pitch), the view at `pos` (a page
+  // index, eased between pages over TweenTime by EasingStyle and EasingDirection when Animated; Circular pages wrap
+  // round, the move going the way Next or Previous asked, else the short way); the page at `pos` aligned by the main
+  // alignment, each across by the other. Pages that don't reach into the parent's box aren't drawn ("no longer rendered");
+  // PageEnter / PageLeave as they come and go, Stopped when an animated move comes to rest. AbsoluteContentSize: the row.
+  pageLayout(layout, rects, ox, oy, w, h) {
+    const L = layout.props, pages = pagesOf(layout), n = pages.length, vertical = en(L.FillDirection) === 'Vertical';
+    let st = this.pages.get(layout);
+    if (!st) { st = { page: null, pos: 0, anim: null, shown: new Set() }; this.pages.set(layout, st); }
+    if (!n) return { x: 0, y: 0 };
+    if (!pages.includes(L.CurrentPage)) this.dm.set(layout, 'CurrentPage', pages[0]); // ("defaults to the first visible GuiObject sibling")
+    const target = pages.indexOf(L.CurrentPage);
+    if (st.page !== L.CurrentPage) {
+      let to = target;
+      if (L.Circular && st.page) { const step = layout.pageStep || 0; if (step > 0) { while (to < st.pos) to += n; } else if (step < 0) { while (to > st.pos) to -= n; } else to = target + n * Math.round((st.pos - target) / n); }
+      if (!st.page || !L.Animated) { st.pos = target; st.anim = null; }
+      else st.anim = { from: st.pos, to, t: 0, dur: Math.max(0.01, +L.TweenTime || 0) };
+      st.page = L.CurrentPage; layout.pageStep = 0;
+    }
+    const M = vertical ? h : w, C = vertical ? w : h, gap = L.Padding.s * M + L.Padding.o;
+    const main = r => vertical ? r.h : r.w, cross = r => vertical ? r.w : r.h;
+    const HA = { Left: 0, Center: 0.5, Right: 1 }[en(L.HorizontalAlignment)] ?? 0.5, VA = { Top: 0, Center: 0.5, Bottom: 1 }[en(L.VerticalAlignment)] ?? 0.5;
+    const mainA = vertical ? VA : HA, crossA = vertical ? HA : VA;
+    const pitch = main(rects.get(pages[target])) + gap, shown = new Set();
+    pages.forEach((pg, i) => {
+      const r = rects.get(pg);
+      let d = i - st.pos;
+      if (L.Circular) d = ((d + n / 2) % n + n) % n - n / 2;
+      const a = (M - main(r)) * mainA + d * pitch, b = (C - cross(r)) * crossA;
+      const x = vertical ? b : a, y = vertical ? a : b, on = a + main(r) > 0 && a < M && b + cross(r) > 0 && b < C;
+      rects.set(pg, { x: ox + x, y: oy + y, w: r.w, h: r.h, off: !on });
+      if (on) shown.add(pg);
+    });
+    for (const pg of shown) if (!st.shown.has(pg)) this.dm.fire(layout, 'PageEnter', [pg]);
+    for (const pg of st.shown) if (!shown.has(pg)) this.dm.fire(layout, 'PageLeave', [pg]);
+    st.shown = shown;
+    const len = n * pitch - gap;
+    return vertical ? { x: C, y: len } : { x: len, y: C };
+  }
+  // Each frame: animated page moves go on (the layout drawn again while one does).
+  stepPages(dt) {
+    for (const [l, st] of this.pages) {
+      if (l.destroyed) { this.pages.delete(l); continue; }
+      const A = st.anim;
+      if (!A) continue;
+      A.t += dt;
+      const k = Math.min(1, A.t / A.dur), n = Math.max(1, pagesOf(l).length);
+      st.pos = A.from + (A.to - A.from) * ease(k, en(l.props.EasingStyle) || 'Back', en(l.props.EasingDirection) || 'Out');
+      if (k >= 1) { st.pos = l.props.Circular ? ((A.to % n) + n) % n : A.to; st.anim = null; this.dm.fire(l, 'Stopped', [l.props.CurrentPage]); }
+      this.dirty = true;
     }
   }
 
@@ -819,7 +900,7 @@ export class Gui {
 
   draw(inst, e, r) {
     const P = inst.props, s = e.el.style, set = (k, v) => { if (e.cache[k] !== v) { e.cache[k] = v; s[k] = v; } };
-    set('display', P.Visible ? 'flex' : 'none');
+    set('display', P.Visible && !r.off ? 'flex' : 'none'); // (r.off: a page out of its UIPageLayout's view)
     set('left', r.x + 'px'); set('top', r.y + 'px'); set('width', Math.max(0, r.w) + 'px'); set('height', Math.max(0, r.h) + 'px');
     set('zIndex', String(P.ZIndex));
     // Rotation turns the object about its (scaled) centre; a UIScale scales it about its AnchorPoint.
