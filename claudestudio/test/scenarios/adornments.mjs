@@ -30,8 +30,8 @@ export default async function (t) {
     w:AddPath({ Vector3.new(-2, 4, 0), Vector3.new(2, 4, 0), Vector3.new(0, 6, 0) }, true)
     w.Color3 = Color3.fromRGB(40, 160, 150) w:AddLine(Vector3.new(0, 4, 0), Vector3.new(0, 6, 0))
     -- Behind a wall: one drawn over it, one hidden by it.
-    local wall = part("Wall", Vector3.new(0, 4, 12), Vector3.new(30, 8, 1), Color3.fromRGB(91, 93, 105))
-    local back = part("Back", Vector3.new(0, 4, 6), Vector3.new(1, 1, 1), Color3.fromRGB(91, 93, 105))
+    local wall = part("Wall", Vector3.new(24, 4, 4), Vector3.new(14, 8, 1), Color3.fromRGB(91, 93, 105))
+    local back = part("Back", Vector3.new(24, 4, -2), Vector3.new(1, 1, 1), Color3.fromRGB(91, 93, 105))
     handle("BoxHandleAdornment", { Name = "OnTop", Adornee = back, Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(-4, 0, 0), AlwaysOnTop = true, ZIndex = 5, Color3 = Color3.fromRGB(240, 110, 80) })
     handle("BoxHandleAdornment", { Name = "Behind", Adornee = back, Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(4, 0, 0), Color3 = Color3.fromRGB(40, 160, 150) })
     local gone = Instance.new("SelectionBox") gone.Name = "NoAdornee" gone.Parent = workspace
@@ -50,8 +50,8 @@ export default async function (t) {
   check(!info.NoAdornee && (!info.Hidden || !info.Hidden.on), `no Adornee or Visible false: not drawn (${JSON.stringify([info.NoAdornee, info.Hidden])})`);
   const tip = await t.eval(() => { const { adornments } = window.studio; for (const [ad, e] of adornments.items) if (ad.props.Name === 'Up') { const m = e.root.getChildMeshes()[0]; m.computeWorldMatrix(true); const b = m.getBoundingInfo().boundingBox; return [b.minimumWorld.y, b.maximumWorld.y].map(v => +v.toFixed(2)); } return null; });
   check(tip && tip[0] === 4 && tip[1] === 6, `the cone runs from its base at the face to its tip Height above (${tip})`);
-  const wire = await t.eval(() => { const { adornments } = window.studio; for (const [ad, e] of adornments.items) if (ad.props.Name === 'Wire') return e.root.getChildMeshes().map(m => m.getTotalVertices()); return null; });
-  check(wire && wire[0] === 8, `the wireframe's path (closed: 3 lines) and line, as one line system of 4 lines (${wire})`);
+  const wire = await t.eval(() => { const { adornments } = window.studio; for (const [ad, e] of adornments.items) if (ad.props.Name === 'Wire') return e.root.getChildMeshes().map(m => m.material.albedoColor.toGammaSpace().asArray().map(v => Math.round(v * 255)).join('/')); return null; });
+  check(wire && wire.length === 4 && wire.slice(0, 3).every(c => c === '240/110/80') && wire[3] === '40/160/150', `the wireframe: its closed path (3 lines) in the colour then, and a line in the next colour (${wire})`);
   if (t.shot) await t.golden('adornments');
   await run(`workspace.Handles.Up.Visible = false workspace.Boxed.SelectionBox.Adornee = nil`); await t.frames(1);
   const after = await t.eval(() => { const { adornments } = window.studio, out = {}; for (const [ad, e] of adornments.items) out[ad.props.Name || ad.ClassName] = e.root.isEnabled(); return out; });

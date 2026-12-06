@@ -10,13 +10,13 @@
 //   (Radius, Height, a pie slice of Angle; OURS: along the CFrame's Z, and InnerRadius isn't hollowed yet), a cone
 //   (Radius at the CFrame's origin, its tip Height along the LookVector; OURS: the axis), a pyramid (Sides, base Size,
 //   tip along the LookVector), a line (Length along the LookVector, Thickness pixels), an image (Size studs, facing the
-//   camera), a wireframe (its lines and texts, times Scale; OURS: lines 1 pixel wide, texts not drawn yet).
+//   camera), a wireframe (its lines as rods Thickness pixels wide, the points times Scale; OURS: texts not drawn yet).
 // - Shading: Default and XRay unlit, Shaded and XRayShaded lit; XRay ones, AlwaysOnTop ones (unless ZIndex is -1) and
 //   AdornShading.AlwaysOnTop draw over the world, higher ZIndex over lower.
 // - OURS: not culled by distance (AdornCullingMode); handles don't take input yet (MouseButton1Down and the rest).
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Vector3, Color3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.js';
 import { isA, methodOf } from '../datamodel.js';
@@ -50,14 +50,15 @@ export class Adornments {
     if (a.ClassName === 'Model' || a.ClassName === 'Workspace') { try { const [cf, s] = methodOf('Model', 'GetBoundingBox')(a); return { cf, size: [s.x, s.y, s.z] }; } catch { return null; } }
     return null;
   }
+  // (PBR, as the rest of the scene: unlit draws the colour flat; lit, a matte surface under the scene's light.)
   material(name, lit) {
-    const m = new StandardMaterial(name, this.scene);
-    m.disableLighting = !lit; m.specularColor = new Color3(0, 0, 0); m.backFaceCulling = false;
+    const m = new PBRMaterial(name, this.scene);
+    m.unlit = !lit; m.metallic = 0; m.roughness = 0.6; m.backFaceCulling = false;
     return m;
   }
   paint(m, rgb, transparency, lit) {
-    const c = new Color3(rgb.r, rgb.g, rgb.b).toLinearSpace();
-    if (lit) { m.diffuseColor = c; m.emissiveColor = c.scale(0.25); } else { m.emissiveColor = c; m.diffuseColor = new Color3(0, 0, 0); }
+    m.unlit = !lit;
+    m.albedoColor = new Color3(rgb.r, rgb.g, rgb.b).toLinearSpace();
     m.alpha = 1 - Math.min(1, Math.max(0, transparency));
   }
   update() {
@@ -112,13 +113,20 @@ export class Adornments {
         parts.shape = mesh(MeshBuilder.CreatePlane(name, { size: 1 }, s), parts.mat);
         parts.shape.billboardMode = TransformNode.BILLBOARDMODE_ALL;
         const url = String(ad.props.Image || '');
-        if (url && !/^rbx/.test(url)) { const tex = new Texture(url, s); tex.hasAlpha = true; parts.mat.emissiveTexture = tex; parts.mat.opacityTexture = tex; parts.tex = tex; } // (Roblox's ids aren't fetched: the asset gate)
+        if (url && !/^rbx/.test(url)) { const tex = new Texture(url, s); tex.hasAlpha = true; parts.mat.albedoTexture = tex; parts.mat.useAlphaFromAlbedoTexture = true; parts.tex = tex; } // (Roblox's ids aren't fetched: the asset gate)
       } else if (c === 'WireframeHandleAdornment') {
-        const W = ad.wire || { lines: [] };
-        if (W.lines.length) {
-          const lines = W.lines.map(([a, b]) => [new Vector3(...a), new Vector3(...b)]), colors = W.lines.map(([, , k]) => { const q = new Color3(...k).toLinearSpace(); return [q.toColor4(1), q.toColor4(1)]; });
-          parts.shape = MeshBuilder.CreateLineSystem(name, { lines, colors }, s); parts.shape.parent = root; parts.shape.isPickable = false; parts.lines = true;
-        }
+        // Each line a thin rod (a 1-unit cylinder turned onto it), in the colour it was added in; Thickness pixels wide
+        // (place()). (WebGL lines are a pixel wide at most, and our pipeline doesn't draw them.)
+        const W = ad.wire || { lines: [] }, mats = new Map();
+        parts.segs = W.lines.map(([a, b, k], i) => {
+          const key = k.join(), m = mats.get(key) || (() => { const q = this.material(name + ':' + key, false); q.albedoColor = new Color3(...k).toLinearSpace(); mats.set(key, q); return q; })();
+          const A = new Vector3(...a), B = new Vector3(...b), d = B.subtract(A), len = d.length();
+          const rod = mesh(MeshBuilder.CreateCylinder(name + ':w' + i, { diameter: 1, height: 1, tessellation: 6 }, s), m);
+          rod.position = A.add(B).scale(0.5);
+          if (len > 1e-6) rod.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), d.scale(1 / len), new Quaternion());
+          return { rod, len, color: k };
+        });
+        parts.wireMats = [...mats.values()];
       }
     }
     return { root, parts, sig, fresh: true };
@@ -160,15 +168,28 @@ export class Adornments {
     else if (c === 'ConeHandleAdornment') e.root.scaling.set(P.Radius, P.Radius, Math.max(0, P.Height));
     else if (c === 'PyramidHandleAdornment') e.root.scaling.set(P.Size, P.Size, Math.max(0, P.Height));
     else if (c === 'ImageHandleAdornment') e.root.scaling.set(P.Size.x, P.Size.y, 1);
-    else if (c === 'WireframeHandleAdornment') e.root.scaling.set(P.Scale.x, P.Scale.y, P.Scale.z);
+    else if (c === 'WireframeHandleAdornment') {
+      e.root.scaling.set(1, 1, 1);
+      const w = Math.max(0.001, P.Thickness * this.pixel(e.root.position)), S = P.Scale;
+      // Scale stretches the points; the rods stay Thickness pixels wide.
+      for (const g of e.parts.segs || []) {
+        const W = ad.wire, i = e.parts.segs.indexOf(g), [a, b] = W.lines[i], A = new Vector3(a[0] * S.x, a[1] * S.y, a[2] * S.z), B = new Vector3(b[0] * S.x, b[1] * S.y, b[2] * S.z), d = B.subtract(A), len = d.length();
+        g.rod.position = A.add(B).scale(0.5); g.rod.scaling.set(w, len, w);
+        if (len > 1e-6) g.rod.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), d.scale(1 / len), g.rod.rotationQuaternion || new Quaternion());
+      }
+    }
     else if (c === 'LineHandleAdornment') {
-      // Thickness in pixels: the width at the line's distance from the camera that covers that many.
-      const cam = this.scene.activeCamera, eng = this.scene.getEngine();
-      const d = cam ? Vector3.Distance(cam.globalPosition, e.root.position) : 10, px = cam && cam.fov ? 2 * d * Math.tan(cam.fov / 2) / Math.max(1, eng.getRenderHeight()) : 0.01;
-      const w = Math.max(0.001, P.Thickness * px);
+      const w = Math.max(0.001, P.Thickness * this.pixel(e.root.position));
       e.root.scaling.set(w, w, Math.max(0, P.Length));
     }
     if (sh) sh.setEnabled(true);
+  }
+  // Studs a screen pixel covers at a point (Thickness in pixels: the width there that covers that many).
+  pixel(at) {
+    const cam = this.scene.activeCamera, eng = this.scene.getEngine();
+    const d = cam ? Vector3.Distance(cam.globalPosition, at) : 10;
+    const h = (eng.getRenderingCanvas() && eng.getRenderingCanvas().clientHeight) || eng.getRenderHeight(); // (CSS pixels)
+    return cam && cam.fov ? 2 * d * Math.tan(cam.fov / 2) / Math.max(1, h) : 0.01;
   }
   // Colours, transparency and the draw order.
   style(ad, e) {
@@ -180,14 +201,15 @@ export class Adornments {
     }
     const shading = en(P.Shading), lit = shading === 'Shaded' || shading === 'XRayShaded';
     const onTop = shading === 'AlwaysOnTop' || shading === 'XRay' || shading === 'XRayShaded' || (P.AlwaysOnTop && P.ZIndex !== -1);
-    if (X.mat) { X.mat.disableLighting = !lit; this.paint(X.mat, P.Color3, P.Transparency, lit); }
-    if (X.mat && X.mat.emissiveTexture) X.mat.emissiveColor = new Color3(1, 1, 1);
-    if (X.lines && X.shape) X.shape.alpha = 1 - Math.min(1, Math.max(0, P.Transparency));
+    if (X.mat) this.paint(X.mat, P.Color3, P.Transparency, lit);
+    if (X.mat && X.mat.albedoTexture) X.mat.albedoColor = new Color3(1, 1, 1);
+    for (const m of X.wireMats || []) m.alpha = 1 - Math.min(1, Math.max(0, P.Transparency));
     for (const m of e.root.getChildMeshes()) { m.renderingGroupId = onTop ? 1 : 0; m.alphaIndex = onTop ? 100 + (+P.ZIndex || 0) : Number.MAX_VALUE; }
   }
   drop(ad, e) {
-    for (const m of e.root.getChildMeshes()) m.dispose(false, !!e.parts.lines); // (a line system's own material goes with it; ours just below, once)
+    for (const m of e.root.getChildMeshes()) m.dispose(); // (their materials go just below, once)
     for (const k of ['lineMat', 'faceMat', 'mat']) if (e.parts[k]) e.parts[k].dispose();
+    for (const m of e.parts.wireMats || []) m.dispose();
     if (e.parts.tex) e.parts.tex.dispose();
     e.root.dispose();
   }

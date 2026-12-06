@@ -22,10 +22,10 @@ export default async function (t) {
   let s = await st();
   check(s.current === 'A' && s.A[0] === 100 && s.A[1] && !s.B[1] && !s.C[1], `the first page by name, centred in the frame; the others not drawn (${JSON.stringify(s)})`);
   await run(`game.Players.LocalPlayer.PlayerGui.Pages.View.UIPageLayout:Next()`, 1);
-  await t.sim(15); // (a quarter of a second in)
+  await t.sim(3); // (0.05 s in: EasingStyle Back, Out, has it about a third of the way, before its overshoot)
   const mid = await st();
-  check(mid.current === 'B' && mid.A[0] < 100 && mid.A[0] > -200 && mid.B[1], `Next: CurrentPage is the target at once; mid-move both pages show, A sliding out left (${JSON.stringify(mid)})`);
-  await t.sim(30);
+  check(mid.current === 'B' && mid.A[0] < 0 && mid.A[0] > -200 && mid.A[1] && mid.B[1], `Next: CurrentPage is the target at once; early in the move both pages show, A sliding out left (${JSON.stringify(mid)})`);
+  await t.sim(42);
   s = await st();
   check(s.B[0] === 100 && !s.A[1] && s.B[1], `after TweenTime B sits where A was; A no longer drawn (${JSON.stringify(s)})`);
   check(said('enter').includes('B') && said('leave').includes('A') && said('stopped').join() === 'B', `PageEnter B, PageLeave A, Stopped B (${said('enter')}; ${said('leave')}; ${said('stopped')})`);
