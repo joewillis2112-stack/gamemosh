@@ -802,6 +802,21 @@ export class Gui {
     }
   }
 
+  // An SVG filter multiplying a CanvasGroup's colours by its GroupColor3 (one per group, kept up to date).
+  groupTint(inst, c) {
+    const NS = 'http://www.w3.org/2000/svg';
+    if (!this.tintDefs) {
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';
+      this.tintDefs = document.createElementNS(NS, 'defs'); svg.appendChild(this.tintDefs); document.body.appendChild(svg); this.tints = new Map();
+    }
+    const id = 'cs-group-tint-' + inst.handle;
+    let m = this.tints.get(id);
+    if (!m) { const f = document.createElementNS(NS, 'filter'); f.setAttribute('id', id); f.setAttribute('color-interpolation-filters', 'sRGB'); m = document.createElementNS(NS, 'feColorMatrix'); m.setAttribute('type', 'matrix'); f.appendChild(m); this.tintDefs.appendChild(f); this.tints.set(id, m); }
+    const v = `${c.r} 0 0 0 0 0 ${c.g} 0 0 0 0 0 ${c.b} 0 0 0 0 0 1 0`;
+    if (m.getAttribute('values') !== v) m.setAttribute('values', v);
+    return id;
+  }
+
   draw(inst, e, r) {
     const P = inst.props, s = e.el.style, set = (k, v) => { if (e.cache[k] !== v) { e.cache[k] = v; s[k] = v; } };
     set('display', P.Visible ? 'flex' : 'none');
@@ -816,6 +831,14 @@ export class Gui {
       set('transform', (P.Rotation ? `translate(${cx}px, ${cy}px) rotate(${P.Rotation}deg) translate(${-cx}px, ${-cy}px) ` : '') + `translate(${ax}px, ${ay}px) scale(${sc}) translate(${-ax}px, ${-ay}px)`);
     }
     set('overflow', P.ClipsDescendants ? 'hidden' : 'visible');
+    // A CanvasGroup: always clipped; GroupTransparency and GroupColor3 on the whole flattened group (CSS opacity and
+    // filter both flatten an element with its descendants; the tint is an SVG colour matrix).
+    if (inst.ClassName === 'CanvasGroup') {
+      set('overflow', 'hidden');
+      set('opacity', String(1 - Math.min(1, Math.max(0, P.GroupTransparency))));
+      const g = P.GroupColor3;
+      set('filter', g.r >= 1 && g.g >= 1 && g.b >= 1 ? '' : `url(#${this.groupTint(inst, g)})`);
+    }
     const bgA = 1 - P.BackgroundTransparency;
     const hover = e.hover && P.AutoButtonColor && P.Interactable !== false ? (e.down ? 0.7 : 0.85) : 1; // ours: Roblox's tint amounts are undocumented
     // GuiState (read-only): a button's Hover and Press; NonInteractable while Interactable is false.

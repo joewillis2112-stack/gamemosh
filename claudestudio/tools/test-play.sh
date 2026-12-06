@@ -111,6 +111,7 @@ run --noshots --phone --scenario test/scenarios/defaults.mjs
 run --noshots --place places/obby.luau --scenario test/scenarios/obby.mjs
 run --place places/obby.luau --scenario test/scenarios/obby-look.mjs
 run --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
+run --scenario test/scenarios/canvasgroup.mjs
 run --phone --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs
 run --phone --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs

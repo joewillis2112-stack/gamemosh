@@ -1205,6 +1205,9 @@ defineClass('GuiObject', 'GuiBase2d', {
   methods: { TweenPosition() { return [false]; }, TweenSize() { return [false]; }, TweenSizeAndPosition() { return [false]; } },
 });
 defineClass('Frame', 'GuiObject', { props: { Style: ['Enum.FrameStyle', 'Custom'] } }); // (Style: kept; OURS: the old Roblox frame looks aren't drawn)
+// CanvasGroup (classes/CanvasGroup.yaml): its descendants as one flattened layer, GroupColor3 and GroupTransparency applied
+// to the result; it "always has ClipsDescendants set to true" (runtime/gui.js).
+defineClass('CanvasGroup', 'GuiObject', { props: { GroupColor3: ['Color3', [1, 1, 1]], GroupTransparency: ['number', 0] }, defaults: { ClipsDescendants: true } });
 // ScrollingFrame (classes/ScrollingFrame.yaml; defaults from Roblox's reflection data, rbx-dom v0.745).
 // Its children sit on a canvas of AbsoluteCanvasSize (CanvasSize against the frame's size, less a
 // scroll bar's gutter where an inset says so; AutomaticCanvasSize grows it to the children), seen
