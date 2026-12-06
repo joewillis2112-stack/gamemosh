@@ -203,5 +203,19 @@ local ks = Instance.new("KeyframeSequence") for _, tm in { 0, 0.4, 1.25 } do loc
 local sf = Instance.new("ScrollingFrame")
 print("misc2", n1, #m:GetPersistentPlayers(), ks.Length, (pcall(function() ks.Length = 3 end)), sf:GetScrollVelocity() == Vector2.zero, game:GetService("TextService"):GetTextSizeOffsetAsync(18, Font.fromEnum(Enum.Font.Arial)))`, 6);
 check(said('misc2')[0] === '1 0 1.25 false true 0', `persistent players; AnimationClip.Length (read-only); GetScrollVelocity; GetTextSizeOffsetAsync (${said('misc2')[0]})`);
+// Small members: defaults and read-only views (rbx-dom's defaults where the dump leaves them out).
+run(`local SS = game:GetService("SoundService")
+SS:SetListener(Enum.ListenerType.CFrame, CFrame.new(1, 2, 3))
+local lt, lv = SS:GetListener()
+local a0 = Instance.new("Attachment") a0.CFrame = CFrame.Angles(0, 0, math.rad(90)) local p0 = Instance.new("Part") p0.Anchored = true p0.Parent = workspace a0.Parent = p0
+local cyl = Instance.new("CylindricalConstraint") cyl.Attachment0 = a0 cyl.InclinationAngle = 90
+local an = Instance.new("Animator") local anim = Instance.new("Animation") anim.AnimationId = "studio://none" local tr = an:LoadAnimation(anim)
+local g = game:GetService("UserInputService"):GetDeviceGravity()
+local hum = Instance.new("Humanoid") local d = Instance.new("HumanoidDescription") d:AddEmote("Wave", 123) d.Parent = hum
+print("small2", game.StarterGui.ScreenOrientation, game.StarterGui.ShowDevelopmentGui, game.StarterPlayer.CreateDefaultPlayerModule, game.StarterPlayer.LuaCharacterController,
+  Instance.new("Part").ResizeIncrement, Instance.new("TrussPart").ResizeIncrement, Instance.new("Frame").InputSink, Instance.new("TextButton").InputSink,
+  lt, lv == CFrame.new(1, 2, 3), SS.ListenerType, SS.ListenerCFrame.Position, string.format("%.2f %.2f %.2f", cyl.WorldRotationAxis.X, cyl.WorldRotationAxis.Y, cyl.WorldRotationAxis.Z),
+  an:GetTrackByAnimationId("studio://none") == tr, an:GetTrackByAnimationId("x"), g.UserInputType, hum:PlayEmoteAsync("Wave"), (pcall(hum.PlayEmoteAsync, hum, "Dance")))`, 6);
+check(said('small2')[0] === 'Enum.ScreenOrientation.LandscapeSensor true true Enum.CharacterControlMode.Default 1 2 Enum.InputSink.None Enum.InputSink.Activate Enum.ListenerType.CFrame true Enum.ListenerType.CFrame 1, 2, 3 -1.00 0.00 0.00 true nil Enum.UserInputType.Gyro false false', `StarterGui, StarterPlayer, ResizeIncrement, InputSink defaults; SetListener and the listener properties; WorldRotationAxis; GetTrackByAnimationId; device gravity; PlayEmoteAsync (${said('small2')[0]})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

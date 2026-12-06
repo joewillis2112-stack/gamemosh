@@ -72,7 +72,8 @@ export class SoundPlayer {
   }
   // The listener's place and right-hand direction.
   listener() {
-    const svc = this.dm.services.SoundService, l = svc && svc.listener, dm = this.dm;
+    const svc = this.dm.services.SoundService, P = svc && svc.props, dm = this.dm, t = P && (P.ListenerType && P.ListenerType.name || P.ListenerType);
+    const l = !P || t === 'Camera' ? null : [t, t === 'CFrame' ? P.ListenerCFrame : P.ListenerObject]; // (SoundService's listener properties)
     const cam = dm.workspace.props.CurrentCamera, camCF = cam && cam.props.CFrame;
     const fromCF = cf => ({ p: [cf.x, cf.y, cf.z], r: [cf.m[3], cf.m[6], cf.m[9]] });
     if (l && l[0] === 'CFrame' && l[1] && l[1].m) return fromCF(l[1]);

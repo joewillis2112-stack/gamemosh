@@ -971,7 +971,8 @@ export class Gui {
     if (inst.ClassName === 'TextBox') set('pointerEvents', P.Visible ? 'auto' : 'none');
     // Active: "whether the GuiObject will sink input to 3D space" (classes/GuiObject.yaml): an Active frame or label takes
     // the pointer, so presses, drags and the wheel over it don't reach the view (or ClickDetectors, tools, the camera).
-    if (!isA(inst.ClassName, 'GuiButton') && inst.ClassName !== 'TextBox' && inst.ClassName !== 'ScrollingFrame') set('pointerEvents', P.Active && P.Visible ? 'auto' : 'none');
+    // (InputSink, Active's "more granular successor": anything but None takes the pointer too.)
+    if (!isA(inst.ClassName, 'GuiButton') && inst.ClassName !== 'TextBox' && inst.ClassName !== 'ScrollingFrame') set('pointerEvents', (P.Active || (en(P.InputSink) || 'None') !== 'None') && P.Visible ? 'auto' : 'none');
     // A ScrollingFrame takes the wheel and touch drags over it (so they don't reach the 3D view).
     if (inst.ClassName === 'ScrollingFrame') { set('pointerEvents', P.Visible && (P.ScrollingEnabled || P.Active) ? 'auto' : 'none'); set('touchAction', 'none'); }
   }
