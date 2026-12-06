@@ -11,7 +11,7 @@
 //   primary axis; free to slide on it and to turn), and SpringConstraint's MinLength..MaxLength limits.
 // - Forces are impulses we apply each substep: SpringConstraint (Stiffness x stretch from FreeLength, plus Damping x
 //   the rate it stretches, at most MaxForce, on both attachments), VectorForce, Torque, LinearVelocity,
-//   AngularVelocity, AlignPosition, AlignOrientation.
+//   AngularVelocity, AlignPosition, AlignOrientation, LineForce, TorsionSpringConstraint.
 // Applying forces: Havok integrates gravity over 4 internal solver steps per step (a body moves 0.625 g dt^2), but an
 // impulse before the step moves it its full dv dt, so a force that should cancel gravity (a hovering VectorForce)
 // crept up. Each force's impulse is given 0.625 before the step and 0.375 after it, which matches both its velocity
@@ -248,8 +248,38 @@ export class Constraints {
     if (MECHANICAL.has(c.ClassName)) {
       if (!A.dynamic && !B.dynamic) { this.drop(c); return false; }
       this.mechanical(c, P, A, B, a0, a1, w0, w1, dt);
-    } else this.mover(c, P, A, B, w0, w1, dt, this.stateOf(c));
+    } else if (c.ClassName === 'LineForce') this.lineForce(P, A, B, w0, w1, dt);
+    else if (c.ClassName === 'TorsionSpringConstraint') this.torsion(c, P, A, B, w0, w1, dt);
+    else this.mover(c, P, A, B, w0, w1, dt, this.stateOf(c));
     return true;
+  }
+
+  // LineForce: Magnitude from Attachment0's point (or A's centre of mass) toward Attachment1's (UNSURE: the docs give the
+  // line, not which way a positive Magnitude pushes; here it pulls Attachment0 toward Attachment1, as a magnet does).
+  lineForce(P, A, B, w0, w1, dt) {
+    const ma = P.ApplyAtCenterOfMass && A.dynamic ? this.mass(A) : null, from = ma ? ma.com : axes(w0).p, to = axes(w1).p;
+    const d = sub(to, from), dist = len(d);
+    if (dist < 1e-6) return;
+    let f = +P.Magnitude || 0;
+    if (P.InverseSquareLaw) { f /= dist * dist; const cap = Math.max(0, P.MaxForce); f = Math.max(-cap, Math.min(cap, f)); }
+    const F = scale(d, f / dist);
+    this.push(A, F, from, dt);
+    if (P.ReactionForceEnabled) this.push(B, scale(F, -1), P.ApplyAtCenterOfMass && B.dynamic ? this.mass(B).com : to, dt);
+  }
+
+  // TorsionSpringConstraint: the attachments' secondary axes (their Y) turned toward each other about the axis between
+  // them, Stiffness x the angle less Damping x the parts' relative spin about it, at most MaxTorque, on both. OURS: the
+  // limit cone (LimitsEnabled, MaxAngle, Restitution) isn't applied yet.
+  torsion(c, P, A, B, w0, w1, dt) {
+    const y0 = axes(w0).y, y1 = axes(w1).y, cr = cross(y0, y1), s = len(cr), ang = Math.atan2(s, dot(y0, y1));
+    c.props.CurrentAngle = ang / DEG;
+    const axis = s > 1e-9 ? scale(cr, 1 / s) : null;
+    const wa = A.dynamic ? arr(A.body.getAngularVelocity()) : [0, 0, 0], wb = B.dynamic ? arr(B.body.getAngularVelocity()) : [0, 0, 0];
+    const spin = sub(wb, wa); // (B's turning relative to A)
+    let t = scale(spin, Math.max(0, P.Damping)); // (damping against the relative spin)
+    if (axis) t = t.map((x, i) => x + axis[i] * Math.max(0, P.Stiffness) * ang);
+    t = clampLen(t, Math.max(0, P.MaxTorque));
+    this.twist(A, t, dt); this.twist(B, scale(t, -1), dt);
   }
 
   // ---- legacy body movers (classes/BodyMover.yaml and its subclasses): each pushes the assembly of the part it's

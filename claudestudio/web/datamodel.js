@@ -2115,6 +2115,13 @@ defineClass('BuoyancySensor', 'SensorBase', { props: { FullySubmerged: ['bool', 
 // NoCollisionConstraint: no Attachments; Part0 and Part1 don't collide with each other.
 defineClass('NoCollisionConstraint', 'Instance', { props: { Enabled: ['bool', true], Part0: ['Instance', null], Part1: ['Instance', null] } });
 defineClass('VectorForce', 'Constraint', { props: { ApplyAtCenterOfMass: ['bool', false], Force: ['Vector3', [1000, 0, 0]], RelativeTo: ['Enum.ActuatorRelativeTo', 'Attachment0'] } });
+// LineForce (classes/LineForce.yaml): Magnitude along the line from Attachment0 (or its assembly's centre of mass) to
+// Attachment1, on Attachment0's part (and the opposite on Attachment1's, ReactionForceEnabled); InverseSquareLaw divides it
+// by the distance squared, then held to MaxForce. TorsionSpringConstraint (classes/TorsionSpringConstraint.yaml): turns the
+// attachments' secondary axes toward each other, Stiffness x the angle between them less Damping x how fast they turn
+// apart, at most MaxTorque; CurrentAngle that angle (runtime/constraints.js).
+defineClass('LineForce', 'Constraint', { props: { ApplyAtCenterOfMass: ['bool', false], InverseSquareLaw: ['bool', false], Magnitude: ['number', 1000], MaxForce: ['number', Infinity], ReactionForceEnabled: ['bool', false] } });
+defineClass('TorsionSpringConstraint', 'Constraint', { props: { Coils: ['number', 8], CurrentAngle: ['number', 0], Damping: ['number', 0.01], LimitsEnabled: ['bool', false], MaxAngle: ['number', 45], MaxTorque: ['number', Infinity], Radius: ['number', 0.4], Restitution: ['number', 0], Stiffness: ['number', 100] }, aliases: { LimitEnabled: 'LimitsEnabled' } }); // (LimitEnabled: an undocumented second name, as the API dump has it)
 defineClass('Torque', 'Constraint', { props: { RelativeTo: ['Enum.ActuatorRelativeTo', 'Attachment0'], Torque: ['Vector3', [0, 0, 0]] } });
 defineClass('LinearVelocity', 'Constraint', { props: { ForceLimitMode: ['Enum.ForceLimitMode', 'Magnitude'], ForceLimitsEnabled: ['bool', true], LineDirection: ['Vector3', [1, 0, 0]], LineVelocity: ['number', 0], MaxAxesForce: ['Vector3', [1000, 1000, 1000]], MaxForce: ['number', 1000], MaxPlanarAxesForce: ['Vector2', [1000, 1000]], PlaneVelocity: ['Vector2', [0, 0]], PrimaryTangentAxis: ['Vector3', [1, 0, 0]], ReactionForceEnabled: ['bool', true], RelativeTo: ['Enum.ActuatorRelativeTo', 'World'], SecondaryTangentAxis: ['Vector3', [0, 1, 0]], VectorVelocity: ['Vector3', [0, 0, 0]], VelocityConstraintMode: ['Enum.VelocityConstraintMode', 'Vector'] } });
 defineClass('AngularVelocity', 'Constraint', { props: { AngularVelocity: ['Vector3', [0, 0, 0]], MaxTorque: ['number', 0], ReactionTorqueEnabled: ['bool', false], RelativeTo: ['Enum.ActuatorRelativeTo', 'World'] } });
