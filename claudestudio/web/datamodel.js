@@ -3414,10 +3414,144 @@ defineClass('LogService', 'Instance', {
 // LocalizationService: the browser's locale, lower-case ("en-us" when there's none; OURS); the region is the locale's
 // (OURS: Roblox geolocates the IP). Not yet: translators and LocalizationTables.
 const localeOf = dm => String((dm.hooks.locale && dm.hooks.locale()) || 'en-us').toLowerCase();
+// Localization (classes/LocalizationService.yaml, LocalizationTable.yaml, Translator.yaml):
+// - A LocalizationTable's entries: Key (unique when set), Source, Context (a full name), Example, Values (locale ->
+//   text); "at least either Key or Source must be non-empty"; "No two entries can have the same Key, Source, and
+//   Context". An entry is found by its Key when one is given, else by Source and Context. Locales are kept lower case.
+// - A Translator searches its tables in order: LocalizationTable:GetTranslator, that table then "ancestor tables";
+//   LocalizationService's, its tables (depth first, in child order). Translate(context, text): an entry with that Source
+//   whose Context matches the context's full name "backwards from the end" (contextScore: the longest wins), else one
+//   with no Context; its text for the locale, or for its language ("es" for "es-es"; OURS), else the text itself.
+//   FormatByKey(key, args): the entry with that Key, its text for the locale (else its language, else its Source: "the
+//   Source value can be used as a translation for SourceLocaleId"), {1}, {2} filled from an array or {name} from a
+//   dictionary (OURS: a ":int" after a name rounds down, ":fixed" gives 2 places, other types as text); errors as the
+//   docs list. No cloud tables here: the Async getters just yield once.
+// - Not yet: automatic translation of GUI text (AutoLocalize) when the player's locale differs from the source.
+const lc = s => String(s ?? '').toLowerCase();
+const locEntries = t => t.locEntries || (t.locEntries = []);
+function locFind(t, key, source, context) {
+  const E = locEntries(t);
+  return key ? E.find(e => e.Key === key) : E.find(e => !e.Key && e.Source === source && e.Context === context) || E.find(e => e.Source === source && e.Context === context);
+}
+function locEntry(t, key, source, context, create) {
+  key = String(key ?? ''); source = String(source ?? ''); context = String(context ?? '');
+  let e = locFind(t, key, source, context);
+  if (!e && create) { if (!key && !source) throw new Error('LocalizationTable: an entry needs a Key or a Source'); e = { Key: key, Source: source, Context: context, Example: '', Values: {} }; locEntries(t).push(e); }
+  return e;
+}
+function locCheck(t) {
+  const keys = new Set(), triples = new Set();
+  for (const e of locEntries(t)) {
+    if (!e.Key && !e.Source) throw new Error('LocalizationTable: an entry needs a Key or a Source');
+    if (e.Key) { if (keys.has(e.Key)) throw new Error(`LocalizationTable: the key "${e.Key}" is used twice`); keys.add(e.Key); }
+    const tr = `${e.Key}\u0000${e.Source}\u0000${e.Context}`;
+    if (triples.has(tr)) throw new Error('LocalizationTable: two entries with the same Key, Source and Context'); triples.add(tr);
+  }
+}
+const locText = (e, locale, sourceLocale) => { const L = lc(locale), lang = L.split('-')[0]; return e.Values[L] ?? e.Values[lang] ?? (L === lc(sourceLocale) || lang === lc(sourceLocale).split('-')[0] ? (e.Source || null) : null); };
+// How well an entry's Context fits a full name, "matching backwards from the end": the number of its names that match
+// the full name's last ones (OURS: case aside, as the docs' own example writes "workspace."); 0 for no Context; -1 when
+// it doesn't fit.
+function contextScore(full, ctx) {
+  if (!ctx) return 0;
+  const a = full.split('.'), b = ctx.split('.');
+  if (!full || b.length > a.length) return -1;
+  for (let i = 1; i <= b.length; i++) if (lc(a[a.length - i]) !== lc(b[b.length - i])) return -1;
+  return b.length;
+}
+function makeTranslator(dm, tables, locale) { const tr = new Instance(dm, 'Translator'); tr.props.Name = 'Translator'; tr.props.LocaleId = lc(locale); tr.tables = tables; return tr; }
+function serviceTables(dm) { const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'LocalizationTable') out.push(c); walk(c); } }; walk(dm.service('LocalizationService')); return out; }
+function formatLocalized(text, args) {
+  const names = [...text.matchAll(/\{([^{}:]+)(?::([A-Za-z]+))?\}/g)];
+  if (!names.length) return text;
+  const numbered = names.every(m => /^\d+$/.test(m[1]));
+  if (!(args instanceof LuaTable)) throw new Error('FormatByKey: the format string has parameters; args must be a table');
+  const list = args.list(), dict = new Map(args.entries.filter(([k]) => typeof k === 'string'));
+  if (numbered && !list.length && dict.size) throw new Error('FormatByKey: numbered parameters want an array of args');
+  if (!numbered && !dict.size) throw new Error('FormatByKey: named parameters want a table of key-value args');
+  return text.replace(/\{([^{}:]+)(?::([A-Za-z]+))?\}/g, (m, name, ty) => {
+    const v = numbered ? list[+name - 1] : dict.get(name);
+    if (v === undefined || v === null) throw new Error(`FormatByKey: no value for {${name}}`);
+    const t = lc(ty);
+    if (t === 'int' && typeof v === 'number') return String(Math.floor(v));
+    if (t === 'fixed' && typeof v === 'number') return v.toFixed(2);
+    return typeof v === 'number' ? String(v) : v instanceof Instance ? v.props.Name : String(v);
+  });
+}
+defineClass('LocalizationTable', 'Instance', {
+  props: { SourceLocaleId: ['string', 'en-us'] },
+  methods: {
+    GetEntries(self) { return [locEntries(self).map(e => new LuaTable([['Key', e.Key], ['Source', e.Source], ['Context', e.Context], ['Example', e.Example], ['Values', new LuaTable(Object.entries(e.Values))]]))]; },
+    SetEntries(self, list) {
+      if (!(list instanceof LuaTable)) throw new Error('SetEntries: entries must be an array of dictionaries');
+      const old = self.locEntries;
+      self.locEntries = list.list().map(d => {
+        if (!(d instanceof LuaTable)) throw new Error('SetEntries: each entry must be a dictionary');
+        const g = k => { const f = d.entries.find(([x]) => x === k); return f ? f[1] : undefined; }, vals = g('Values');
+        const Values = {}; if (vals instanceof LuaTable) for (const [k, v] of vals.entries) if (typeof k === 'string') Values[lc(k)] = String(v);
+        return { Key: String(g('Key') ?? ''), Source: String(g('Source') ?? ''), Context: String(g('Context') ?? ''), Example: String(g('Example') ?? ''), Values };
+      });
+      try { locCheck(self); } catch (err) { self.locEntries = old; throw err; }
+      return [];
+    },
+    GetTranslator(self, locale) { const tables = []; for (let a = self; a; a = a.parent) if (a.ClassName === 'LocalizationTable') tables.push(a); return [makeTranslator(self.dm, tables, locale)]; },
+    RemoveEntry(self, key, source, context) { const e = locEntry(self, key, source, context, false); if (e) self.locEntries = locEntries(self).filter(x => x !== e); return []; },
+    RemoveEntryValue(self, key, source, context, locale) { const e = locEntry(self, key, source, context, false); if (e) delete e.Values[lc(locale)]; return []; },
+    RemoveTargetLocale(self, locale) { for (const e of locEntries(self)) delete e.Values[lc(locale)]; return []; },
+    SetEntryValue(self, key, source, context, locale, text) { locEntry(self, key, source, context, true).Values[lc(locale)] = String(text ?? ''); return []; },
+    SetEntryExample(self, key, source, context, ex) { locEntry(self, key, source, context, true).Example = String(ex ?? ''); return []; },
+    SetEntryContext(self, key, source, context, v) { const e = locEntry(self, key, source, context, true), was = e.Context; e.Context = String(v ?? ''); try { locCheck(self); } catch (err) { e.Context = was; throw err; } return []; },
+    SetEntryKey(self, key, source, context, v) { const e = locEntry(self, key, source, context, true), was = e.Key; e.Key = String(v ?? ''); try { locCheck(self); } catch (err) { e.Key = was; throw err; } return []; },
+    SetEntrySource(self, key, source, context, v) { const e = locEntry(self, key, source, context, true), was = e.Source; e.Source = String(v ?? ''); try { locCheck(self); } catch (err) { e.Source = was; throw err; } return []; },
+  },
+});
+defineClass('Translator', 'Instance', {
+  creatable: false,
+  props: { LocaleId: ['string', 'en-us'] },
+  methods: {
+    Translate(self, context, text) {
+      text = String(text ?? '');
+      const full = context instanceof Instance ? methodOf('Instance', 'GetFullName')(context)[0] : '';
+      for (const t of self.tables || []) {
+        let best = null, bestLen = -1;
+        for (const e of locEntries(t)) {
+          if (e.Source !== text) continue;
+          const len = contextScore(full, e.Context);
+          if (len > bestLen) { best = e; bestLen = len; }
+        }
+        const out = best && locText(best, self.props.LocaleId, t.props.SourceLocaleId);
+        if (out != null) return [out];
+      }
+      return [text];
+    },
+    FormatByKey(self, key, args) {
+      for (const t of self.tables || []) {
+        const e = locEntries(t).find(x => x.Key === String(key));
+        const out = e && locText(e, self.props.LocaleId, t.props.SourceLocaleId);
+        if (out != null) return [formatLocalized(out, args)];
+      }
+      throw new Error(`FormatByKey: no LocalizationTable has a value for key "${key}"`);
+    },
+  },
+});
 defineClass('LocalizationService', 'Instance', {
   creatable: false, service: true,
   props: { RobloxLocaleId: ['string', 'en-us'], SystemLocaleId: ['string', 'en-us'] },
-  methods: { GetCountryRegionForPlayerAsync(self, player) { if (!isPlayer(player)) throw new Error('GetCountryRegionForPlayerAsync: player must be a Player'); const m = /-([a-z]{2})$/.exec(localeOf(self.dm)); return self.dm.defer(self, [m ? m[1].toUpperCase() : 'US']); } },
+  methods: {
+    GetCountryRegionForPlayerAsync(self, player) { if (!isPlayer(player)) throw new Error('GetCountryRegionForPlayerAsync: player must be a Player'); const m = /-([a-z]{2})$/.exec(localeOf(self.dm)); return self.dm.defer(self, [m ? m[1].toUpperCase() : 'US']); },
+    GetTranslatorForPlayer(self, player) { if (!isPlayer(player)) throw new Error('GetTranslatorForPlayer: player must be a Player'); return [makeTranslator(self.dm, serviceTables(self.dm), player.props.LocaleId || localeOf(self.dm))]; },
+    GetTranslatorForPlayerAsync(self, player) { if (!isPlayer(player)) throw new Error('GetTranslatorForPlayerAsync: player must be a Player'); return self.dm.defer(self, [makeTranslator(self.dm, serviceTables(self.dm), player.props.LocaleId || localeOf(self.dm))]); },
+    GetTranslatorForLocaleAsync(self, locale) { return self.dm.defer(self, [makeTranslator(self.dm, serviceTables(self.dm), locale)]); },
+    // GetTableEntries(instance?): the tables searched for it (a RootLocalizationTable on it or an ancestor, then the
+    // service's), each as GetEntries gives them.
+    GetTableEntries(self, inst) {
+      const tables = [];
+      for (let a = inst instanceof Instance ? inst : null; a; a = a.parent) { const r = a.props.RootLocalizationTable; if (r && r.ClassName === 'LocalizationTable' && !tables.includes(r)) tables.push(r); }
+      for (const t of serviceTables(self.dm)) if (!tables.includes(t)) tables.push(t);
+      return [tables.map(t => CLASSES.LocalizationTable.methods.GetEntries(t)[0])];
+    },
+    GetCorescriptLocalizations() { return [[]]; },
+  },
 });
 // VRService, HapticService, GamepadService: no headset, no motors, no gamepad cursor drawn (OURS).
 defineClass('VRService', 'Instance', {

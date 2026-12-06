@@ -94,6 +94,33 @@ check(all.startsWith('blue false') && /scope/.test(all), `AllScopes: keys as sco
 check(said('all2')[0] === '1 false', `a write through all scopes lands in its scope; a scope given with AllScopes errors (${said('all2')[0]})`);
 check(said('inc')[0] === '2 test test', `IncrementAsync keeps a DataStoreIncrementOptions' metadata (${said('inc')[0]})`);
 check(/^Come play 43 true true false/.test(said('misc')[0] || ''), `ExperienceInviteOptions; BinaryStringValue has no scriptable Value (${said('misc')[0]})`);
+// Localization: entries, the docs' "Screen" context override, FormatByKey's parameters, locale fallback, errors.
+run(`local LS = game:GetService("LocalizationService")
+local t = Instance.new("LocalizationTable") t.Parent = LS
+t:SetEntries({
+  { Key = "", Source = "Screen", Context = "", Example = "", Values = { es = "Mosquitero" } },
+  { Key = "", Source = "Screen", Context = "workspace.ComputerScreen.SurfaceGui.TextLabel", Example = "", Values = { es = "Pantalla" } },
+  { Key = "Coins", Source = "You have {1} coins", Context = "", Example = "", Values = { ["es-es"] = "Tienes {1} monedas" } },
+  { Key = "Greet", Source = "Hi {name}!", Context = "", Example = "", Values = {} },
+})
+local scr = Instance.new("Part") scr.Name = "ComputerScreen" scr.Parent = workspace
+local sg = Instance.new("SurfaceGui") sg.Parent = scr local tl = Instance.new("TextLabel") tl.Parent = sg
+local es = LS:GetTranslatorForLocaleAsync("es-ES")
+local en = t:GetTranslator("en-us")
+print("loc1", es.LocaleId, es:Translate(tl, "Screen"), es:Translate(workspace, "Screen"), es:Translate(tl, "Unknown"))
+print("loc2", es:FormatByKey("Coins", { 12 }), en:FormatByKey("Coins", { 3 }), en:FormatByKey("Greet", { name = "Ann" }))
+local okNope, errNope = pcall(es.FormatByKey, es, "Nope", {})
+print("loc3", (pcall(en.FormatByKey, en, "Greet", { "x" })), (pcall(t.SetEntries, t, { { Key = "K" }, { Key = "K" } })), okNope, errNope)
+t:SetEntryValue("Greet", "", "", "fr", "Salut {name} !")
+local fr = LS:GetTranslatorForPlayer(game.Players.LocalPlayer) fr = t:GetTranslator("fr-fr")
+print("loc4", fr:FormatByKey("Greet", { name = "Bo" }), #t:GetEntries(), #LS:GetTableEntries(tl)[1], t:GetEntries()[3].Values["es-es"])
+t:RemoveEntry("Coins", "", "") t:RemoveTargetLocale("es")
+print("loc5", #t:GetEntries(), es:Translate(workspace, "Screen"))`, 6);
+check(said('loc1')[0] === 'es-es Pantalla Mosquitero Unknown', `Translate: the context override for the screen's label, the plain entry elsewhere, the text itself when nothing matches (${said('loc1')[0]})`);
+check(said('loc2')[0] === 'Tienes 12 monedas You have 3 coins Hi Ann!', `FormatByKey: numbered and named parameters; the Source for the source locale (${said('loc2')[0]})`);
+check(/^false false false .*Nope/.test(said('loc3')[0] || ''), `errors: a key nobody has, named parameters given an array, a key used twice (${said('loc3')[0]})`);
+check(said('loc4')[0] === 'Salut Bo ! 4 4 Tienes {1} monedas', `fr-fr falls back to fr; GetEntries; GetTableEntries (${said('loc4')[0]})`);
+check(said('loc5')[0] === '3 Screen', `RemoveEntry; RemoveTargetLocale (${said('loc5')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
