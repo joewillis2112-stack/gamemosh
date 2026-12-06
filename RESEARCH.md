@@ -656,6 +656,10 @@ A working log for this repo. It records common themes, what has been learned, mi
   - [Studio] Defaults the API dump leaves out (abstract classes, `__api_dump_no_string_value__`) are in rbx-dom's database at `scratchpad/rbxdom/database.json` (Classes[name].DefaultProperties). It settled HandleAdornment.ZIndex (-1) and UIPageLayout's alignments and SortOrder (Name).
   - [Studio] EasingStyle Back (UIPageLayout's default) overshoots: halfway through, Out is at 1.09. A test checking "mid-move" has to look early (at 0.05 s it is 22% of the way).
   - [Studio] The golden harness takes the screenshot from whatever camera the scene has. A scenario that wants its own view sets CameraType Scriptable and a CFrame (it holds), and places its objects where that camera sees them. My first adornments golden had a wall between the camera and everything.
+  - [Studio] World's constructor drew the root's parts before it made `this.compounds`, and `build()` starts with `removed()`, which reads it. The main world only worked because the Workspace is empty when it's made. A World for a ViewportFrame that already had parts would have thrown. Make every field a method reads before the first call that can reach it.
+  - [Studio] Fixing a class tree to Roblox's (WorldRoot under Model) broke a completions check that asserted the old, wrong tree (`workspace:` offered no PivotTo). When a change makes the engine more like Roblox, read a failing test's expectation against Roblox before "fixing" the engine back.
+  - [Studio] A second picture of the 3D world (ViewportFrames) doesn't need a WebGL context per frame (browsers cap them near 16). One offscreen Babylon engine with `preserveDrawingBuffer`, one Scene per frame, each drawn into its own corner (a camera viewport) and copied with `drawImage` into a 2D canvas in the GUI, works for any number.
+  - [Studio] `dm.watch` returns its unwatch (2026-12-06). Anything made and dropped while playing (a ViewportFrame's World) must unwatch, or every change in the place keeps calling it.
 
 ## 5. Ways to work that held up
 

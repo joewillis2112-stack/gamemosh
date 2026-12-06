@@ -743,6 +743,19 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - DialogChoiceSelected, InUse and GetCurrentPlayers work; walking away or the goodbye ends it.
         - Golden: `dialog`.
       - **Tests:** `test/newclasses.test.mjs`, and the scenarios sounds, adornments, canvasgroup, pagelayout and dialogs.
+    - [Studio] **Missing classes and members, batch 2 (2026-12-06):**
+      - **Localization:** LocalizationTable entries and lookups, Translator (Translate with context overrides, FormatByKey with numbered or named parameters), LocalizationService's translators and GetTableEntries. Not yet: GUI text translated automatically.
+      - **Inertia:** BasePart AngularAccelerationToTorque and TorqueToAngularAcceleration from the assembly's inertia tensor (`assemblyInertia`); anchored or outside the Workspace, infinite or zero.
+      - **Small members:** Lighting.GetMoonPhase, Attachment.GetConstraints, Motor.SetDesiredAngle, Camera GetPivot/PivotTo, TextService GetTextBoundsAsync, Humanoid GetRelativeVelocityAtFloor and PlayEmoteAsync, ScrollingFrame scroll velocity, GuiObject.InputSink, SoundService listener properties, Animator GetTrackByAnimationId, UserInputService device sensors, and more (`test/coremembers.test.mjs`).
+      - **Decal UVs:** UVOffset, UVScale and Rotation on the texture, updated in place (a spritesheet animates without rebuilding); ZIndex orders decals on a face. Scenario: decaluv.
+      - **UIGradient:** Type (Linear, Radial, Elliptical, Conical), Scale and TileMode. Scenario and golden: gradienttypes.
+      - **Orthographic camera:** ProjectionType, OrthographicSize, OrthographicMode (Vertical, Horizontal, Diagonal, MaxAxis) and ViewStretch, through one lens (`datamodel.js cameraLens`) for drawing, WorldToViewportPoint, the point-to-ray methods and the mouse. OURS: ViewStretch 2 draws twice as wide; the docs don't say which way. Tests: `test/camera.test.mjs`; scenario and golden: orthographic.
+      - **ViewportFrame and WorldModel** (`runtime/viewports.js`):
+        - The frame's parts are drawn in a scene of their own (a World with the frame as its root), through its CurrentCamera, lit by Ambient and LightColor along LightDirection, with no shadows.
+        - One offscreen engine draws each frame in turn and copies it into the frame's canvas. ImageColor3 and ImageTransparency apply to the picture. A frame is redrawn only when something in it changes.
+        - WorldModel's queries search its own parts. WorldRoot is now a Model, as in Roblox's tree, so the Workspace is one too.
+        - Not yet: a Sky child for reflections, CaptureSnapshotAsync, Humanoids animated inside.
+        - Tests: `test/newclasses.test.mjs`; scenario and golden: viewportframe.
     - [Studio] **Script lifecycle and Roblox's class tree (2026-12-06).**
       - **Classes:** BaseScript holds Enabled, Disabled (Enabled turned over: `DataModel.set` keeps both and each fires Changed), RunContext and LinkedSource. LocalScript is a Script (the API dump's tree).
       - **A run stops** when its script is disabled, destroyed (or an ancestor is) or given another RunContext (BaseScript.yaml, Script.yaml).
