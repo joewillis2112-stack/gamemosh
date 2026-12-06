@@ -12,7 +12,7 @@
 // (measured to the point under the pointer: OURS) it fires MouseHoverEnter/Leave(player) as the pointer comes and
 // goes (the cursor a hand, or CursorIcon), MouseClick(player) for a left press and release on it (or a tap) and
 // RightMouseClick(player) for a right one (OURS: press and release on the same detector).
-import { CF, V3 } from '../datamodel.js';
+import { CF, V3, cameraRay } from '../datamodel.js';
 
 const INSET = 58, REACH = 1000;
 const FACES = [['Right', 0, 1], ['Left', 0, -1], ['Top', 1, 1], ['Bottom', 1, -1], ['Back', 2, 1], ['Front', 2, -1]]; // (NormalId by the part's own axes; Front is -Z)
@@ -85,14 +85,12 @@ export class PlayerMouse {
     if (!this.moved) this.dm.fire(m, 'Idle', []);
     this.moved = false;
   }
-  // What's under (X, Y) (pixels under the top bar): the camera's ray (Camera.__studioPointToRay's pinhole), 1000 studs,
+  // What's under (X, Y) (pixels under the top bar): the camera's ray (datamodel.js cameraRay, as Camera.__studioPointToRay), 1000 studs,
   // skipping `filter`: { o, u, inst, pos, normal } (inst null when nothing), or null without a camera.
   under(X, Y, filter = null) {
     const dm = this.dm, cam = dm.workspace.props.CurrentCamera;
     if (!cam || !cam.props.CFrame) return null;
-    const P = cam.props, c = P.CFrame.m, W = P.ViewportSize.x, H = P.ViewportSize.y, t = Math.tan(P.FieldOfView * Math.PI / 360), a = W / H;
-    const cx = (2 * X / W - 1) * t * a, cy = (1 - 2 * (Y + INSET) / H) * t;
-    const d = [0, 1, 2].map(k => c[3 + k * 3] * cx + c[4 + k * 3] * cy - c[5 + k * 3]), l = Math.hypot(...d), u = d.map(v => v / l), o = [c[0], c[1], c[2]];
+    const { o, u } = cameraRay(cam, X, Y + INSET);
     const [inst, pos, normal] = dm.raycast(new V3(...o), new V3(u[0] * REACH, u[1] * REACH, u[2] * REACH), filter ? { filter: [filter] } : {});
     return { o, u, inst: inst || null, pos: pos ? [pos.x, pos.y, pos.z] : null, normal };
   }

@@ -190,7 +190,7 @@ export const ENUMS = {
   FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES },
   TextXAlignment: { Left: 0, Right: 1, Center: 2 }, TextYAlignment: { Top: 0, Center: 1, Bottom: 2 },
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
-  FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
+  FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 }, ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 }, UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
   SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 },
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 }, AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 }, DominantAxis: { Width: 0, Height: 1 },
@@ -2190,7 +2190,7 @@ export const LIGHT_RANGE_MAX = 120;
 // The camera (create.roblox.com/docs/reference/engine/classes/Camera). The engine
 // writes CFrame and Focus each frame unless CameraType is Scriptable, when the
 // script's CFrame is what's drawn (runtime/camera.js). FieldOfView is vertical, in
-// degrees, clamped to [1, 120]. Projections are a pinhole from these properties:
+// degrees, clamped to [1, 120]. Projections are cameraLens's (a pinhole, or orthographic) from these properties:
 // viewport pixels from the top-left, depth in studs along LookVector; the screen
 // is the viewport less the GUI inset at the top (runtime/gui.js).
 defineClass('Camera', 'PVInstance', {
@@ -2202,6 +2202,10 @@ defineClass('Camera', 'PVInstance', {
     // HeadScale, VRTiltAndRollEnabled: kept (OURS: a resize keeps the vertical field of view; no VR).
     DiagonalFieldOfView: ['number', 88.8765335], MaxAxisFieldOfView: ['number', 70], FieldOfViewMode: ['Enum.FieldOfViewMode', 'Vertical'],
     HeadLocked: ['bool', true], HeadScale: ['number', 1], VRTiltAndRollEnabled: ['bool', false],
+    // ProjectionType Orthographic: parallel lines stay parallel, sizes don't shrink with distance; OrthographicSize studs
+    // span the viewport's axis OrthographicMode picks. ViewStretch stretches the other axis, up to 2:1 (both
+    // projections). Drawn, projected and picked through cameraLens below.
+    ProjectionType: ['Enum.ProjectionType', 'Perspective'], OrthographicSize: ['number', 35], OrthographicMode: ['Enum.OrthographicMode', 'Vertical'], ViewStretch: ['number', 1],
   },
   methods: {
     // SetRoll (Scriptable only, else a warning; lost when CameraType leaves Scriptable): a turn about the camera's Z kept
@@ -2246,12 +2250,8 @@ defineClass('Camera', 'PVInstance', {
     WorldToScreenPoint(self, p) { return cameraProject(self, p, GUI_INSET_PX); },
     // The engine half of ViewportPointToRay / ScreenPointToRay (luau/lib_raycast.h builds the Ray).
     __studioPointToRay(self, x, y, depth, inset) {
-      const P = self.props, cf = P.CFrame || new CF(), m = cf.m, W = P.ViewportSize.x, H = P.ViewportSize.y;
-      const t = Math.tan(P.FieldOfView * Math.PI / 360), a = W / H;
-      const cx = (2 * x / W - 1) * t * a, cy = (1 - 2 * (y + inset) / H) * t;
-      // Camera space (looking down -Z) into the world: columns are right, up, back.
-      const d = [0, 1, 2].map(k => m[3 + k * 3] * cx + m[4 + k * 3] * cy - m[5 + k * 3]), l = Math.hypot(...d), u = d.map(v => v / l);
-      return [new V3(m[0] + u[0] * (depth || 0), m[1] + u[1] * (depth || 0), m[2] + u[2] * (depth || 0)), new V3(u[0], u[1], u[2])];
+      const { o, u } = cameraRay(self, x, y + inset);
+      return [new V3(o[0] + u[0] * (depth || 0), o[1] + u[1] * (depth || 0), o[2] + u[2] * (depth || 0)), new V3(u[0], u[1], u[2])];
     },
   },
 });
@@ -2260,13 +2260,39 @@ export function renderCFrame(cam) { const cf = cam.props.CFrame || new CF(); ret
 // FieldOfView (vertical, degrees) and the diagonal and longer-side ones, for a viewport W x H.
 const fovs = (v, W, H) => { const t = Math.tan(v * Math.PI / 360), a = W / H, deg = x => Math.atan(x) * 360 / Math.PI; return { diagonal: deg(t * Math.hypot(1, a)), maxAxis: a >= 1 ? deg(t * a) : v }; };
 const fovFrom = (key, f, W, H) => { const t = Math.tan(f * Math.PI / 360), a = W / H; return Math.atan(key === 'DiagonalFieldOfView' ? t / Math.hypot(1, a) : a >= 1 ? t / a : t) * 360 / Math.PI; };
+// The camera's lens: half the view's width and height, in studs at 1 stud out (perspective) or in studs (orthographic).
+// OrthographicMode picks the axis OrthographicSize spans (the diagonal: both, at the viewport's shape; MaxAxis: the
+// longer, the horizontal when square) and ViewStretch stretches the other (perspective: the horizontal, FieldOfView being
+// vertical). OURS: the pages don't say which way the stretch goes; ViewStretch 2 draws things twice as wide on that axis
+// (it spans half the studs), and it is held to the 2:1 they give, [0.5, 2].
+export function cameraLens(cam) {
+  const P = cam.props, a = P.ViewportSize.x / Math.max(1e-6, P.ViewportSize.y), s = Math.min(2, Math.max(0.5, +P.ViewStretch || 1));
+  if (enumName(P.ProjectionType) !== 'Orthographic') { const t = Math.tan(P.FieldOfView * Math.PI / 360); return { ortho: false, x: t * a / s, y: t }; }
+  const S = Math.max(1e-3, +P.OrthographicSize || 0) / 2;
+  switch (enumName(P.OrthographicMode)) {
+    case 'Horizontal': return { ortho: true, x: S, y: S / a / s };
+    case 'Diagonal': { const y = S / Math.hypot(a, 1); return { ortho: true, x: y * a / s, y }; }
+    case 'MaxAxis': return a > 1 ? { ortho: true, x: S, y: S / a / s } : { ortho: true, x: S * a / s, y: S };
+    default: return { ortho: true, x: S * a / s, y: S };
+  }
+}
+// The camera's ray through viewport pixel (x, y) (from the viewport's top left): { o, u } (u a unit vector). Perspective:
+// from the camera through the pixel; orthographic: along LookVector from the pixel's point on the camera's plane.
+export function cameraRay(cam, x, y) {
+  const P = cam.props, m = (P.CFrame || new CF()).m, L = cameraLens(cam);
+  const cx = (2 * x / P.ViewportSize.x - 1) * L.x, cy = (1 - 2 * y / P.ViewportSize.y) * L.y;
+  // Camera space (looking down -Z) into the world: columns are right, up, back.
+  if (L.ortho) return { o: [0, 1, 2].map(k => m[k] + m[3 + k * 3] * cx + m[4 + k * 3] * cy), u: [-m[5], -m[8], -m[11]] };
+  const d = [0, 1, 2].map(k => m[3 + k * 3] * cx + m[4 + k * 3] * cy - m[5 + k * 3]), l = Math.hypot(...d);
+  return { o: [m[0], m[1], m[2]], u: d.map(v => v / l) };
+}
 function cameraProject(cam, p, inset) {
   const P = cam.props, m = (P.CFrame || new CF()).m, W = P.ViewportSize.x, H = P.ViewportSize.y;
   const d = [p.x - m[0], p.y - m[1], p.z - m[2]];
   const col = k => [m[3 + k], m[6 + k], m[9 + k]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const x = dot(d, col(0)), y = dot(d, col(1)), depth = -dot(d, col(2));
-  const t = Math.tan(P.FieldOfView * Math.PI / 360), a = W / H;
-  const sx = (x / (depth * t * a) + 1) / 2 * W, sy = (1 - y / (depth * t)) / 2 * H;
+  const L = cameraLens(cam), z = L.ortho ? 1 : depth;
+  const sx = (x / (z * L.x) + 1) / 2 * W, sy = (1 - y / (z * L.y)) / 2 * H;
   const on = depth > 0 && sx >= 0 && sx <= W && sy >= 0 && sy <= H;
   return [new V3(sx, sy - inset, depth), on];
 }

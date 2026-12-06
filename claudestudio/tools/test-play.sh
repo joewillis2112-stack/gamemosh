@@ -160,6 +160,7 @@ run --place places/lighting-lab.luau --scenario test/scenarios/posteffects.mjs
 run --phone --place places/lighting-lab.luau --scenario test/scenarios/posteffects.mjs
 run --scenario test/scenarios/camera.mjs
 run --phone --scenario test/scenarios/camera.mjs
+run --scenario test/scenarios/orthographic.mjs
 run --scenario test/scenarios/animation.mjs
 run --scenario test/scenarios/terrain.mjs
 run --page editor --scenario test/scenarios/editor.mjs

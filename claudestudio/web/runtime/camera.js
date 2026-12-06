@@ -14,12 +14,15 @@
 // at render priority Camera, before RenderStepped. Scriptable: the engine
 // leaves it, and its CFrame is what's drawn. FieldOfView applies in both.
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
+import { Camera } from '@babylonjs/core/Cameras/camera.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { Ray } from '@babylonjs/core/Culling/ray.js';
 import { CF } from '../cframe.js';
-import { V2, renderCFrame } from '../datamodel.js';
+import { V2, renderCFrame, cameraLens } from '../datamodel.js';
 
 const DEG = Math.PI / 180;
+/** Half the drawn view's height in studs at `d` studs out (orthographic: the same at any distance). */
+export function viewHalfHeight(cam, d) { return cam.mode === Camera.ORTHOGRAPHIC_CAMERA ? cam.orthoTop : Math.max(d, 1e-3) * Math.tan(cam.fov / 2); }
 export const CAMERA = {
   Zoom: 12.5, MinZoom: 0.5, MaxZoom: 400, Pitch: 80, SpawnPitch: 15, Fov: 70,
   FirstPerson: 1,         // below this the camera snaps to 0.5 (first person)
@@ -187,6 +190,7 @@ export class CameraSync {
   apply() {
     const c = this.current(), cam = this.follow.cam; if (!c) return;
     cam.fov = c.props.FieldOfView * Math.PI / 180;
+    this.lens(c, cam);
     const base = c.props.CFrame;
     if (!base || (base === this.written && !c.roll)) { if (this.rolled) { cam.upVector = Vector3.Up(); this.rolled = false; } return; }
     const cf = c.roll ? renderCFrame(c) : base; // (Camera:SetRoll: drawn turned about the view's axis)
@@ -196,5 +200,23 @@ export class CameraSync {
     cam.setTarget(pos.subtract(back), false, true);
     cam.setPosition(pos);
     if (this.scriptable()) this.follow.char.setFade(0);
+  }
+  // ProjectionType, OrthographicSize and OrthographicMode, ViewStretch (datamodel.js cameraLens) into the drawn camera.
+  // Orthographic: Babylon's own, with the lens's extents. A stretched perspective: Babylon's matrix with its x scaled,
+  // held (frozen) for the frame.
+  lens(c, cam) {
+    const L = cameraLens(c);
+    if (L.ortho) {
+      cam.mode = Camera.ORTHOGRAPHIC_CAMERA;
+      cam.orthoLeft = -L.x; cam.orthoRight = L.x; cam.orthoTop = L.y; cam.orthoBottom = -L.y;
+    } else cam.mode = Camera.PERSPECTIVE_CAMERA;
+    const s = L.ortho ? 1 : Math.tan(cam.fov / 2) * (cam.getEngine().getAspectRatio(cam)) / L.x;
+    if (Math.abs(s - 1) > 1e-6) {
+      cam.unfreezeProjectionMatrix();
+      const M = cam.getProjectionMatrix(true).clone();
+      M.multiplyAtIndex(0, s);
+      cam.freezeProjectionMatrix(M);
+      this.stretched = true;
+    } else if (this.stretched) { cam.unfreezeProjectionMatrix(); this.stretched = false; }
   }
 }

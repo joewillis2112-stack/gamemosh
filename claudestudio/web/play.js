@@ -19,7 +19,7 @@ import { Particles } from './runtime/particles.js';
 import { Highlights } from './runtime/highlights.js';
 import { Styles } from './runtime/styles.js';
 import { Character } from './runtime/character.js';
-import { FollowCamera, CameraSync } from './runtime/camera.js';
+import { FollowCamera, CameraSync, viewHalfHeight } from './runtime/camera.js';
 import { Controls } from './runtime/controls.js';
 import { Players } from './runtime/players.js';
 import { BODY_PRESETS, describedBody, bodyColors, bodyFile as makeBodyFile } from './runtime/bodygen.js';
@@ -187,7 +187,7 @@ async function main() {
       const v = Vector3.Project(new Vector3(p[0], p[1], p[2]), Matrix.IdentityReadOnly, T, cam.viewport.toGlobal(W, H));
       return v.z > 0 && v.z < 1 ? { x: r.left + v.x * r.width / W, y: r.top + v.y * r.height / H } : null;
     },
-    perStud(d) { const r = canvas.getBoundingClientRect(); return (r.height / 2) / (Math.max(d, 1e-3) * Math.tan(scene.activeCamera.fov / 2)); },
+    perStud(d) { const r = canvas.getBoundingClientRect(); return (r.height / 2) / viewHalfHeight(scene.activeCamera, d); },
     // A homogeneous world point [x, y, z, w]'s page position as [X, Y, W] (page px = X/W, Y/W; W > 0 in front of
     // the camera), linear in the point: SurfaceGuis' CSS 3D transform.
     homog(p) {

@@ -73,5 +73,33 @@ check(line(r, 'lo') === 'lo 1' && line(r, 'hi') === 'hi 120', `FieldOfView clamp
 check(r.some(l => /^false.*ViewportSize/.test(l)), 'ViewportSize is read-only');
 check(r.some(l => /^false.*ViewportPointToRay is not a valid member of/.test(l)) && r.some(l => /^false.*number expected, got string/.test(l)), 'point-to-ray exists only on a Camera and checks its arguments');
 
+// Orthographic (ProjectionType, OrthographicSize, OrthographicMode) and ViewStretch: camera at (0, 0, 10) looking down -Z,
+// 800 x 600 (aspect 4/3). Vertical, size 20: the height spans 20 studs (half 10), the width 80/3 (half 40/3).
+r = run(`local c = workspace.CurrentCamera c.CFrame = CFrame.new(0, 0, 10) c.FieldOfView = 90
+print("odef", c.ProjectionType.Name, c.OrthographicSize, c.OrthographicMode.Name, c.ViewStretch)
+c.ProjectionType = Enum.ProjectionType.Orthographic c.OrthographicSize = 20
+local function x(p) return (c:WorldToViewportPoint(p)).X end
+local a, on = c:WorldToViewportPoint(Vector3.new(5, 0, 0)) local b = c:WorldToViewportPoint(Vector3.new(5, 0, -90))
+print("near", a.X, a.Y, a.Z, on) print("far", b.X, b.Y, b.Z) print("up", (c:WorldToViewportPoint(Vector3.new(0, 5, 0))).Y)
+c.OrthographicMode = Enum.OrthographicMode.Horizontal print("horiz", x(Vector3.new(5, 0, 0)), (c:WorldToViewportPoint(Vector3.new(0, 5, 0))).Y)
+c.OrthographicMode = Enum.OrthographicMode.Diagonal print("diag", x(Vector3.new(5, 0, 0)), (c:WorldToViewportPoint(Vector3.new(0, 5, 0))).Y)
+c.OrthographicMode = Enum.OrthographicMode.MaxAxis print("max", x(Vector3.new(5, 0, 0)))
+c.OrthographicMode = Enum.OrthographicMode.Vertical c.ViewStretch = 2 print("stretch", x(Vector3.new(5, 0, 0)), (c:WorldToViewportPoint(Vector3.new(0, 5, 0))).Y)
+c.ViewStretch = 5 print("held", x(Vector3.new(5, 0, 0))) c.ViewStretch = 1
+local ray = c:ViewportPointToRay(550, 150) print("oray", ray.Origin.X, ray.Origin.Y, ray.Origin.Z, ray.Direction.X, ray.Direction.Y, ray.Direction.Z)
+local d = c:ViewportPointToRay(550, 150, 2) print("odeep", d.Origin.X, d.Origin.Y, d.Origin.Z)
+local v = c:WorldToViewportPoint(ray.Origin + ray.Direction * 37) print("oback", v.X, v.Y)
+c.ProjectionType = Enum.ProjectionType.Perspective c.ViewStretch = 2 print("pstretch", x(Vector3.new(5, 0, 0)), (c:WorldToViewportPoint(Vector3.new(0, 5, 0))).Y)
+local pr = c:ViewportPointToRay(700, 300) local pv = c:WorldToViewportPoint(pr.Origin + pr.Direction * 12) print("pback", pv.X, pv.Y) c.ViewStretch = 1`);
+check(line(r, 'odef') === 'odef Perspective 35 Vertical 1', `defaults: Perspective, OrthographicSize 35, Vertical, ViewStretch 1 (${line(r, 'odef')})`);
+check(near(nums(r, 'near').slice(0, 3), [550, 300, 10]) && line(r, 'near').endsWith('true') && near(nums(r, 'far'), [550, 300, 100]), `orthographic: 5 studs right is x = (5/(40/3)+1)/2·800 = 550 near or far; depth still along LookVector (${line(r, 'near')}; ${line(r, 'far')})`);
+check(near(nums(r, 'up'), [150]), `Vertical: 5 of the 20 studs up is y = 150 (${line(r, 'up')})`);
+check(near(nums(r, 'horiz'), [600, 100]), `Horizontal: the width spans 20 (x 600), the height 15 (y = (1 - 5/7.5)/2·600 = 100) (${line(r, 'horiz')})`);
+check(near(nums(r, 'diag'), [650, 50]), `Diagonal: the diagonal spans 20, so 16 x 12 (x 650, y 50) (${line(r, 'diag')})`);
+check(near(nums(r, 'max'), [600]), `MaxAxis on a wide view: the width, as Horizontal (${line(r, 'max')})`);
+check(near(nums(r, 'stretch'), [700, 150]) && near(nums(r, 'held'), [700]), `ViewStretch 2 stretches the other axis (x 700), not the spanned one; held to 2:1 (${line(r, 'stretch')}; ${line(r, 'held')})`);
+check(near(nums(r, 'oray'), [5, 5, 10, 0, 0, -1], 1e-5) && near(nums(r, 'odeep'), [5, 5, 8], 1e-5) && near(nums(r, 'oback'), [550, 150]), `orthographic rays: from the pixel's point on the camera's plane, along LookVector; they project back (${line(r, 'oray')}; ${line(r, 'odeep')}; ${line(r, 'oback')})`);
+check(near(nums(r, 'pstretch'), [700, 150]) && near(nums(r, 'pback'), [700, 300]), `ViewStretch on a perspective camera: the horizontal; rays agree (${line(r, 'pstretch')}; ${line(r, 'pback')})`);
+
 console.log(fail.length ? `FAIL (${fail.length})` : 'PASS');
 process.exit(fail.length ? 1 : 0);

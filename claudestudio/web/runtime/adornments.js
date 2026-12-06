@@ -21,6 +21,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Vector3, Color3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.js';
 import { isA, methodOf } from '../datamodel.js';
 import { CF } from '../cframe.js';
+import { viewHalfHeight } from './camera.js';
 
 const en = v => v && v.name || v;
 const quat = cf => new Quaternion(...cf.toQuat());
@@ -189,7 +190,7 @@ export class Adornments {
     const cam = this.scene.activeCamera, eng = this.scene.getEngine();
     const d = cam ? Vector3.Distance(cam.globalPosition, at) : 10;
     const h = (eng.getRenderingCanvas() && eng.getRenderingCanvas().clientHeight) || eng.getRenderHeight(); // (CSS pixels)
-    return cam && cam.fov ? 2 * d * Math.tan(cam.fov / 2) / Math.max(1, h) : 0.01;
+    return cam && cam.fov ? 2 * viewHalfHeight(cam, d) / Math.max(1, h) : 0.01;
   }
   // Colours, transparency and the draw order.
   style(ad, e) {
