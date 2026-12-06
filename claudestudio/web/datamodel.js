@@ -1840,7 +1840,10 @@ defineClass('AssetService', 'Instance', {
 });
 // Images on a part's face. Texture tiles in studs; Decal stretches. Built-in
 // images: "studio://grid" (the baseplate grid). Roblox asset ids aren't available.
-defineClass('Decal', 'FaceInstance', { props: { Texture: ['string', ''], Face: ['Enum.NormalId', 'Front'], Transparency: ['number', 0], Color3: ['Color3', [1, 1, 1]] } });
+// UVOffset, UVScale, Rotation (classes/Decal.yaml): the image's UVs scaled, moved and turned clockwise; ZIndex: higher
+// drawn over lower on the same face; ResampleMode Pixelated keeps texels sharp (defaults: rbx-dom; runtime/world.js).
+defineClass('Decal', 'FaceInstance', { props: { Texture: ['string', ''], Face: ['Enum.NormalId', 'Front'], Transparency: ['number', 0], Color3: ['Color3', [1, 1, 1]],
+  UVOffset: ['Vector2', [0, 0]], UVScale: ['Vector2', [1, 1]], Rotation: ['number', 0], ZIndex: ['number', 1], ResampleMode: ['Enum.ResamplerMode', 'Default'] } });
 defineClass('Texture', 'Decal', { props: { StudsPerTileU: ['number', 2], StudsPerTileV: ['number', 2], OffsetStudsU: ['number', 0], OffsetStudsV: ['number', 0] } });
 // Scripts (Roblox's API dump: LuaSourceContainer > BaseScript > Script > LocalScript; ModuleScript beside BaseScript).
 // BaseScript.Disabled is Enabled turned over (DataModel.set keeps the two together; place files keep Enabled). RunContext

@@ -101,6 +101,7 @@ run --page editor --phone --scenario test/scenarios/editor-store.mjs
 run --scenario test/scenarios/chat.mjs
 run --phone --scenario test/scenarios/chat.mjs
 run --scenario test/scenarios/materialvariant.mjs
+run --noshots --scenario test/scenarios/decaluv.mjs
 run --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --phone --place places/swim-lab.luau --scenario test/scenarios/swimming.mjs
 run --noshots --place places/scripts-lab.luau --scenario test/scenarios/scripts.mjs

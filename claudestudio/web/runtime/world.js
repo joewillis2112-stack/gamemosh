@@ -116,6 +116,16 @@ function innerPoint(pos) {
 /** The face of the part mesh's triangle `faceId` (a pick's), as triangleFace. */
 export function faceOfTriangle(inst, mesh, faceId) { return triangleFace(inst, mesh.getVerticesData('position'), mesh.getIndices(), faceId, isA(inst.ClassName, 'PartOperation') ? mesh.getVerticesData('normal') : null); }
 
+// A Decal's UVScale, UVOffset and Rotation on its texture (classes/Decal.yaml: u' = u x scale + offset, turned clockwise
+// by Rotation degrees). Roblox's v runs down the image and ours up it, so v's offset is taken from the other end; u needs
+// nothing (the plane's u is already mirrored to run left to right). OURS: the turn is about the image's centre.
+function uvTransform(t, D) {
+  const S = D.UVScale || { x: 1, y: 1 }, O = D.UVOffset || { x: 0, y: 0 };
+  t.uScale = S.x; t.vScale = S.y;
+  t.uOffset = O.x; t.vOffset = 1 - S.y - O.y;
+  t.wAng = -(+D.Rotation || 0) * Math.PI / 180;
+}
+
 export class World {
   constructor(scene, dm, shadows, { quality = 'high' } = {}) {
     this.scene = scene;
@@ -367,7 +377,8 @@ export class World {
       plane.metadata = { decal: c, projected: curved }; // which Decal this plane draws (the Paint tool paints into it)
       plane.receiveShadows = true;
       const m = new PBRMaterial(plane.name, this.scene);
-      const t = new Texture(url, this.scene, false, true, Texture.TRILINEAR_SAMPLINGMODE);
+      const pixelated = (D.ResampleMode && (D.ResampleMode.name || D.ResampleMode)) === 'Pixelated';
+      const t = new Texture(url, this.scene, false, true, pixelated ? Texture.NEAREST_SAMPLINGMODE : Texture.TRILINEAR_SAMPLINGMODE);
       t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
       t.anisotropicFilteringLevel = 8;
       t.hasAlpha = true;
@@ -376,7 +387,7 @@ export class World {
         const vLen = wedgeFront ? Math.hypot(inst.props.Size.y, inst.props.Size.z) : inst.props.Size[v];
         t.uScale = inst.props.Size[u] / D.StudsPerTileU; t.vScale = vLen / D.StudsPerTileV;
         t.uOffset = D.OffsetStudsU / D.StudsPerTileU; t.vOffset = D.OffsetStudsV / D.StudsPerTileV;
-      }
+      } else uvTransform(t, D);
       m.albedoTexture = t;
       m.useAlphaFromAlbedoTexture = true;
       m.albedoColor = new Color3(D.Color3.r, D.Color3.g, D.Color3.b).toLinearSpace();
@@ -384,6 +395,7 @@ export class World {
       m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND;
       m.roughness = 0.9; m.metallic = 0;
       m.zOffset = -2; // drawn over the face it lies on
+      plane.alphaIndex = +D.ZIndex || 0; // (ZIndex: higher drawn later, over lower, on the same face)
       plane.material = m;
       e.decals.push(plane);
     }
@@ -885,7 +897,12 @@ export class World {
     if (inst.ClassName === 'Terrain') return; // runtime/terrain.js draws it
     if (inst.ClassName === 'PhysicsService' && key === 'CollisionGroups') return this.regroup(); // (the groups changed)
     if (inst.ClassName === 'MaterialVariant' || inst.ClassName === 'MaterialService') return this.revariant(); // (which parts draw a variant, or how)
-    // A decal changed (or moved): redo its part's decals.
+    // A decal's UV transform changed: its texture follows at once (a spritesheet animates without rebuilding). Anything
+    // else about a decal (or its move): redo its part's decals.
+    if (inst.ClassName === 'Decal' && (key === 'UVOffset' || key === 'UVScale' || key === 'Rotation')) {
+      const e = inst.parent && this.parts.get(inst.parent), plane = e && (e.decals || []).find(d => d.metadata && d.metadata.decal === inst);
+      if (plane && plane.material && plane.material.albedoTexture) return uvTransform(plane.material.albedoTexture, inst.props);
+    }
     if (inst.ClassName === 'Decal' || inst.ClassName === 'Texture') {
       for (const p of [inst.parent, inst.lastParent]) { const e = p && this.parts.get(p); if (e) this.decals(p, e); }
       inst.lastParent = inst.parent;
