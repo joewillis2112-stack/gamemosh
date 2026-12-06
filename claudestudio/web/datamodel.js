@@ -388,11 +388,10 @@ defineClass('Debris', 'Instance', {
 // Close fires then too. OURS: a closing page can't wait 30 seconds, so a bound function gets until its first yield.
 const serviceName = (method, name) => { if (!CLASSES[name] || !CLASSES[name].service) throw new Error(`${method}: '${name}' is not a valid Service name`); return name; };
 // Roblox's abstract classes between Instance and the ones scripts meet (the API dump's class tree), so IsA answers as
-// Roblox's: ServiceProvider, WorldRoot (OURS: on Instance; in Roblox it is a Model, which the Workspace isn't here yet),
-// PVInstance (Model, BasePart, Camera), BasePlayerGui, GuiBase, GuiLabel, SurfaceGuiBase, UIBase, UIConstraint,
-// FormFactorPart, FaceInstance, CharacterAppearance, GenericSettings. Nothing is made of them.
+// Roblox's: ServiceProvider, WorldRoot (a Model: after Model, below), PVInstance (Model, BasePart, Camera), BasePlayerGui,
+// GuiBase, GuiLabel, SurfaceGuiBase, UIBase, UIConstraint, FormFactorPart, FaceInstance, CharacterAppearance,
+// GenericSettings. Nothing is made of them.
 defineClass('ServiceProvider', 'Instance', { creatable: false });
-defineClass('WorldRoot', 'Instance', { creatable: false });
 defineClass('PVInstance', 'Instance', { creatable: false });
 defineClass('BasePlayerGui', 'Instance', { creatable: false });
 defineClass('GuiBase', 'Instance', { creatable: false });
@@ -475,59 +474,6 @@ const GROUP_METHODS = {
   GetMaxCollisionGroups() { return [32]; },
 };
 defineClass('PhysicsService', 'Instance', { creatable: false, service: true, methods: { ...GROUP_METHODS } });
-defineClass('Workspace', 'WorldRoot', {
-  // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
-  // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
-  // one machine, everything loaded, so streaming changes nothing).
-  creatable: false, service: true, props: {
-    Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]],
-    DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
-  },
-  methods: {
-    ...GROUP_METHODS, // (WorldRoot's copies of PhysicsService's collision group calls)
-    // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
-    GetServerTimeNow() { return [Date.now() / 1000]; },
-    GetRealPhysicsFPS() { return [60]; },
-    GetPhysicsThrottling() { return [100]; },
-    PGSIsEnabled() { return [true]; },
-    GetNumAwakeParts(self) { let n = 0; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && !c.props.Anchored) n++; walk(c); } }; walk(self); return [n]; },
-    // BulkMoveTo(parts, cframes): each part to its CFrame (OURS: the mode changes nothing; every one fires its events).
-    BulkMoveTo(self, parts, cfs) {
-      if (!Array.isArray(parts) || !Array.isArray(cfs)) throw new Error('Unable to cast value to Objects');
-      if (parts.length !== cfs.length) throw new Error('BulkMoveTo: the two lists must be the same length');
-      parts.forEach((p, i) => { if (p instanceof Instance && isA(p.ClassName, 'BasePart') && cfs[i] instanceof CF) self.dm.set(p, 'CFrame', cfs[i]); });
-      return [];
-    },
-    // The engine half of WorldRoot:Raycast (the Luau half, with RaycastParams and
-    // RaycastResult, is in luau/lib_raycast.h). Returns instance, position, normal,
-    // material, distance; or nothing.
-    // Spatial queries (WorldRoot, classes/WorldRoot.yaml; luau/lib_raycast.h checks the arguments, web/overlap.js has
-    // the geometry). GetPartBoundsInBox / InRadius: parts whose boxes meet the box or sphere (Tolerance added to it);
-    // GetPartsInPart: parts whose shapes overlap the part's (not itself). Parts need CanQuery (CanCollide with
-    // RespectCanCollide), the filter as Raycast's; Terrain isn't returned; MaxParts > 0 caps the list (OURS: nearest
-    // first, Roblox's order isn't given). ArePartsTouchingOthers: does any of them overlap a part outside the list by more
-    // than overlapIgnored (default 0.0002).
-    GetPartBoundsInBox() { return [[]]; }, GetPartBoundsInRadius() { return [[]]; }, GetPartsInPart() { return [[]]; },
-    // Shapecasts (Blockcast, Spherecast, Shapecast: luau/lib_raycast.h): the nearest part the moving shape meets, as
-    // Raycast's result (Instance, Position, Normal, Material, Distance). OURS: Terrain isn't hit by them yet.
-    Blockcast() { return [null]; }, Spherecast() { return [null]; }, Shapecast() { return [null]; },
-    // CollisionGroup (the params'; "Default" unless set): parts in a group set not to collide with it are skipped.
-    __studioCast(self, kind, a, b, dir, filter, filterType, respectCanCollide, group) {
-      return self.dm.shapecast(kind, a, b, dir, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, group: queryGroup(self, group) });
-    },
-    __studioOverlap(self, kind, a, b, filter, filterType, respectCanCollide, maxParts, tolerance, group) {
-      return [self.dm.overlap(kind, a, b, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, maxParts: +maxParts || 0, tolerance: +tolerance || 0, group: queryGroup(self, group) })];
-    },
-    ArePartsTouchingOthers(self, list, ignored) {
-      const parts = (list instanceof LuaTable ? list.list() : list || []).filter(p => p instanceof Instance && isA(p.ClassName, 'BasePart'));
-      const mine = new Set(parts), eps = typeof ignored === 'number' ? ignored : 0.0002;
-      return [parts.some(p => self.dm.overlap('part', p, null, { filter: [...mine], include: false, shrink: eps }).length > 0)];
-    },
-    __studioRaycast(self, origin, direction, filter, filterType, respectCanCollide, ignoreWater, group) {
-      return self.dm.raycast(origin, direction, { filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, ignoreWater: !!ignoreWater, group: queryGroup(self, group) });
-    },
-  },
-});
 defineClass('Folder', 'Instance');
 // The frame's events, fired by play.js in Roblox's documented order:
 // PreAnimation, PreSimulation (Stepped), physics, PostSimulation (Heartbeat),
@@ -1218,6 +1164,13 @@ defineClass('Frame', 'GuiObject', { props: { Style: ['Enum.FrameStyle', 'Custom'
 // CanvasGroup (classes/CanvasGroup.yaml): its descendants as one flattened layer, GroupColor3 and GroupTransparency applied
 // to the result; it "always has ClipsDescendants set to true" (runtime/gui.js).
 defineClass('CanvasGroup', 'GuiObject', { props: { GroupColor3: ['Color3', [1, 1, 1]], GroupTransparency: ['number', 0] }, defaults: { ClipsDescendants: true } });
+// ViewportFrame (classes/ViewportFrame.yaml): draws the parts inside it (loose, or in a WorldModel there) as CurrentCamera
+// sees them, lit by Ambient and a light shining along LightDirection in LightColor, with no shadows (runtime/viewports.js;
+// without a CurrentCamera nothing is drawn). The picture, over the background, is multiplied by ImageColor3 and faded by
+// ImageTransparency. GuiObjects inside it aren't drawn ("nested GuiObjects aren't supported"). OURS: the light's falloff.
+defineClass('ViewportFrame', 'GuiObject', {
+  props: { CurrentCamera: ['Instance', null], Ambient: ['Color3', crgb(200, 200, 200)], LightColor: ['Color3', crgb(140, 140, 140)], LightDirection: ['Vector3', [-1, -1, -1]], ImageColor3: ['Color3', [1, 1, 1]], ImageTransparency: ['number', 0] },
+});
 // ScrollingFrame (classes/ScrollingFrame.yaml; defaults from Roblox's reflection data, rbx-dom v0.745).
 // Its children sit on a canvas of AbsoluteCanvasSize (CanvasSize against the frame's size, less a
 // scroll bar's gutter where an inset says so; AutomaticCanvasSize grows it to the children), seen
@@ -1546,6 +1499,70 @@ defineClass('Model', 'PVInstance', {
     },
   },
 });
+// WorldRoot (classes/WorldRoot.yaml): a Model whose parts are a world: the Workspace, and WorldModels (below). Its queries
+// (Raycast and the rest) search its own descendants; Terrain only in the Workspace.
+defineClass('WorldRoot', 'Model', {
+  creatable: false,
+  methods: {
+    ...GROUP_METHODS, // (WorldRoot's copies of PhysicsService's collision group calls)
+    // BulkMoveTo(parts, cframes): each part to its CFrame (OURS: the mode changes nothing; every one fires its events).
+    BulkMoveTo(self, parts, cfs) {
+      if (!Array.isArray(parts) || !Array.isArray(cfs)) throw new Error('Unable to cast value to Objects');
+      if (parts.length !== cfs.length) throw new Error('BulkMoveTo: the two lists must be the same length');
+      parts.forEach((p, i) => { if (p instanceof Instance && isA(p.ClassName, 'BasePart') && cfs[i] instanceof CF) self.dm.set(p, 'CFrame', cfs[i]); });
+      return [];
+    },
+    // The engine half of WorldRoot:Raycast (the Luau half, with RaycastParams and
+    // RaycastResult, is in luau/lib_raycast.h). Returns instance, position, normal,
+    // material, distance; or nothing.
+    // Spatial queries (WorldRoot, classes/WorldRoot.yaml; luau/lib_raycast.h checks the arguments, web/overlap.js has
+    // the geometry). GetPartBoundsInBox / InRadius: parts whose boxes meet the box or sphere (Tolerance added to it);
+    // GetPartsInPart: parts whose shapes overlap the part's (not itself). Parts need CanQuery (CanCollide with
+    // RespectCanCollide), the filter as Raycast's; Terrain isn't returned; MaxParts > 0 caps the list (OURS: nearest
+    // first, Roblox's order isn't given). ArePartsTouchingOthers: does any of them overlap a part outside the list by more
+    // than overlapIgnored (default 0.0002).
+    GetPartBoundsInBox() { return [[]]; }, GetPartBoundsInRadius() { return [[]]; }, GetPartsInPart() { return [[]]; },
+    // Shapecasts (Blockcast, Spherecast, Shapecast: luau/lib_raycast.h): the nearest part the moving shape meets, as
+    // Raycast's result (Instance, Position, Normal, Material, Distance). OURS: Terrain isn't hit by them yet.
+    Blockcast() { return [null]; }, Spherecast() { return [null]; }, Shapecast() { return [null]; },
+    // CollisionGroup (the params'; "Default" unless set): parts in a group set not to collide with it are skipped.
+    __studioCast(self, kind, a, b, dir, filter, filterType, respectCanCollide, group) {
+      return self.dm.shapecast(kind, a, b, dir, { root: self, filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, group: queryGroup(self, group) });
+    },
+    __studioOverlap(self, kind, a, b, filter, filterType, respectCanCollide, maxParts, tolerance, group) {
+      return [self.dm.overlap(kind, a, b, { root: self, filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, maxParts: +maxParts || 0, tolerance: +tolerance || 0, group: queryGroup(self, group) })];
+    },
+    ArePartsTouchingOthers(self, list, ignored) {
+      const parts = (list instanceof LuaTable ? list.list() : list || []).filter(p => p instanceof Instance && isA(p.ClassName, 'BasePart'));
+      const mine = new Set(parts), eps = typeof ignored === 'number' ? ignored : 0.0002;
+      return [parts.some(p => self.dm.overlap('part', p, null, { root: self, filter: [...mine], include: false, shrink: eps }).length > 0)];
+    },
+    __studioRaycast(self, origin, direction, filter, filterType, respectCanCollide, ignoreWater, group) {
+      return self.dm.raycast(origin, direction, { root: self, filter: filter instanceof LuaTable ? filter.list() : (filter || []), include: filterType === 1, respectCanCollide: !!respectCanCollide, ignoreWater: !!ignoreWater, group: queryGroup(self, group) });
+    },
+  },
+});
+defineClass('Workspace', 'WorldRoot', {
+  // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
+  // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
+  // one machine, everything loaded, so streaming changes nothing).
+  creatable: false, service: true, props: {
+    Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]],
+    DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
+  },
+  methods: {
+    // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
+    GetServerTimeNow() { return [Date.now() / 1000]; },
+    GetRealPhysicsFPS() { return [60]; },
+    GetPhysicsThrottling() { return [100]; },
+    PGSIsEnabled() { return [true]; },
+    GetNumAwakeParts(self) { let n = 0; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && !c.props.Anchored) n++; walk(c); } }; walk(self); return [n]; },
+  },
+});
+// WorldModel (classes/WorldModel.yaml): under a ViewportFrame, its parts can be queried (Raycast and the rest search them
+// alone) and animated, "but those parts are not simulated". OURS: UseWorkspaceCollisionGroups is kept; its queries always
+// use the Workspace's groups.
+defineClass('WorldModel', 'WorldRoot', { props: { UseWorkspaceCollisionGroups: ['bool', false] } });
 // The world box (lo, hi) of some parts, or null.
 function worldBox(parts) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -2265,8 +2282,9 @@ const fovFrom = (key, f, W, H) => { const t = Math.tan(f * Math.PI / 360), a = W
 // longer, the horizontal when square) and ViewStretch stretches the other (perspective: the horizontal, FieldOfView being
 // vertical). OURS: the pages don't say which way the stretch goes; ViewStretch 2 draws things twice as wide on that axis
 // (it spans half the studs), and it is held to the 2:1 they give, [0.5, 2].
-export function cameraLens(cam) {
-  const P = cam.props, a = P.ViewportSize.x / Math.max(1e-6, P.ViewportSize.y), s = Math.min(2, Math.max(0.5, +P.ViewStretch || 1));
+// aspect: the view's width over its height (a ViewportFrame's camera: the frame's; else its ViewportSize's).
+export function cameraLens(cam, aspect = null) {
+  const P = cam.props, a = aspect || P.ViewportSize.x / Math.max(1e-6, P.ViewportSize.y), s = Math.min(2, Math.max(0.5, +P.ViewStretch || 1));
   if (enumName(P.ProjectionType) !== 'Orthographic') { const t = Math.tan(P.FieldOfView * Math.PI / 360); return { ortho: false, x: t * a / s, y: t }; }
   const S = Math.max(1e-3, +P.OrthographicSize || 0) / 2;
   switch (enumName(P.OrthographicMode)) {
@@ -4088,7 +4106,7 @@ export class DataModel {
     // nothing, so a custom Color survives props copied one by one (scripts always set: host.newindex).
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
     if (inst.ClassName === 'BodyColors' && BODY_BRICK.includes(key)) { if (!(value instanceof BrickColor)) return; key = key + '3'; value = value.color; }
-    if (inst.ClassName === 'Model' && key === 'WorldPivot') inst.pivotSet = true;
+    if (key === 'WorldPivot' && isA(inst.ClassName, 'Model')) inst.pivotSet = true;
     if (inst.ClassName === 'Attachment' && (key === 'WorldCFrame' || key === 'WorldPosition' || key === 'WorldOrientation')) {
       // A world placement becomes the local one under the part.
       const w = this.attachmentWorld(inst).WorldCFrame;
@@ -4201,7 +4219,7 @@ export class DataModel {
       else if (key === 'ExtentsSize') inst.props.ExtentsSize = inst.props.Size;
       else if (key === 'CurrentPhysicalProperties') inst.props.CurrentPhysicalProperties = inst.props.CustomPhysicalProperties || PhysicalProperties.of(inst.props.Material) || PhysicalProperties.of('Plastic');
     }
-    if (inst.ClassName === 'Model' && key === 'WorldPivot' && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
+    if (key === 'WorldPivot' && isA(inst.ClassName, 'Model') && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
@@ -4378,14 +4396,15 @@ export class DataModel {
     this.fire(tb, 'FocusLost', [!!enterPressed, (this.hooks.input && this.hooks.input.focusInput) || null]); // (the InputObject that let go: Enter's key, a click elsewhere)
     if (this.services.UserInputService) this.fire(this.services.UserInputService, 'TextBoxFocusReleased', [tb]);
   }
-  watch(fn) { this.watchers.push(fn); }
+  watch(fn) { this.watchers.push(fn); return () => { this.watchers = this.watchers.filter(w => w !== fn); }; } // (returns the unwatch)
   onEvent(fn) { this.eventHooks.push(fn); }
 
   // WorldRoot:Raycast's engine half (web/raycast.js): the nearest queryable part the ray
   // enters. Rays longer than 15000 studs are cut there (UNSURE: Roblox's documented cap).
   // group: a collision group name (WorldRoot queries from scripts: the params' CollisionGroup); parts whose group doesn't
   // collide with it are skipped. None (the engine's own rays: the mouse, prompts' line of sight): every group.
-  raycast(origin, direction, { filter = [], include = false, respectCanCollide = false, ignoreWater = false, group = null } = {}) {
+  // root: the WorldRoot searched (the Workspace unless given; a WorldModel: its own descendants, no Terrain).
+  raycast(origin, direction, { root = this.workspace, filter = [], include = false, respectCanCollide = false, ignoreWater = false, group = null } = {}) {
     const len = Math.min(Math.hypot(direction.x, direction.y, direction.z), 15000);
     if (!(len > 0)) return [];
     const dir = [direction.x / Math.hypot(direction.x, direction.y, direction.z), direction.y / Math.hypot(direction.x, direction.y, direction.z), direction.z / Math.hypot(direction.x, direction.y, direction.z)];
@@ -4401,10 +4420,10 @@ export class DataModel {
         walk(c);
       }
     };
-    walk(this.workspace);
+    walk(root);
     let hit = castRay([origin.x, origin.y, origin.z], dir, len, cands, this.hooks.meshRaycast);
     // Terrain (its surface as drawn; water unless IgnoreWater), when the filter lets it through.
-    const T = this.workspace.children.find(c => c.ClassName === 'Terrain');
+    const T = root === this.workspace && this.workspace.children.find(c => c.ClassName === 'Terrain');
     if (T && T.voxels && inList(T) === include && this.inGroup(T, group)) {
       const th = T.voxels.raycast([origin.x, origin.y, origin.z], dir, hit ? hit.t : len, ignoreWater);
       if (th) hit = { inst: T, t: th.t, normal: th.normal, material: th.material };
@@ -4416,7 +4435,7 @@ export class DataModel {
   inGroup(part, group) { return group == null || this.groups.collides(group, part.props.CollisionGroup || 'Default'); }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
   // Shapecasts' engine half: the moving solid, every queryable part whose box its path's box meets, the nearest contact.
-  shapecast(kind, a, b, dir, { filter = [], include = false, respectCanCollide = false, group = null } = {}) {
+  shapecast(kind, a, b, dir, { root = this.workspace, filter = [], include = false, respectCanCollide = false, group = null } = {}) {
     const len = Math.min(Math.hypot(dir.x, dir.y, dir.z), 15000);
     if (!(len > 0)) return [];
     const u = [dir.x / len, dir.y / len, dir.z / len], I = [1, 0, 0, 0, 1, 0, 0, 0, 1], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
@@ -4442,12 +4461,12 @@ export class DataModel {
         walk(c);
       }
     };
-    walk(this.workspace);
+    walk(root);
     if (!best) return [];
     return [best.inst, new V3(...best.point), new V3(...best.normal), enumItem('Material', best.inst.props.Material || 'Plastic'), best.t];
   }
   // The spatial queries' engine half (Workspace:GetPartBoundsInBox and the rest, above; web/overlap.js).
-  overlap(kind, a, b, { filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false, group = null } = {}) {
+  overlap(kind, a, b, { root = this.workspace, filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false, group = null } = {}) {
     const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
     const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
     let test, centre;
@@ -4461,7 +4480,7 @@ export class DataModel {
         walk(c);
       }
     };
-    walk(this.workspace);
+    walk(root);
     if (maxParts > 0 && out.length > maxParts) {
       const d = p => Math.hypot(p.props.CFrame.x - centre[0], p.props.CFrame.y - centre[1], p.props.CFrame.z - centre[2]);
       out.sort((x, y) => d(x) - d(y)); out.length = maxParts;

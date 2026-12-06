@@ -126,32 +126,42 @@ function uvTransform(t, D) {
   t.wAng = -(+D.Rotation || 0) * Math.PI / 180;
 }
 
+// root: what's drawn, the Workspace (the game's world: physics, Terrain, constraints and the engine hooks), or another
+// instance whose parts are drawn alone, with no physics or shadows (a ViewportFrame: runtime/viewports.js).
+const NO_SHADOWS = { addShadowCaster() {}, removeShadowCaster() {} };
 export class World {
-  constructor(scene, dm, shadows, { quality = 'high' } = {}) {
+  constructor(scene, dm, shadows, { quality = 'high', root = null } = {}) {
     this.scene = scene;
+    this.root = root || dm.workspace;
+    this.main = !root;
     this.texRes = TEXTURE_RES[quality] || '1k';
-    this.glassScale = tier(quality).glassRefraction || 0;
+    this.glassScale = this.main ? tier(quality).glassRefraction || 0 : 0;
     this.glassMats = new Set(); // materials refracting the glass target
     this.dm = dm;
-    this.shadows = shadows;
+    this.shadows = shadows || NO_SHADOWS;
     this.parts = new Map(); // Instance -> { mesh, mat, agg, shape, decals, meshPart, special }
     this.specialOf = new Map(); // DataModelMesh -> the part it draws (special)
     this.meshCache = new Map(); // URL -> Promise of { container, size, center } (metres)
-    dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
-    dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
-    dm.watch((inst, key) => this.changed(inst, key));
-    for (const d of dm.workspace.children) this.added(d);
-    this.terrain = new TerrainView(scene, dm, shadows); // workspace.Terrain (runtime/terrain.js)
     // Assemblies (web/assembly.js): an unanchored one of several parts is one Havok body (a compound
     // of its parts' shapes) on its root; the other parts follow the root. Parts of an anchored one
     // don't move (e.fixed).
     this.compounds = new Map(); // root part -> { node, body, shape, children }
     this.pendingCompounds = new Set(); // roots whose compound is to be (re)built before the next step
     this.syncing = false; // while physics writes placements (they move meshes only)
+    if (this.main) {
+      dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
+      dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
+    }
+    this.unwatch = dm.watch((inst, key) => this.changed(inst, key));
+    for (const d of this.root.children) this.added(d);
+    if (!this.main) return;
+    this.terrain = new TerrainView(scene, dm, shadows); // workspace.Terrain (runtime/terrain.js)
     dm.assemblies.onRebuild = () => this.reassemble();
     this.constraints = new Constraints(this, dm, scene); // stepped before each physics substep (play.js)
     this.reassemble();
   }
+  /** A world drawn apart (not the main one): its meshes and materials go, and it stops following the DataModel. */
+  dispose() { this.disposed = true; this.unwatch(); for (const inst of [...this.parts.keys()]) this.removed(inst); }
 
   // Each part owns its material, updated in place when Color or Material
   // changes (a colour-cycling part used to leak a material per colour).
@@ -445,7 +455,8 @@ export class World {
     if (this.compounds.has(inst)) this.compound(inst); // a loose assembly's root left: its body goes
     for (const c of inst.children) this.removed(c);
   }
-  inWorkspace(inst) { for (let p = inst; p; p = p.parent) if (p === this.dm.workspace) return true; return false; }
+  // In what this world draws: under its root, and not inside a ViewportFrame below it (which draws its own).
+  inWorkspace(inst) { for (let p = inst; p; p = p.parent) { if (p === this.root) return true; if (p.ClassName === 'ViewportFrame') return false; } return false; }
 
   build(inst) {
     if (isA(inst.ClassName, 'TriangleMeshPart')) return this.buildMeshPart(inst); // MeshParts and solid-modelling results
@@ -894,6 +905,7 @@ export class World {
   }
 
   changed(inst, key) {
+    if (this.disposed) return;
     if (inst.ClassName === 'Terrain') return; // runtime/terrain.js draws it
     if (inst.ClassName === 'PhysicsService' && key === 'CollisionGroups') return this.regroup(); // (the groups changed)
     if (inst.ClassName === 'MaterialVariant' || inst.ClassName === 'MaterialService') return this.revariant(); // (which parts draw a variant, or how)

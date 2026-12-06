@@ -129,8 +129,8 @@ local function overlapData(params, name)
   return OverlapData[params]
 end
 -- WorldRoot:GetPartBoundsInBox(cframe, size, params?), GetPartBoundsInRadius(position, radius, params?),
--- GetPartsInPart(part, params?): the engine's geometry (Workspace.__studioOverlap, web/overlap.js).
-local function workspaceOnly(self, name) if typeof(self) ~= "Instance" or not self:IsA("Workspace") then error(name .. " is not a valid member of " .. (typeof(self) == "Instance" and self.ClassName or typeof(self)), 3) end end
+-- GetPartsInPart(part, params?): the engine's geometry (WorldRoot.__studioOverlap, web/overlap.js), over the WorldRoot's parts.
+local function workspaceOnly(self, name) if typeof(self) ~= "Instance" or not self:IsA("WorldRoot") then error(name .. " is not a valid member of " .. (typeof(self) == "Instance" and self.ClassName or typeof(self)), 3) end end
 function lib.GetPartBoundsInBox(self, cframe, size, params)
   workspaceOnly(self, "GetPartBoundsInBox")
   if typeof(cframe) ~= "CFrame" then error("Unable to cast " .. typeof(cframe) .. " to CFrame", 2) end
@@ -167,7 +167,7 @@ ResultMT.__tostring = function(self) local d = ResultData[self] return "RaycastR
 
 -- WorldRoot:Raycast(origin, direction, params?)
 function lib.Raycast(self, origin, direction, params)
-  if not self:IsA("Workspace") then error("Raycast is not a valid member of " .. self.ClassName, 2) end
+  if not self:IsA("WorldRoot") then error("Raycast is not a valid member of " .. self.ClassName, 2) end
   if typeof(origin) ~= "Vector3" then error("Unable to cast " .. typeof(origin) .. " to Vector3", 2) end
   if typeof(direction) ~= "Vector3" then error("Unable to cast " .. typeof(direction) .. " to Vector3", 2) end
   local d

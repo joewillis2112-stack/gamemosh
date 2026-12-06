@@ -48,7 +48,8 @@ check(at('nosuch.') === null && at('local q = 5\nq.') === null, 'nothing for wha
 // Each option carries its summary (shown beside the list) and a method its typed signature.
 const opts = (text) => Object.fromEntries(complete(text, text.length, ctx).options.map(o => [o.label, o]));
 let o = opts('workspace:');
-check(o.PivotTo === undefined && o.FindFirstChild.detail === '(name: string, recursive: boolean?): Instance' && /^Returns the first child of the Instance found with the given name/.test(o.FindFirstChild.info), `a method's option has its typed signature and summary (${o.FindFirstChild.detail}; ${o.FindFirstChild.info})`);
+// (Only the Workspace's own classes' members: a Model's, as Roblox's WorldRoot is one, but no part's.)
+check(o.ApplyImpulse === undefined && o.PivotTo && o.FindFirstChild.detail === '(name: string, recursive: boolean?): Instance' && /^Returns the first child of the Instance found with the given name/.test(o.FindFirstChild.info), `a method's option has its typed signature and summary (${o.FindFirstChild.detail}; ${o.FindFirstChild.info})`);
 o = opts('local e = Instance.new("ParticleEmitter")\ne.');
 check(o.Rate.detail === 'number' && /particles emitted per second/.test(o.Rate.info) && o.CastLight.info === docOf('ParticleEmitter.CastLight') && /light their surroundings/.test(o.CastLight.info) && /^Fires after an object is parented/.test(o.ChildAdded.info) && /parent/i.test(o.Parent.info), 'properties, events, Parent and Claude Studio\'s own members have their summaries');
 o = opts('local x = math.');

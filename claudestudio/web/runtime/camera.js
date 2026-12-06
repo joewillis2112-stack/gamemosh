@@ -204,19 +204,20 @@ export class CameraSync {
   // ProjectionType, OrthographicSize and OrthographicMode, ViewStretch (datamodel.js cameraLens) into the drawn camera.
   // Orthographic: Babylon's own, with the lens's extents. A stretched perspective: Babylon's matrix with its x scaled,
   // held (frozen) for the frame.
-  lens(c, cam) {
-    const L = cameraLens(c);
-    if (L.ortho) {
-      cam.mode = Camera.ORTHOGRAPHIC_CAMERA;
-      cam.orthoLeft = -L.x; cam.orthoRight = L.x; cam.orthoTop = L.y; cam.orthoBottom = -L.y;
-    } else cam.mode = Camera.PERSPECTIVE_CAMERA;
-    const s = L.ortho ? 1 : Math.tan(cam.fov / 2) * (cam.getEngine().getAspectRatio(cam)) / L.x;
-    if (Math.abs(s - 1) > 1e-6) {
-      cam.unfreezeProjectionMatrix();
-      const M = cam.getProjectionMatrix(true).clone();
-      M.multiplyAtIndex(0, s);
-      cam.freezeProjectionMatrix(M);
-      this.stretched = true;
-    } else if (this.stretched) { cam.unfreezeProjectionMatrix(); this.stretched = false; }
-  }
+  lens(c, cam) { applyLens(cam, cameraLens(c)); }
+}
+/** A lens (datamodel.js cameraLens) into a Babylon camera whose fov is the Camera's FieldOfView. */
+export function applyLens(cam, L) {
+  if (L.ortho) {
+    cam.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    cam.orthoLeft = -L.x; cam.orthoRight = L.x; cam.orthoTop = L.y; cam.orthoBottom = -L.y;
+  } else cam.mode = Camera.PERSPECTIVE_CAMERA;
+  const s = L.ortho ? 1 : Math.tan(cam.fov / 2) * cam.getEngine().getAspectRatio(cam) / L.x;
+  if (Math.abs(s - 1) > 1e-6) {
+    cam.unfreezeProjectionMatrix();
+    const M = cam.getProjectionMatrix(true).clone();
+    M.multiplyAtIndex(0, s);
+    cam.freezeProjectionMatrix(M);
+    cam.csStretched = true;
+  } else if (cam.csStretched) { cam.unfreezeProjectionMatrix(); cam.csStretched = false; }
 }

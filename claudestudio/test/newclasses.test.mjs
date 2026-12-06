@@ -2,7 +2,8 @@
 // creator docs:
 // - AnimationController: its Animator's tracks move a plain part model through its Motor6Ds (classes/AnimationController.yaml);
 // - RigidConstraint: two attachments' parts held together, the attachments meeting (classes/RigidConstraint.yaml);
-// - DataStoreOptions.AllScopes, DataStoreIncrementOptions' metadata, ExperienceInviteOptions, BinaryStringValue.
+// - DataStoreOptions.AllScopes, DataStoreIncrementOptions' metadata, ExperienceInviteOptions, BinaryStringValue;
+// - WorldModel and ViewportFrame (the scripts' side; drawn: test/scenarios/viewportframe.mjs).
 import createLuau from '../web/luau.mjs';
 import { DataModel, Instance } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
@@ -121,6 +122,28 @@ check(said('loc2')[0] === 'Tienes 12 monedas You have 3 coins Hi Ann!', `FormatB
 check(/^false false false .*Nope/.test(said('loc3')[0] || ''), `errors: a key nobody has, named parameters given an array, a key used twice (${said('loc3')[0]})`);
 check(said('loc4')[0] === 'Salut Bo ! 4 4 Tienes {1} monedas', `fr-fr falls back to fr; GetEntries; GetTableEntries (${said('loc4')[0]})`);
 check(said('loc5')[0] === '3 Screen', `RemoveEntry; RemoveTargetLocale (${said('loc5')[0]})`);
+// WorldRoot is a Model (Roblox's class tree): the Workspace and WorldModels. A WorldModel under a ViewportFrame: Model
+// members work; its queries search its own parts alone (classes/WorldModel.yaml: "can be ... spatially queried"), and the
+// Workspace's don't find them; ViewportFrame's defaults (classes/ViewportFrame.yaml).
+run(`print("tree", workspace:IsA("Model"), workspace:IsA("WorldRoot"), workspace:IsA("PVInstance"))
+local sg = Instance.new("ScreenGui") sg.Parent = game:GetService("ReplicatedStorage")
+local vf = Instance.new("ViewportFrame") vf.Parent = sg
+print("vfdef", vf.Ambient:ToHex(), vf.LightColor:ToHex(), tostring(vf.LightDirection), vf.ImageTransparency, vf.ImageColor3:ToHex(), vf.CurrentCamera)
+local wm = Instance.new("WorldModel") wm.Parent = vf
+local p = Instance.new("Part") p.Name = "Gem" p.Anchored = true p.Size = Vector3.new(2, 2, 2) p.CFrame = CFrame.new(0, 300, 0) p.Parent = wm
+local w = Instance.new("Part") w.Name = "Far" w.Anchored = true w.Size = Vector3.new(2, 2, 2) w.CFrame = CFrame.new(0, 300, -20) w.Parent = workspace
+print("wm", wm:IsA("WorldRoot"), wm:IsA("Model"), wm.UseWorkspaceCollisionGroups, tostring(wm:GetPivot().Position))
+local r = wm:Raycast(Vector3.new(0, 300, 10), Vector3.new(0, 0, -100)) local r2 = workspace:Raycast(Vector3.new(0, 300, 10), Vector3.new(0, 0, -100))
+print("ray", r and r.Instance.Name, r2 and r2.Instance.Name)
+print("box", #wm:GetPartBoundsInRadius(Vector3.new(0, 300, -10), 30), #workspace:GetPartBoundsInRadius(Vector3.new(0, 300, 0), 3))
+local okc, cam = pcall(function() local c = Instance.new("Camera") c.Parent = vf vf.CurrentCamera = c return vf.CurrentCamera == c end)
+print("cam", okc, cam)`, 2);
+check(said('tree')[0] === 'true true true', `the Workspace is a WorldRoot, a Model (${said('tree')[0]})`);
+check(said('vfdef')[0] === 'c8c8c8 8c8c8c -1, -1, -1 0 ffffff nil', `ViewportFrame defaults: Ambient 200, LightColor 140, LightDirection (-1, -1, -1) (${said('vfdef')[0]})`);
+check(said('wm')[0] === 'true true false 0, 300, 0', `WorldModel: a WorldRoot and a Model; its pivot is its parts' (${said('wm')[0]})`);
+check(said('ray')[0] === 'Gem Far', `WorldModel:Raycast hits its own part; the Workspace's ray passes it by (${said('ray')[0]})`);
+check(said('box')[0] === '1 0', `spatial queries: the WorldModel's parts alone, and not the Workspace's (${said('box')[0]})`);
+check(said('cam')[0] === 'true true', `a Camera inside the frame as its CurrentCamera (${said('cam')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

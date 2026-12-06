@@ -64,6 +64,7 @@ const BAR_GREY = 0.22;
 export class Gui {
   constructor(dm, players, base = '../assets/fonts/') {
     this.dm = dm; this.players = players;
+    this.viewports = new Map(); // (update fills it)
     this.root = document.createElement('div');
     Object.assign(this.root.style, { position: 'fixed', left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'hidden', zIndex: '5' });
     document.body.appendChild(this.root);
@@ -188,6 +189,7 @@ export class Gui {
     this.dirty = false; this.W = W; this.H = H;
     const pg = this.players.player && child(this.players.player, 'PlayerGui'), cg = this.dm.services.CoreGui;
     const seen = new Set();
+    this.viewports = new Map(); // ViewportFrames laid out and shown: inst -> its element (runtime/viewports.js draws them)
     if (pg || cg) {
       // The player's ScreenGuis by DisplayOrder, then CoreGui's over them (Roblox's own UI).
       const order = list => list.filter(g => g.ClassName === 'ScreenGui').sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder);
@@ -527,6 +529,7 @@ export class Gui {
       this.setAbs(c, ax + x * k, ay + y * k, r.w * s * k, r.h * s * k);
       if (!c.props.Visible) continue;
       if (c.ClassName === 'ScrollingFrame') this.scrollLayout(c, e, r, ax + x * k, ay + y * k, seen, k * s);
+      else if (c.ClassName === 'ViewportFrame') this.viewportImage(c, e); // (its GuiObjects aren't drawn)
       else this.layoutChildren(c, e.el, r.w, r.h, ax + x * k, ay + y * k, seen, k * s);
     }
   }
@@ -883,6 +886,21 @@ export class Gui {
         this.dirty = true;
       }
     }
+  }
+
+  // A ViewportFrame's picture: a canvas over its background and under its corner rounding, faded by ImageTransparency and
+  // multiplied by ImageColor3 (an SVG colour matrix, as a CanvasGroup's); runtime/viewports.js draws into it.
+  viewportImage(inst, e) {
+    if (!e.vp) {
+      e.vp = document.createElement('canvas'); e.vp.dataset.viewport = '1';
+      Object.assign(e.vp.style, { position: 'absolute', left: '0px', top: '0px', width: '100%', height: '100%', pointerEvents: 'none', borderRadius: 'inherit' });
+      e.el.insertBefore(e.vp, e.el.firstChild);
+    }
+    const P = inst.props, c = P.ImageColor3, st = e.vp.style, op = String(1 - Math.min(1, Math.max(0, P.ImageTransparency)));
+    if (st.opacity !== op) st.opacity = op;
+    const f = c.r >= 1 && c.g >= 1 && c.b >= 1 ? '' : `url(#${this.groupTint(inst, c)})`;
+    if (st.filter !== f) st.filter = f;
+    this.viewports.set(inst, e);
   }
 
   // An SVG filter multiplying a CanvasGroup's colours by its GroupColor3 (one per group, kept up to date).
