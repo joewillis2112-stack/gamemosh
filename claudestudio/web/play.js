@@ -28,6 +28,7 @@ import { animatedJoints } from './animation.js';
 import { Gui } from './runtime/gui.js';
 import { Surfaces } from './runtime/surfaces.js';
 import { ConstraintDrawing } from './runtime/constraintdraw.js';
+import { Adornments } from './runtime/adornments.js';
 import { Tools } from './runtime/tools.js';
 import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
@@ -201,6 +202,7 @@ async function main() {
   gui.setTier(quality); graphics.add(gui);
   const surfaces = new Surfaces(scene, world, gui); // SurfaceGuis on their faces
   const constraintDrawing = new ConstraintDrawing(scene, dm, world); // Visible ropes, rods and springs
+  const adornments = new Adornments(scene, dm); // SelectionBox, SelectionSphere, the HandleAdornments
   const camera = new FollowCamera(scene, player);
   scene.activeCamera = camera.cam;
   R.attachCamera(camera.cam);
@@ -349,6 +351,7 @@ async function main() {
     notifications.update(dt);
     surfaces.update();
     constraintDrawing.update();
+    adornments.update();
     lighting.update();
     localLights.update();
     legacyEffects.update();
@@ -388,7 +391,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

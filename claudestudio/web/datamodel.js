@@ -139,7 +139,7 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
-  SortDirection: { Ascending: 0, Descending: 1 }, RunContext: { Legacy: 0, Server: 1, Client: 2, Plugin: 3 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
+  SortDirection: { Ascending: 0, Descending: 1 }, AdornShading: { Default: 0, Shaded: 1, XRay: 2, XRayShaded: 3, AlwaysOnTop: 4 }, AdornCullingMode: { Automatic: 0, Never: 1 }, RunContext: { Legacy: 0, Server: 1, Client: 2, Plugin: 3 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
   ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
   ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
@@ -1799,6 +1799,40 @@ defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Off
 defineClass('Sky', 'Instance', { props: { CelestialBodiesShown: ['bool', true], StarCount: ['number', 3000], SunAngularSize: ['number', 21], MoonAngularSize: ['number', 11] } });
 // Highlight (Roblox): a fill and an outline on its Adornee, or its Parent (a part or a model), drawn by
 // runtime/highlights.js. Defaults from the API dump.
+// 3D adornments (classes/GuiBase3d.yaml, PVAdornment, InstanceAdornment, HandleAdornment and the shapes, SelectionBox,
+// SelectionSphere; defaults: the API dump's; runtime/adornments.js draws them). A handle's CFrame is relative to its
+// Adornee, after SizeRelativeOffset (a share of the adornee's half size). WireframeHandleAdornment keeps the lines and
+// texts its methods add, each in the Color3 it had then ("a multicolor wireframe").
+const ADORN_BLUE = [0.0509804, 0.411765, 0.67451];
+defineClass('GuiBase3d', 'GuiBase', { creatable: false, props: { Color3: ['Color3', ADORN_BLUE], Transparency: ['number', 0], Visible: ['bool', true] } });
+defineClass('PVAdornment', 'GuiBase3d', { creatable: false, props: { Adornee: ['Instance', null] } });
+defineClass('InstanceAdornment', 'GuiBase3d', { creatable: false, props: { Adornee: ['Instance', null] } });
+defineClass('SelectionBox', 'InstanceAdornment', { props: { LineThickness: ['number', 0.15], SurfaceColor3: ['Color3', ADORN_BLUE], SurfaceTransparency: ['number', 1] } });
+defineClass('SelectionSphere', 'PVAdornment', { props: { SurfaceColor3: ['Color3', ADORN_BLUE], SurfaceTransparency: ['number', 1] } });
+// (ZIndex: the docs give -1 to 10 and no default; OURS 0.)
+defineClass('HandleAdornment', 'PVAdornment', { creatable: false, props: { AdornCullingMode: ['Enum.AdornCullingMode', 'Automatic'], AlwaysOnTop: ['bool', false], CFrame: ['CFrame'], SizeRelativeOffset: ['Vector3', [0, 0, 0]], ZIndex: ['number', 0] },
+  events: ['MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave'] });
+defineClass('BoxHandleAdornment', 'HandleAdornment', { props: { Shading: ['Enum.AdornShading', 'Default'], Size: ['Vector3', [1, 1, 1]] } });
+defineClass('SphereHandleAdornment', 'HandleAdornment', { props: { Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
+defineClass('CylinderHandleAdornment', 'HandleAdornment', { props: { Angle: ['number', 360], Height: ['number', 1], InnerRadius: ['number', 0], Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
+defineClass('ConeHandleAdornment', 'HandleAdornment', { props: { Height: ['number', 2], Hollow: ['bool', false], Radius: ['number', 0.5], Shading: ['Enum.AdornShading', 'Default'] } });
+defineClass('LineHandleAdornment', 'HandleAdornment', { props: { Length: ['number', 5], Thickness: ['number', 1] } });
+defineClass('PyramidHandleAdornment', 'HandleAdornment', { props: { Height: ['number', 2], Shading: ['Enum.AdornShading', 'Default'], Sides: ['number', 4], Size: ['number', 1] } });
+defineClass('ImageHandleAdornment', 'HandleAdornment', { props: { Image: ['string', 'rbxasset://textures/SurfacesDefault.png'], Size: ['Vector2', [1, 1]] } });
+const wireV3 = (v, what) => { if (!(v instanceof V3)) throw new Error(`${what}: Vector3 expected`); return [v.x, v.y, v.z]; };
+const wireList = (t, what) => { if (!(t instanceof LuaTable)) throw new Error(`${what}: an array of Vector3 expected`); return t.list().map(v => wireV3(v, what)); };
+const wireChanged = self => { self.wireVersion = (self.wireVersion || 0) + 1; self.dm.notify(self, 'Wire'); };
+const wireAdd = (self, segs) => { const c = self.props.Color3; (self.wire || (self.wire = { lines: [], texts: [] })).lines.push(...segs.map(([a, b]) => [a, b, [c.r, c.g, c.b]])); wireChanged(self); };
+defineClass('WireframeHandleAdornment', 'HandleAdornment', {
+  props: { Scale: ['Vector3', [1, 1, 1]], Thickness: ['number', 1] },
+  methods: {
+    AddLine(self, from, to) { wireAdd(self, [[wireV3(from, 'AddLine'), wireV3(to, 'AddLine')]]); return []; },
+    AddLines(self, pts) { const p = wireList(pts, 'AddLines'), segs = []; for (let i = 0; i + 1 < p.length; i += 2) segs.push([p[i], p[i + 1]]); wireAdd(self, segs); return []; },
+    AddPath(self, pts, loop) { const p = wireList(pts, 'AddPath'), segs = []; for (let i = 0; i + 1 < p.length; i++) segs.push([p[i], p[i + 1]]); if (loop && p.length > 2) segs.push([p[p.length - 1], p[0]]); wireAdd(self, segs); return []; },
+    AddText(self, at, text, size) { const c = self.props.Color3; (self.wire || (self.wire = { lines: [], texts: [] })).texts.push({ at: wireV3(at, 'AddText'), text: String(text ?? ''), size: +size || 1, color: [c.r, c.g, c.b] }); wireChanged(self); return []; },
+    Clear(self) { self.wire = { lines: [], texts: [] }; wireChanged(self); return []; },
+  },
+});
 defineClass('Highlight', 'Instance', {
   props: {
     Adornee: ['Instance', null], DepthMode: ['Enum.HighlightDepthMode', 'AlwaysOnTop'], Enabled: ['bool', true],
