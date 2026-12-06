@@ -180,13 +180,13 @@ export class Adornments {
     }
     const shading = en(P.Shading), lit = shading === 'Shaded' || shading === 'XRayShaded';
     const onTop = shading === 'AlwaysOnTop' || shading === 'XRay' || shading === 'XRayShaded' || (P.AlwaysOnTop && P.ZIndex !== -1);
-    if (X.mat) this.paint(X.mat, P.Color3, P.Transparency, lit);
+    if (X.mat) { X.mat.disableLighting = !lit; this.paint(X.mat, P.Color3, P.Transparency, lit); }
     if (X.mat && X.mat.emissiveTexture) X.mat.emissiveColor = new Color3(1, 1, 1);
     if (X.lines && X.shape) X.shape.alpha = 1 - Math.min(1, Math.max(0, P.Transparency));
     for (const m of e.root.getChildMeshes()) { m.renderingGroupId = onTop ? 1 : 0; m.alphaIndex = onTop ? 100 + (+P.ZIndex || 0) : Number.MAX_VALUE; }
   }
   drop(ad, e) {
-    for (const m of e.root.getChildMeshes()) { if (m.material) m.material.dispose(); m.dispose(); }
+    for (const m of e.root.getChildMeshes()) m.dispose(false, !!e.parts.lines); // (a line system's own material goes with it; ours just below, once)
     for (const k of ['lineMat', 'faceMat', 'mat']) if (e.parts[k]) e.parts[k].dispose();
     if (e.parts.tex) e.parts.tex.dispose();
     e.root.dispose();
