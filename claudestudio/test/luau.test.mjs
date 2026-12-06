@@ -295,7 +295,7 @@ const expect = [
   'cf part set true true',
   'cf part pos true true',
   'cf orient wraps true',
-  'cf changed CFrame,Orientation,CFrame,Position,Orientation,CFrame,Position,CFrame,Orientation',
+  'cf changed CFrame,Orientation,Rotation,CFrame,Position,Orientation,Rotation,CFrame,Position,CFrame,Orientation,Rotation',
   'pivot box true',
   'pivot to true true true',
   'pivot primary true true',
