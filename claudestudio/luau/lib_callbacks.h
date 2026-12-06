@@ -492,7 +492,7 @@ function lib.methods.PublishAsync(self, topic, message)
 end
 -- loadstring(contents, chunkname?) (globals/LuaGlobals.yaml): "disabled by default"; ServerScriptService's
 -- LoadStringEnabled "Toggles whether or not the loadstring function can be used by server scripts". Here a server
--- script is a Script (not a LocalScript), or a ModuleScript outside the client's places (OURS: who required
+-- script is a Script (not a LocalScript, nor one whose RunContext is Client), or a ModuleScript outside the client's places (OURS: who required
 -- it isn't known here). Otherwise, as Roblox's: nil, "loadstring() is not available". The function's environment is
 -- the calling script's. stats(): "Returns the Stats service" (deprecated).
 local compile = __studio_compile
@@ -500,7 +500,7 @@ local CLIENT_PLACES = { "StarterPlayer", "StarterGui", "StarterPack", "Replicate
 local function serverScript(s)
   if typeof(s) ~= "Instance" then return true end -- (no script: the engine's own)
   if s:IsA("LocalScript") then return false end
-  if s:IsA("Script") then return true end
+  if s:IsA("Script") then return s.RunContext ~= Enum.RunContext.Client end
   if s:IsA("ModuleScript") then
     for _, name in ipairs(CLIENT_PLACES) do local c = game:FindService(name) if c and s:IsDescendantOf(c) then return false end end
     return true

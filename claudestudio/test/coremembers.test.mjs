@@ -147,5 +147,43 @@ task.wait()
 print("rot2", changed, string.format("%.3f", p.Rotation.Y))`);
 check(/^true true -20\.000 10\.000 100\.000 true$/.test(said('rot')[0] || ''), `BasePart.Rotation: XYZ Euler degrees as CFrame.Angles, Orientation (YXZ) different; read back from a CFrame; the position kept (${said('rot')[0]})`);
 check(said('rot2')[0] === '1 15.000', `setting Rotation moves the part (its Orientation changes) (${said('rot2')[0]})`);
+// Roblox's class tree (the API dump): the abstract classes between Instance and the ones scripts make.
+run(`print("tree", Instance.new("Part"):IsA("PVInstance"), Instance.new("Part"):IsA("FormFactorPart"), Instance.new("TrussPart"):IsA("FormFactorPart"),
+  workspace:IsA("WorldRoot"), workspace.CurrentCamera:IsA("PVInstance"), Instance.new("TextLabel"):IsA("GuiLabel"), Instance.new("Frame"):IsA("GuiBase"),
+  Instance.new("UISizeConstraint"):IsA("UIConstraint"), Instance.new("Texture"):IsA("FaceInstance"), game:IsA("ServiceProvider"),
+  game.StarterGui:IsA("BasePlayerGui"), Instance.new("SurfaceGui"):IsA("SurfaceGuiBase"), Instance.new("BodyColors"):IsA("CharacterAppearance"),
+  (pcall(Instance.new, "PVInstance")))`);
+check(said('tree')[0] === 'true true false true true true true true true true true true true false', `the abstract classes answer IsA as Roblox's (${said('tree')[0]})`);
+// Small members: Lighting:GetMoonPhase ("always return 0.75"), Attachment:GetConstraints, Motor:SetDesiredAngle, Camera's pivot.
+run(`local a = Instance.new("Attachment") local r = Instance.new("RopeConstraint") r.Attachment1 = a local h = Instance.new("HingeConstraint") h.Attachment0 = a
+local snap = a:GetConstraints() h.Attachment0 = nil
+local m = Instance.new("Motor6D") m:SetDesiredAngle(1.5)
+local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam:PivotTo(CFrame.new(1, 2, 3))
+print("small", game.Lighting:GetMoonPhase(), #snap, snap[1].ClassName, #a:GetConstraints(), m.DesiredAngle, cam.CFrame.Position == Vector3.new(1, 2, 3), cam:GetPivot() == cam.CFrame)`);
+check(said('small')[0] === '0.75 2 RopeConstraint 1 1.5 true true', `GetMoonPhase, GetConstraints (a snapshot), SetDesiredAngle, Camera:PivotTo / GetPivot (${said('small')[0]})`);
+// TweenService:SmoothDamp: a critically damped spring for numbers, Vector2/3 and CFrames (position and turn alike).
+run(`local TS = game:GetService("TweenService")
+local x, v = 0, 0
+for i = 1, 60 do x, v = TS:SmoothDamp(x, 10, v, 0.3, nil, 1/60) end
+local p, pv = Vector3.zero, Vector3.zero
+for i = 1, 30 do p, pv = TS:SmoothDamp(p, Vector3.new(10, 0, 0), pv, 0.3, 5, 1/60) end
+local goal = CFrame.new(0, 5, 0) * CFrame.Angles(0, math.rad(90), 0)
+local c, cv = CFrame.new(), CFrame.identity
+for i = 1, 6 do c, cv = TS:SmoothDamp(c, goal, cv, 0.25, nil, 1/60) end
+local early = c.Position.Y / 5 - math.deg(select(2, c:ToOrientation())) / 90
+for i = 1, 120 do c, cv = TS:SmoothDamp(c, goal, cv, 0.25, nil, 1/60) end
+local v2 = TS:SmoothDamp(Vector2.zero, Vector2.one, Vector2.zero, 0.1)
+print("sd", string.format("%.3f %.3f %.3f %.6f %.3f %.3f", x, p.X, pv.X, early, c.Position.Y, math.deg(select(2, c:ToOrientation()))), typeof(v2), (pcall(TS.SmoothDamp, TS, 1, Vector3.zero, 0, 1)))`);
+check(said('sd')[0] === '9.902 2.073 4.858 0.000000 5.000 90.000 Vector2 false', `SmoothDamp: eases in; maxSpeed holds it back; a CFrame's turn keeps pace with its position and arrives; types must match (${said('sd')[0]})`);
+// TextService:GetTextBoundsAsync with a GetTextBoundsParams (defaults: the API dump's); the page measures with its fonts
+// (runtime/gui.js), here the plain stand-in: it lays out per line, breaks nothing without a Width, leaves out rich tags.
+run(`local TS = game:GetService("TextService")
+local p = Instance.new("GetTextBoundsParams")
+local d = string.format("%s %d %d %s %s", p.Text, p.Size, p.Width, tostring(p.RichText), typeof(p.Font))
+p.Text = "ab\\ncdef" p.Size = 10
+local b = TS:GetTextBoundsAsync(p)
+p.Text = "<b>ab</b>" p.RichText = true
+print("tb", d, b.X, b.Y, TS:GetTextBoundsAsync(p).X, (pcall(TS.GetTextBoundsAsync, TS, Instance.new("Part"))))`);
+check(said('tb')[0] === ' 20 0 false Font 20 20 10 false', `GetTextBoundsParams defaults; GetTextBoundsAsync measures lines, drops rich tags, wants params (${said('tb')[0]})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

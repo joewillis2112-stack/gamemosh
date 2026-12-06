@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 // ------------------------------------------------------------------ JS side
@@ -77,6 +78,15 @@ static int raycast_ref;      // WorldRoot:Raycast, written in Luau (lib_raycast.
 static int vp2ray_ref, sp2ray_ref; // Camera:ViewportPointToRay / ScreenPointToRay (lib_raycast.h)
 static int getwaypoints_ref;  // Path:GetWaypoints (lib_raycast.h: PathWaypoints are written in Luau)
 static int raycast_lib_ref;  // lib_raycast.h's table
+// Script runs (BaseScript.Enabled / Disabled / RunContext; Script.yaml: "the thread will be stopped if the script or one of
+// its ancestors is destroyed"). Each run of a script has its own environment (luaL_sandboxthread); runs_ref maps that
+// table to the run's number (weak keys). A thread belongs to the run of its globals table, a handler to the run of its
+// function's environment (cs_fire gives a handler's thread its function's environment, so what it starts belongs there
+// too). A stopped run's yielded threads never resume and its handlers don't run ("drops its references to the script's
+// thread"); a thread running when its run stops goes on until it next yields or returns. Modules' and the engine's own
+// threads belong to no run.
+static int runs_ref;
+static std::unordered_set<int> dead_runs;
 static int callbacks_ref;     // lib_callbacks.h: callback members (OnInvoke...) and Invoke, InvokeServer, InvokeClient
 
 struct Signal { int h; char ev[56]; };
@@ -461,6 +471,20 @@ static int conn_index(lua_State* L) {
     else luaL_error(L, "%s is not a valid member of RBXScriptConnection", key);
     return 1;
 }
+
+// The run that the value at idx of L (a function or a thread) belongs to; 0 for none.
+static int run_of(lua_State* L, int idx) {
+    if (!lua_checkstack(L, 3)) return 0;
+    lua_getfenv(L, idx);
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); return 0; }
+    lua_getref(L, runs_ref);
+    lua_insert(L, -2);
+    lua_rawget(L, -2);
+    int r = (int)lua_tointeger(L, -1);
+    lua_pop(L, 2);
+    return r;
+}
+static bool stopped(lua_State* L, int idx) { int r = run_of(L, idx); return r && dead_runs.count(r); }
 
 // ------------------------------------------------------------------ scheduler
 static void report_error(lua_State* T) {
@@ -987,6 +1011,13 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_setmetatable(L0, -2);
     inst_cache_ref = lua_ref(L0, -1);
     lua_pop(L0, 1);
+    lua_newtable(L0); // runs_ref: a run's environment -> its number (weak keys)
+    lua_newtable(L0);
+    lua_pushstring(L0, "k");
+    lua_setfield(L0, -2, "__mode");
+    lua_setmetatable(L0, -2);
+    runs_ref = lua_ref(L0, -1);
+    lua_pop(L0, 1);
 
     luaL_newmetatable(L0, INST_MT);
     lua_pushcfunction(L0, inst_index, "__index");
@@ -1287,8 +1318,9 @@ EMSCRIPTEN_KEEPALIVE void cs_forget(int h) {
     if (lua_pcall(L0, 1, 0, 0) != LUA_OK) lua_pop(L0, 1);
 }
 
-// Compile and start a script. Returns 0 on success, else prints the error.
-EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int script_handle) {
+// Compile and start a script. `run` (> 0): the number JS gave this run of its script (known before its first line runs,
+// so the script can stop itself); 0: a run nothing stops. Returns 0, or -1 when it doesn't compile (the error printed).
+EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int script_handle, int run) {
     size_t blen;
     // typeof is overridden (Vector3), so the compiler mustn't inline it as a builtin.
     static const char* mutableGlobals[] = { "typeof", nullptr };
@@ -1305,12 +1337,19 @@ EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int s
         push_instance(T, script_handle);
         lua_setglobal(T, "script");
     }
+    if (run > 0) {
+        lua_getref(T, runs_ref);
+        lua_pushvalue(T, LUA_GLOBALSINDEX);
+        lua_pushinteger(T, run);
+        lua_rawset(T, -3);
+        lua_pop(T, 1);
+    }
     int st = luau_load(T, chunkname, bc, blen, 0);
     free(bc);
     if (st != 0) {
         js_print(lua_tostring(T, -1), 2);
         lua_unref(L0, tref);
-        return 1;
+        return -1;
     }
     resume(T, tref, 0);
     return 0;
@@ -1343,7 +1382,9 @@ EMSCRIPTEN_KEEPALIVE void cs_step(double t) {
     for (auto& w : due) {
         lua_getref(L0, w.thread_ref);
         lua_State* T = lua_tothread(L0, -1);
+        bool gone = stopped(L0, -1);
         lua_pop(L0, 1);
+        if (gone) { lua_unref(L0, w.thread_ref); continue; } // its script's run stopped
         if (w.since < 0) { resume(T, w.thread_ref, w.nargs); continue; }
         lua_pushnumber(T, t - w.since);
         resume(T, w.thread_ref, 1);
@@ -1357,19 +1398,52 @@ static void push_js_args(lua_State* T, int n) {
     for (int i = 0, c = 0; i < n; i++) c = push_ret(T, c, 0, "");
 }
 
-EMSCRIPTEN_KEEPALIVE void cs_fire(int ref, int n) {
+// Returns 1 when the handler belongs to a stopped run: it didn't run, and JS ends its connection (and releases the ref).
+EMSCRIPTEN_KEEPALIVE int cs_fire(int ref, int n) {
     if (ref > 0) {
+        lua_getref(L0, ref);
+        bool gone = stopped(L0, -1);
+        lua_pop(L0, 1);
+        if (gone) return 1;
         int tref;
         lua_State* T = new_thread_with(ref, tref);
+        // The handler's thread takes the function's environment: its errors name the script (ScriptContext.Error), and
+        // what it starts or yields belongs to the script's run.
+        lua_getfenv(T, -1);
+        if (lua_istable(T, -1)) lua_replace(T, LUA_GLOBALSINDEX); else lua_pop(T, 1);
         push_js_args(T, n);
         resume(T, tref, n);
     } else {
         lua_getref(L0, -ref);
         lua_State* T = lua_tothread(L0, -1);
+        bool gone = stopped(L0, -1);
         lua_pop(L0, 1);
+        if (gone) { lua_unref(L0, -ref); return 0; } // a Signal:Wait of a stopped run: never resumed
         push_js_args(T, n);
         resume(T, -ref, n);
     }
+    return 0;
+}
+
+// Stop a script's run: its waiting threads go now; its handlers, as JS ends their connections (cs_run_of) or when they
+// would next run.
+EMSCRIPTEN_KEEPALIVE void cs_stop(int run) {
+    if (run <= 0) return;
+    dead_runs.insert(run);
+    for (size_t i = 0; i < waiters.size();) {
+        lua_getref(L0, waiters[i].thread_ref);
+        bool gone = stopped(L0, -1);
+        lua_pop(L0, 1);
+        if (gone) { lua_unref(L0, waiters[i].thread_ref); waiters.erase(waiters.begin() + i); }
+        else i++;
+    }
+}
+// The run a handler (ref > 0) or a waiting thread (ref < 0) belongs to; 0 for none.
+EMSCRIPTEN_KEEPALIVE int cs_run_of(int ref) {
+    lua_getref(L0, ref < 0 ? -ref : ref);
+    int r = run_of(L0, -1);
+    lua_pop(L0, 1);
+    return r;
 }
 
 EMSCRIPTEN_KEEPALIVE int cs_waiting() { return (int)waiters.size(); }
