@@ -139,7 +139,7 @@ export const ENUMS = {
   UserCFrame: { Head: 0, LeftHand: 1, RightHand: 2, Floor: 3 },
   CreatorType: { User: 0, Group: 1 },
   CloseReason: { Unknown: 0, RobloxMaintenance: 1, DeveloperShutdown: 2, DeveloperUpdate: 3, ServerEmpty: 4, OutOfMemory: 5, Moderation: 6 },
-  SortDirection: { Ascending: 0, Descending: 1 }, InputSink: { None: 0, Activate: 1, All: 100 }, ScreenOrientation: { LandscapeLeft: 0, LandscapeRight: 1, LandscapeSensor: 2, Portrait: 3, Sensor: 4 }, CharacterControlMode: { Default: 0, Legacy: 1, NoCharacterController: 2, LuaCharacterController: 3 }, DialogBehaviorType: { SinglePlayer: 0, MultiplePlayers: 1 }, DialogPurpose: { Quest: 0, Help: 1, Shop: 2 }, DialogTone: { Neutral: 0, Friendly: 1, Enemy: 2 }, AdornShading: { Default: 0, Shaded: 1, XRay: 2, XRayShaded: 3, AlwaysOnTop: 4 }, AdornCullingMode: { Automatic: 0, Never: 1 }, RunContext: { Legacy: 0, Server: 1, Client: 2, Plugin: 3 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
+  SortDirection: { Ascending: 0, Descending: 1 }, GradientType: { Linear: 0, Radial: 1, Conical: 2, Elliptical: 3 }, GradientTileMode: { Clamp: 0, Repeat: 1, Mirror: 2 }, InputSink: { None: 0, Activate: 1, All: 100 }, ScreenOrientation: { LandscapeLeft: 0, LandscapeRight: 1, LandscapeSensor: 2, Portrait: 3, Sensor: 4 }, CharacterControlMode: { Default: 0, Legacy: 1, NoCharacterController: 2, LuaCharacterController: 3 }, DialogBehaviorType: { SinglePlayer: 0, MultiplePlayers: 1 }, DialogPurpose: { Quest: 0, Help: 1, Shop: 2 }, DialogTone: { Neutral: 0, Friendly: 1, Enemy: 2 }, AdornShading: { Default: 0, Shaded: 1, XRay: 2, XRayShaded: 3, AlwaysOnTop: 4 }, AdornCullingMode: { Automatic: 0, Never: 1 }, RunContext: { Legacy: 0, Server: 1, Client: 2, Plugin: 3 }, MaterialPattern: { Regular: 0, Organic: 1 }, AlphaMode: { Overlay: 0, Transparency: 1, TintMask: 2, Opaque: 3 }, VoiceChatDistanceAttenuationType: { Inverse: 0, Legacy: 1 }, AudioApiRollout: { Disabled: 0, Automatic: 1, Enabled: 2 },
   ModelLevelOfDetail: { Automatic: 0, StreamingMesh: 1, Disabled: 2, SLIM: 4 }, ModelStreamingMode: { Default: 0, Atomic: 1, Persistent: 2, PersistentPerPlayer: 3, Nonatomic: 4 },
   ChatVersion: { LegacyChatService: 0, TextChatService: 1 }, DisplaySize: { Small: 0, Medium: 1, Large: 2 }, PreferredTextSize: { Medium: 1, Large: 2, Larger: 3, Largest: 4 }, ChatColor: { Blue: 0, Green: 1, Red: 2, White: 3 },
   ChatCallbackType: { OnCreatingChatWindow: 1, OnClientSendingMessage: 2, OnClientFormattingMessage: 3, OnServerReceivingMessage: 17 },
@@ -1368,9 +1368,11 @@ defineClass('UIGridLayout', 'UIGridStyleLayout', { props: {
 // UIGradient (classes/UIGradient.yaml; defaults from rbx-dom v0.745): blends a colour and a transparency
 // gradient into its parent's own drawing (its background, text and image; not its children), along
 // Rotation (clockwise degrees from left to right), moved by Offset (in shares of the parent's size).
-// Drawn by runtime/gui.js. Scale, TileMode and Type aren't implemented (Linear, Clamp, Scale 1 only).
+// Drawn by runtime/gui.js. Type (Linear, Radial, Elliptical, Conical), Scale (the sequence's extent) and TileMode (Clamp,
+// Repeat, Mirror) from classes/UIGradient.yaml and enums/GradientType.yaml (defaults: rbx-dom).
 defineClass('UIGradient', 'UIComponent', { props: {
   Color: ['ColorSequence', '0 1 1 1 0 1 1 1 1 0 '], Transparency: ['NumberSequence', '0 0 0 1 0 0 '], Offset: ['Vector2', [0, 0]], Rotation: ['number', 0], Enabled: ['bool', true],
+  Type: ['Enum.GradientType', 'Linear'], Scale: ['number', 1], TileMode: ['Enum.GradientTileMode', 'Clamp'],
 } });
 defineClass('UIAspectRatioConstraint', 'UIConstraint', { props: { AspectRatio: ['number', 1], AspectType: ['Enum.AspectType', 'FitWithinMaxSize'], DominantAxis: ['Enum.DominantAxis', 'Width'] } });
 // UIScale (classes/UIScale.yaml): multiplies its parent's AbsoluteSize, and everything inside it, by

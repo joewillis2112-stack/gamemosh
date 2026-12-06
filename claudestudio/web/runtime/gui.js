@@ -1256,20 +1256,34 @@ function seqAt(k, t, val) {
   for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const a = k[i - 1], b = k[i], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 1, x = val(a), y = val(b); return x.map((v, j) => v + (y[j] - v) * f); }
   return val(k[k.length - 1]);
 }
+// A UIGradient as a CSS gradient (classes/UIGradient.yaml, enums/GradientType.yaml, GradientTileMode.yaml):
+// - Linear: along Rotation (clockwise from left to right), its ends on the element's edges, moved by Offset;
+// - Radial: from the centre (moved by Offset), radius (width + height) / 4; Elliptical: radii half the width and height;
+//   Conical: sweeping clockwise from Rotation (OURS: 0 points right, as Linear's 0 runs to the right);
+// - Scale: the sequence's extent (the line's length, the radii, the sweep, at most a turn), OURS about its centre for
+//   Linear; TileMode: Clamp extends the ends, Repeat wraps, Mirror goes back and forth (CSS repeating gradients).
 function gradientCss(G, W, H, base, alpha, opaque = false) {
   if (!(W > 0 && H > 0)) return '';
+  const type = en(G.Type) || 'Linear', tile = en(G.TileMode) || 'Clamp', sc = Math.max(0.001, +(G.Scale ?? 1) || 1), rep = tile === 'Clamp' ? '' : 'repeating-';
+  const times = [...new Set([...G.Color.k.map(k => k[0]), ...G.Transparency.k.map(k => k[0])])].sort((a, b) => a - b), ts = [];
+  times.forEach((t, i) => { ts.push(t); if (i + 1 < times.length) for (let j = 1; j < 4; j++) ts.push(t + (times[i + 1] - t) * j / 4); });
+  // [sequence time, place along one tile]: a Mirror tile is the sequence there and back.
+  const span = tile === 'Mirror' ? [...ts.map(t => [t, t]), ...ts.slice().reverse().map(t => [t, 2 - t])] : ts.map(t => [t, t]);
+  const colour = t => {
+    const [r, g, b] = seqAt(G.Color.k, t, k => [k[1].r, k[1].g, k[1].b]), [tr] = seqAt(G.Transparency.k, t, k => [k[1]]);
+    return css({ r: r * base.r, g: g * base.g, b: b * base.b }, opaque ? 1 : alpha * (1 - tr));
+  };
+  const stops = place => span.map(([t, u]) => `${colour(t)} ${place(u)}`).join(', ');
+  const cx = (50 + G.Offset.x * 100).toFixed(4) + '%', cy = (50 + G.Offset.y * 100).toFixed(4) + '%';
+  if (type === 'Radial') { const R = (W + H) / 4 * sc; return `${rep}radial-gradient(circle ${R.toFixed(3)}px at ${cx} ${cy}, ${stops(u => (u * R).toFixed(3) + 'px')})`; }
+  if (type === 'Elliptical') { const rx = W / 2 * sc, ry = H / 2 * sc; return `${rep}radial-gradient(${rx.toFixed(3)}px ${ry.toFixed(3)}px at ${cx} ${cy}, ${stops(u => (u * 100).toFixed(4) + '%')})`; }
+  if (type === 'Conical') { const sweep = Math.min(360, 360 * sc); return `${rep}conic-gradient(from ${(G.Rotation + 90).toFixed(4)}deg at ${cx} ${cy}, ${stops(u => (u * sweep).toFixed(4) + 'deg')})`; }
   const th = G.Rotation * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), m = Math.max(Math.abs(c), Math.abs(s));
   const gx = c * m / W, gy = s * m / H, gl = Math.hypot(gx, gy), dx = gx / gl, dy = gy / gl; // t's gradient in pixels, and its direction
   const deg = Math.atan2(dx, -dy) * 180 / Math.PI, L = Math.abs(W * dx) + Math.abs(H * dy); // CSS's angle, and its gradient line's length
   const off = (G.Offset.x * c + G.Offset.y * s) * m;
-  const at = t => ((t - 0.5 + off) / (gl * L) + 0.5) * 100;
-  const times = [...new Set([...G.Color.k.map(k => k[0]), ...G.Transparency.k.map(k => k[0])])].sort((a, b) => a - b), ts = [];
-  times.forEach((t, i) => { ts.push(t); if (i + 1 < times.length) for (let j = 1; j < 4; j++) ts.push(t + (times[i + 1] - t) * j / 4); });
-  const stops = ts.map(t => {
-    const [r, g, b] = seqAt(G.Color.k, t, k => [k[1].r, k[1].g, k[1].b]), [tr] = seqAt(G.Transparency.k, t, k => [k[1]]);
-    return `${css({ r: r * base.r, g: g * base.g, b: b * base.b }, opaque ? 1 : alpha * (1 - tr))} ${at(t).toFixed(4)}%`;
-  });
-  return `linear-gradient(${deg.toFixed(4)}deg, ${stops.join(', ')})`;
+  const at = u => (((u - 0.5) * sc + off) / (gl * L) + 0.5) * 100;
+  return `${rep}linear-gradient(${deg.toFixed(4)}deg, ${stops(u => at(u).toFixed(4) + '%')})`;
 }
 
 // MaxVisibleGraphemes: the text after the first n graphemes kept in its place but hidden (TextLabel's docs: "the

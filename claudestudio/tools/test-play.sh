@@ -124,6 +124,7 @@ run --place places/textbox-lab.luau --scenario test/scenarios/gui-textbox.mjs
 run --phone --place places/textbox-lab.luau --scenario test/scenarios/gui-textbox.mjs
 run --place places/gradient-lab.luau --scenario test/scenarios/gui-gradient.mjs
 run --phone --place places/gradient-lab.luau --scenario test/scenarios/gui-gradient.mjs
+run --scenario test/scenarios/gradienttypes.mjs
 run --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mjs
 run --phone --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mjs
 run --scenario test/scenarios/gui-fontface.mjs
