@@ -720,6 +720,23 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - The maps and BaseMaterial are PluginSecurity, so scripts can't touch them. That's the first members hidden from scripts here (`STUDIO_ONLY`).
       - **Tests:** `test/materialvariant.test.mjs`; `test/scenarios/materialvariant.mjs` (golden `material-variant`).
       - **Not yet:** making MaterialService and variants in the editor (the Explorer lists it only when a place has it), a variant's CustomPhysicalProperties, MaterialPattern Organic, EmissiveMask, AlphaMode, variants on SpecialMeshes and Terrain.
+    - [Studio] **Script lifecycle and Roblox's class tree (2026-12-06).**
+      - **Classes:** BaseScript holds Enabled, Disabled (Enabled turned over: `DataModel.set` keeps both and each fires Changed), RunContext and LinkedSource. LocalScript is a Script (the API dump's tree).
+      - **A run stops** when its script is disabled, destroyed (or an ancestor is) or given another RunContext (BaseScript.yaml, Script.yaml).
+        - Its waiting threads never resume and its connections end. The thread running goes on until it next yields.
+        - Enabling it again starts a fresh run.
+        - How: each run has its own environment, mapped to a run number in `luau/binding.cpp`'s runs table (weak keys). A thread belongs to its globals table's run, a handler to its function's. `cs_fire` gives a handler's thread its function's environment, so what it starts belongs there, and its errors name the script.
+        - JS (`web/luau.js`) numbers a run before it starts, so a script can stop itself.
+      - **RunContext:** Server and Client run "regardless of container placement" (ReplicatedStorage too), but never in ServerStorage or the Starter templates (OURS). Client never runs in ServerScriptService; Plugin never runs; a LocalScript's RunContext is ignored. A Client script can't loadstring.
+      - **The abstract classes** between Instance and what scripts make: PVInstance, WorldRoot, ServiceProvider, BasePlayerGui, GuiBase, GuiLabel, SurfaceGuiBase, UIBase, UIConstraint, FormFactorPart, FaceInstance, CharacterAppearance, GenericSettings. IsA answers as Roblox's.
+      - **Small members:** TweenService:SmoothDamp, Lighting:GetMoonPhase, Attachment:GetConstraints, Motor:SetDesiredAngle, Camera:GetPivot/PivotTo, TextService:GetTextBoundsAsync with GetTextBoundsParams.
+        - SmoothDamp uses the usual critically damped step (OURS: the docs give no formula). A CFrame velocity's turn is the turn per 0.01 s, because a CFrame can't hold more than half a turn.
+      - **Tests:** `test/scriptlife.test.mjs`, `test/coremembers.test.mjs`.
+      - **Not yet:**
+        - Workspace is a WorldRoot but not yet a Model; in Roblox, WorldRoot is a Model.
+        - RunService:IsClient and IsServer both answer true. One session plays both sides and a module is required once for both. The per-context answer the docs give would need a module per side.
+        - A stopped run's Once connections (the lib's wrapper) and its callbacks (OnInvoke and the like) are kept.
+      - **Missing classes:** 190 creatable classes in the API dump don't exist here at all; `mashup-research/STUDIO_MISSING_CLASSES_2026-12-06.md` lists them.
     - [Studio] **Services batch F (2026-12-03)**: services the engine didn't have at all (the API dump's documented services compared with `dm.service`).
       - **MemoryStoreService** (in memory, for the page's life; game-clock expirations up to 45 days):
         - A queue: priority then the order added, invisibility timeouts, waiting reads polled each frame.
