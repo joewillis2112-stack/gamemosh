@@ -720,6 +720,29 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - The maps and BaseMaterial are PluginSecurity, so scripts can't touch them. That's the first members hidden from scripts here (`STUDIO_ONLY`).
       - **Tests:** `test/materialvariant.test.mjs`; `test/scenarios/materialvariant.mjs` (golden `material-variant`).
       - **Not yet:** making MaterialService and variants in the editor (the Explorer lists it only when a place has it), a variant's CustomPhysicalProperties, MaterialPattern Organic, EmissiveMask, AlphaMode, variants on SpecialMeshes and Terrain.
+    - [Studio] **Missing classes, batch 1 (2026-12-06)**, from `mashup-research/STUDIO_MISSING_CLASSES_2026-12-06.md`:
+      - **AnimationController:** its Animator's tracks set the model's Motor6D Transforms (by Part1 name, blended by weight), so plain part models animate. The assemblies are placed again; a track that ends returns the joints to rest.
+      - **RigidConstraint:** its attachments' parts are one assembly, the attachments made to meet (`web/assembly.js` jointEnds).
+      - **Options objects:** DataStoreOptions.AllScopes (keys as scope/key), DataStoreIncrementOptions' metadata, ExperienceInviteOptions. Also BinaryStringValue.
+      - **SoundEffects** as Web Audio nodes (`runtime/soundfx.js`): Reverb, Echo, Equalizer, Chorus, Flange, Compressor, Distortion and Tremolo.
+        - A Sound plays through its own effects, then its SoundGroup's, by Priority.
+        - Settings reach the live nodes; adding, removing or reordering effects restarts the sound where it is.
+        - Not yet: PitchShift passes through; SideChain isn't followed.
+      - **Clothing:** Shirt, Pants and ShirtGraphic kept, not drawn yet.
+      - **3D adornments** (`runtime/adornments.js`): SelectionBox (edge bars and faces), SelectionSphere (sphere and ring), and the Box, Sphere, Cylinder (arc), Cone, Pyramid, Line, Image and Wireframe handles, at Adornee × SizeRelativeOffset × CFrame.
+        - Shading: unlit or lit. XRay, AlwaysOnTop and the AlwaysOnTop shading draw over the world, ordered by ZIndex (default -1, which the docs say overrides AlwaysOnTop).
+        - Not yet: handle input, distance culling, hollow cylinders, wireframe text.
+        - Golden: `adornments`.
+      - **CanvasGroup:** a flattened, always-clipped layer; GroupTransparency as CSS opacity, GroupColor3 as an SVG colour matrix. Golden: `canvasgroup`.
+      - **UIPageLayout:** pages side by side, eased between by TweenTime, EasingStyle and EasingDirection.
+        - Circular wraps the short way, or the way Next or Previous asked. Pages out of view aren't drawn.
+        - PageEnter, PageLeave and Stopped fire. The wheel and a touch swipe turn the page.
+        - Not yet: gamepad.
+      - **Dialog and DialogChoice** in our own look (`runtime/dialogs.js`):
+        - A paper badge with Purpose's sign and Tone's ring opens a card with the NPC's line and pill choices.
+        - DialogChoiceSelected, InUse and GetCurrentPlayers work; walking away or the goodbye ends it.
+        - Golden: `dialog`.
+      - **Tests:** `test/newclasses.test.mjs`, and the scenarios sounds, adornments, canvasgroup, pagelayout and dialogs.
     - [Studio] **Script lifecycle and Roblox's class tree (2026-12-06).**
       - **Classes:** BaseScript holds Enabled, Disabled (Enabled turned over: `DataModel.set` keeps both and each fires Changed), RunContext and LinkedSource. LocalScript is a Script (the API dump's tree).
       - **A run stops** when its script is disabled, destroyed (or an ancestor is) or given another RunContext (BaseScript.yaml, Script.yaml).
