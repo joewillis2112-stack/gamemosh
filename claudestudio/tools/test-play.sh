@@ -207,6 +207,7 @@ timeout 600 node test/chat.test.mjs | tail -1 | grep -q PASS && echo "chat test 
 timeout 600 node test/services.test.mjs | tail -1 | grep -q PASS && echo "services (MemoryStore, ScriptContext, ...) test PASS" || { echo "FAILED: services test"; fail=1; }
 timeout 600 node test/materialvariant.test.mjs | tail -1 | grep -q PASS && echo "MaterialVariant test PASS" || { echo "FAILED: MaterialVariant test"; fail=1; }
 timeout 600 node test/scriptlife.test.mjs | tail -1 | grep -q PASS && echo "script lifecycle (Disabled, RunContext, stopping) test PASS" || { echo "FAILED: script lifecycle test"; fail=1; }
+timeout 600 node test/newclasses.test.mjs | tail -1 | grep -q PASS && echo "missing classes (AnimationController, RigidConstraint, options) test PASS" || { echo "FAILED: missing classes test"; fail=1; }
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }

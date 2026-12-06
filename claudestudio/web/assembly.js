@@ -19,8 +19,11 @@
 // placement (the Luau binding flushes) or frame (World.step).
 import { CF } from './cframe.js';
 
-const RIGID = new Set(['Weld', 'Snap', 'Motor', 'Motor6D', 'WeldConstraint', 'ManualWeld', 'Glue']);
+const RIGID = new Set(['Weld', 'Snap', 'Motor', 'Motor6D', 'WeldConstraint', 'ManualWeld', 'Glue', 'RigidConstraint']);
 export const isJoint = cls => RIGID.has(cls);
+// The two parts a joint joins: Part0 and Part1, or a RigidConstraint's attachments' parts.
+const attachedPart = a => a && a.ClassName === 'Attachment' && a.parent && a.parent.props.CFrame ? a.parent : null;
+export const jointEnds = j => j.ClassName === 'RigidConstraint' ? [attachedPart(j.props.Attachment0), attachedPart(j.props.Attachment1)] : [j.props.Part0, j.props.Part1];
 const ROOT_BOOST = { Seat: 20, VehicleSeat: 20 };
 
 export class Assemblies {
@@ -37,6 +40,7 @@ export class Assemblies {
   changed(inst, key) {
     if (this.moved) return;
     const cls = inst.ClassName;
+    if (cls === 'Attachment' && key === 'CFrame') { this.stale = true; return; } // (a RigidConstraint's parts meet at their attachments)
     if (isJoint(cls)) {
       if (cls === 'WeldConstraint' && (key === 'Part0' || key === 'Part1' || key === 'Enabled' || key === 'Parent')) this.offsets.delete(inst); // re-taken when it becomes active
       this.stale = true;
@@ -62,7 +66,7 @@ export class Assemblies {
     const here = new Set(joints);
     for (const j of this.activeJoints || []) if (!here.has(j)) j.props.Active = false; // left the Workspace
     for (const j of joints) {
-      const P = j.props, a = P.Part0, b = P.Part1;
+      const P = j.props, [a, b] = jointEnds(j);
       let active = P.Enabled !== false && a && b && a !== b && inParts.has(a) && inParts.has(b);
       if (active) {
         const ra = find(a), rb = find(b);
@@ -76,7 +80,7 @@ export class Assemblies {
     const groups = new Map();
     for (const p of parts) { const r = find(p); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(p); }
     const adj = new Map();
-    for (const j of used) for (const [x, y] of [[j.props.Part0, j.props.Part1], [j.props.Part1, j.props.Part0]]) { if (!adj.has(x)) adj.set(x, []); adj.get(x).push([y, j]); }
+    for (const j of used) { const [p0, p1] = jointEnds(j); for (const [x, y] of [[p0, p1], [p1, p0]]) { if (!adj.has(x)) adj.set(x, []); adj.get(x).push([y, j]); } }
     for (const p of this.of.keys()) if (!inParts.has(p)) p.props.AssemblyRootPart = null; // left the Workspace (AssemblyRootPart: nil there)
     this.activeJoints = used;
     this.of = new Map(); this.list = [];
@@ -100,6 +104,7 @@ export class Assemblies {
   /** A joint's frame from `from` to the other part (Part1 = Part0 * rel; Part0 = Part1 * rel:Inverse()). */
   rel(j) {
     if (j.ClassName === 'WeldConstraint') return this.offsets.get(j) || new CF();
+    if (j.ClassName === 'RigidConstraint') return j.props.Attachment0.props.CFrame.mul(j.props.Attachment1.props.CFrame.inverse()); // (the attachments meet)
     const P = j.props;
     let m = P.C0 || new CF();
     if (P.CurrentAngle) m = m.mul(CF.fromOrientation(0, 0, 0, 0, 0, P.CurrentAngle * 180 / Math.PI));
@@ -114,7 +119,7 @@ export class Assemblies {
     try {
       for (const p of order) {
         const [from, j] = a.edges.get(p), r = this.rel(j);
-        const cf = j.props.Part0 === from ? from.props.CFrame.mul(r) : from.props.CFrame.mul(r.inverse());
+        const cf = jointEnds(j)[0] === from ? from.props.CFrame.mul(r) : from.props.CFrame.mul(r.inverse());
         this.write(p, cf);
       }
     } finally { this.moved = null; }

@@ -6,7 +6,7 @@ import { CF } from './cframe.js';
 import { castRay } from './raycast.js';
 import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid } from './overlap.js';
 import { ease, lerpValue } from './tween.js';
-import { compileSequence, stepTracks, stopTrack } from './animation.js';
+import { compileSequence, stepTracks, stopTrack, animatedJoints } from './animation.js';
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS } from './terrain/voxels.js';
 import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Terrain)
 import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
@@ -1915,6 +1915,9 @@ defineClass('Motor6D', 'Motor', { props: { Transform: ['CFrame'], ChildName: ['s
 // CurrentLength, CurrentPosition: the engine's.
 const ANG = { AngularResponsiveness: ['number', 45], AngularSpeed: ['number', 0], AngularVelocity: ['number', 0], LowerAngle: ['number', -45], UpperAngle: ['number', 45], ServoMaxTorque: ['number', 0], TargetAngle: ['number', 0] };
 defineClass('Constraint', 'Instance', { creatable: false, props: { Active: ['bool', false], Attachment0: ['Instance', null], Attachment1: ['Instance', null], Color: ['BrickColor', 194], Enabled: ['bool', true], Visible: ['bool', false] } });
+// RigidConstraint (classes/RigidConstraint.yaml): its two attachments "stay in the same relative position/orientation"
+// (web/assembly.js joins their parts as one assembly, the attachments made to meet).
+defineClass('RigidConstraint', 'Constraint');
 defineClass('HingeConstraint', 'Constraint', { props: { ...ANG, ActuatorType: ['Enum.ActuatorType', 'None'], CurrentAngle: ['number', 0], LimitsEnabled: ['bool', false], MotorMaxAcceleration: ['number', 500000], MotorMaxTorque: ['number', 0], Radius: ['number', 0.15], Restitution: ['number', 0] } });
 defineClass('BallSocketConstraint', 'Constraint', { props: { LimitsEnabled: ['bool', false], MaxFrictionTorque: ['number', 0], Radius: ['number', 0.15], Restitution: ['number', 0], TwistLimitsEnabled: ['bool', false], TwistLowerAngle: ['number', -45], TwistUpperAngle: ['number', 45], UpperAngle: ['number', 45] } });
 defineClass('PlaneConstraint', 'Constraint', {}); // (Attachment1 kept on the plane through Attachment0 normal to its primary axis)
@@ -2733,6 +2736,16 @@ defineClass('Animator', 'Instance', {
   },
   events: ['AnimationPlayed'],
 });
+// AnimationController (classes/AnimationController.yaml): an Animator's parent "in place of a Humanoid" for any model;
+// its Animator's tracks set the model's Motor6D Transforms (DataModel.poseModel), so the parts move. LoadAnimation
+// (deprecated) loads on its Animator, made when missing, as Humanoid's does.
+defineClass('AnimationController', 'Instance', {
+  methods: {
+    LoadAnimation(self, anim) { return [self.dm.loadAnimation(self.dm.animatorOf(self), anim)]; },
+    GetPlayingAnimationTracks(self) { const a = self.children.find(c => c.ClassName === 'Animator'); return [a ? (a.tracks || []).filter(t => t.playing) : []]; },
+  },
+  events: ['AnimationPlayed'],
+});
 defineClass('AnimationTrack', 'Instance', {
   creatable: false,
   props: {
@@ -2759,6 +2772,7 @@ defineClass('Vector3Value', 'ValueBase', { props: { Value: ['Vector3', [0, 0, 0]
 defineClass('CFrameValue', 'ValueBase', { props: { Value: ['CFrame'] } });
 defineClass('Color3Value', 'ValueBase', { props: { Value: ['Color3', [0, 0, 0]] } });
 defineClass('BrickColorValue', 'ValueBase', { props: { Value: ['BrickColor', 194] } });
+defineClass('BinaryStringValue', 'ValueBase'); // (its BinaryString Value isn't scriptable: only Changed)
 // Configuration: a folder for a model's settings (Value objects), nothing more.
 defineClass('Configuration', 'Instance');
 // Events between scripts (classes/BindableEvent.yaml, BindableFunction.yaml, RemoteEvent.yaml, RemoteFunction.yaml,
@@ -2899,26 +2913,39 @@ function checkStoreKey(k, what = 'Key') {
   if (String(k).length > 50) throw new Error(`${what} name exceeds the 50 character limit`);
   return String(k);
 }
-function storeOf(dm, cls, name, scope) {
-  const svc = dm.service('DataStoreService'), id = `${cls}|${name}|${scope}`;
+function storeOf(dm, cls, name, scope, allScopes = false) {
+  const svc = dm.service('DataStoreService'), id = allScopes ? `${cls}|${name}|*` : `${cls}|${name}|${scope}`;
   const cache = svc.stores || (svc.stores = new Map());
-  if (!cache.has(id)) { const s = new Instance(dm, cls); s.props.Name = name; s.storeId = id; cache.set(id, s); }
+  if (!cache.has(id)) { const s = new Instance(dm, cls); s.props.Name = name; s.storeId = id; s.storeName = `${cls}|${name}`; s.allScopes = allScopes; cache.set(id, s); }
   return cache.get(id);
+}
+// Where a key of a store is kept. A store of all scopes (DataStoreOptions.AllScopes) takes keys as "scope/keyname", the
+// same records the store of that scope keeps; "omitting the slash throws an error".
+function keyPath(self, key) {
+  if (!self.allScopes) return STORE_PREFIX + self.storeId + '|' + key;
+  const i = key.indexOf('/');
+  if (i < 0) throw new Error(`Key "${key}" must start with its scope and a slash (scope/keyname): this data store works with all scopes`);
+  return STORE_PREFIX + self.storeName + '|' + key.slice(0, i) + '|' + key.slice(i + 1);
 }
 function storage(dm) {
   return dm.hooks.storage || (dm.hooks.storage = (() => { const m = new Map(); return { get: k => m.has(k) ? m.get(k) : null, set: (k, v) => m.set(k, v), remove: k => m.delete(k), keys: () => [...m.keys()] }; })());
 }
-const recordOf = (self, key) => { const raw = storage(self.dm).get(STORE_PREFIX + self.storeId + '|' + key); return raw ? JSON.parse(raw) : null; };
+const recordOf = (self, key) => { const raw = storage(self.dm).get(keyPath(self, key)); return raw ? JSON.parse(raw) : null; };
 function keyInfo(dm, rec) { const i = new Instance(dm, 'DataStoreKeyInfo'); Object.assign(i.props, { CreatedTime: rec.created, UpdatedTime: rec.updated, Version: rec.version }); i.record = rec; return i; }
 function writeRecord(self, key, value, userIds, metadata) {
   const old = recordOf(self, key), now = Date.now(), rec = { v: value, version: String((old ? +old.version : 0) + 1), created: old ? old.created : now, updated: now, userIds: userIds || [], metadata: metadata || {} };
-  storage(self.dm).set(STORE_PREFIX + self.storeId + '|' + key, JSON.stringify(rec));
+  storage(self.dm).set(keyPath(self, key), JSON.stringify(rec));
   return rec;
 }
 defineClass('DataStoreService', 'Instance', {
   creatable: false, service: true,
   methods: {
-    GetDataStore(self, name, scope) { return [storeOf(self.dm, 'DataStore', checkStoreKey(name, 'DataStore'), scope == null ? 'global' : String(scope))]; },
+    // GetDataStore(name, scope?, options?): a DataStoreOptions whose AllScopes is true wants scope "" (DataStoreOptions.yaml).
+    GetDataStore(self, name, scope, options) {
+      const all = options instanceof Instance && options.ClassName === 'DataStoreOptions' && options.props.AllScopes;
+      if (all && scope != null && String(scope) !== '') throw new Error('GetDataStore: scope must be an empty string when DataStoreOptions.AllScopes is true');
+      return [storeOf(self.dm, 'DataStore', checkStoreKey(name, 'DataStore'), scope == null ? 'global' : String(scope), all)];
+    },
     GetGlobalDataStore(self) { return [storeOf(self.dm, 'DataStore', '', 'u')]; },
     GetOrderedDataStore(self, name, scope) { return [storeOf(self.dm, 'OrderedDataStore', checkStoreKey(name, 'OrderedDataStore'), scope == null ? 'global' : String(scope))]; },
     GetRequestBudgetForRequestType() { return [1000]; },
@@ -2935,15 +2962,17 @@ defineClass('GlobalDataStore', 'Instance', {
       const rec = writeRecord(self, k, v, userIds instanceof LuaTable ? userIds.list() : [], options instanceof Instance && options.ClassName === 'DataStoreSetOptions' ? options.meta : null);
       return self.dm.defer(self, [rec.version]);
     },
-    IncrementAsync(self, key, delta, userIds) {
+    // IncrementAsync(key, delta?, userIds?, options?): a DataStoreIncrementOptions' metadata goes with the key.
+    IncrementAsync(self, key, delta, userIds, options) {
       const k = checkStoreKey(key), d = delta == null ? 1 : delta, old = recordOf(self, k), cur = old ? old.v : 0;
       if (!Number.isInteger(d) || !Number.isInteger(cur)) throw new Error('IncrementAsync: the value and delta must be integers');
-      const rec = writeRecord(self, k, cur + d, userIds instanceof LuaTable ? userIds.list() : (old ? old.userIds : []), old && old.metadata);
+      const meta = options instanceof Instance && options.ClassName === 'DataStoreIncrementOptions' && options.meta ? options.meta : old && old.metadata;
+      const rec = writeRecord(self, k, cur + d, userIds instanceof LuaTable ? userIds.list() : (old ? old.userIds : []), meta);
       return self.dm.defer(self, [rec.v]);
     },
     RemoveAsync(self, key) {
       const k = checkStoreKey(key), rec = recordOf(self, k);
-      storage(self.dm).remove(STORE_PREFIX + self.storeId + '|' + k);
+      storage(self.dm).remove(keyPath(self, k));
       return self.dm.defer(self, rec ? [fromJson(rec.v), keyInfo(self.dm, rec)] : [null, null]);
     },
     UpdateAsync() { return []; }, // (luau/lib_callbacks.h: GetAsync, the callback, SetAsync)
@@ -2969,6 +2998,11 @@ defineClass('OrderedDataStore', 'GlobalDataStore', {
 });
 defineClass('DataStoreSetOptions', 'Instance', { methods: { SetMetadata(self, t) { self.meta = storeValue(t ?? null) || {}; return []; }, GetMetadata(self) { return [fromJson(self.meta || {})]; } } });
 defineClass('DataStoreGetOptions', 'Instance', { props: { UseCache: ['bool', true] } });
+defineClass('DataStoreIncrementOptions', 'Instance', { methods: CLASSES.DataStoreSetOptions.methods });
+// DataStoreOptions: AllScopes (above); SetExperimentalFeatures "currently has no observable effect".
+// ExperienceInviteOptions (SocialService:PromptGameInvite's second argument): kept (OURS: no invite is sent from here).
+defineClass('ExperienceInviteOptions', 'Instance', { props: { InviteMessageId: ['string', ''], InviteUser: ['number', 0], LaunchData: ['string', ''], PromptMessage: ['string', ''] } });
+defineClass('DataStoreOptions', 'Instance', { props: { AllScopes: ['bool', false] }, methods: { SetExperimentalFeatures() { return []; } } });
 defineClass('DataStoreKeyInfo', 'Instance', {
   creatable: false,
   props: { CreatedTime: ['number', 0], UpdatedTime: ['number', 0], Version: ['string', ''] },
@@ -3904,6 +3938,7 @@ export class DataModel {
     if (tr.fade === 0) tr.weight = tr.target;
     tr.props.Speed = +speed; tr.props.IsPlaying = true; tr.props.WeightTarget = tr.target; tr.props.TimePosition = tr.time; tr.lastTime = tr.time;
     this.fire(a, 'AnimationPlayed', [tr]);
+    if (a.parent && a.parent.ClassName === 'AnimationController') this.fire(a.parent, 'AnimationPlayed', [tr]);
   }
   stopTrack(tr, fade) { stopTrack(tr, +fade, this.trackOps()); }
   trackOps() { return { fire: (i, e, a) => this.fire(i, e, a), set: (i, k, v) => { i.props[k] = v; if (k === 'TimePosition') i.lastTime = v; } }; }
@@ -3913,9 +3948,25 @@ export class DataModel {
   }
   stepAnimations(dt) {
     for (const a of [...this.animators]) {
-      if (a.destroyed || !(a.tracks && a.tracks.length)) { this.animators.delete(a); continue; }
+      if (a.destroyed || !(a.tracks && a.tracks.length)) { this.animators.delete(a); if (a.posed) this.poseModel(a); continue; }
       this.stepAnimator(a, dt);
+      if (a.parent && a.parent.ClassName === 'AnimationController') this.poseModel(a);
     }
+  }
+  // An AnimationController's Animator moves its model's parts: each Motor6D whose Part1 is named by a pose of the playing
+  // tracks gets that pose as its Transform (blended toward none by the tracks' weight); one no longer posed goes back to
+  // none. The assemblies holding them are placed again from their roots (Part1 = Part0 * C0 * Transform * C1:Inverse()).
+  poseModel(a) {
+    const model = a.parent && a.parent.parent, joints = a.destroyed ? new Map() : animatedJoints(a), now = new Set();
+    const walk = i => { for (const c of i.children) { if (c.ClassName === 'Motor6D' && c.props.Part1) { const s = joints.get(c.props.Part1.props.Name); if (s) { c.props.Transform = s.w >= 1 ? s.cf : new CF().lerp(s.cf, s.w); now.add(c); } } walk(c); } };
+    if (model && joints.size) walk(model);
+    const all = new Set([...(a.posed || []), ...now]);
+    for (const j of a.posed || []) if (!now.has(j)) j.props.Transform = new CF();
+    a.posed = now.size ? now : null;
+    if (!all.size) return;
+    this.assemblies.flush();
+    const placed = new Set();
+    for (const j of all) { const as = this.assemblies.of.get(j.props.Part1); if (as && !placed.has(as)) { placed.add(as); this.assemblies.place(as); } }
   }
   // Instance:Clone(): a copy of inst and its Archivable descendants, parent
   // nil. References inside the copied tree (a Model's PrimaryPart, an

@@ -1,0 +1,99 @@
+// Classes that were missing outright (mashup-research/STUDIO_MISSING_CLASSES_2026-12-06.md), from Luau, against the
+// creator docs:
+// - AnimationController: its Animator's tracks move a plain part model through its Motor6Ds (classes/AnimationController.yaml);
+// - RigidConstraint: two attachments' parts held together, the attachments meeting (classes/RigidConstraint.yaml);
+// - DataStoreOptions.AllScopes, DataStoreIncrementOptions' metadata, ExperienceInviteOptions, BinaryStringValue.
+import createLuau from '../web/luau.mjs';
+import { DataModel, Instance } from '../web/datamodel.js';
+import { startLuau } from '../web/luau.js';
+
+const out = [];
+const dm = new DataModel();
+const vm = await startLuau(createLuau, dm, (s, lvl) => out.push((lvl === 2 ? 'ERR ' : '') + s));
+const pl = new Instance(dm, 'Player'); Object.assign(pl.props, { Name: 'Ann', UserId: 42 });
+dm.setParent(pl, dm.service('Players')); dm.service('Players').props.LocalPlayer = pl;
+let t = 0, fails = 0;
+const frame = (n = 1) => { for (let i = 0; i < n; i++) { t += 1 / 60; dm.stepClock(1 / 60); dm.stepAnimations(1 / 60); dm.flushDeferred(); vm.step(t); vm.flush(); } };
+const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
+const said = tag => out.filter(l => l === tag || l.startsWith(tag + ' ')).map(l => l.slice(tag.length + 1));
+const run = (src, n = 4) => { vm.run('nc', src); frame(n); };
+
+// AnimationController: a base and a lid joined by a Motor6D at the lid's back edge; a sequence opens the lid 90° (about
+// -X) over 1 s, linearly. After n frames the track's time is n/60.
+run(`local m = Instance.new("Model") m.Name = "Chest"
+local base = Instance.new("Part") base.Name = "Base" base.Anchored = true base.Size = Vector3.new(4, 2, 2) base.CFrame = CFrame.new(0, 1, 0) base.Parent = m
+local lid = Instance.new("Part") lid.Name = "Lid" lid.Size = Vector3.new(4, 0.5, 2) lid.CFrame = CFrame.new(0, 2.25, 0) lid.Parent = m
+local j = Instance.new("Motor6D") j.Part0 = base j.Part1 = lid j.C0 = CFrame.new(0, 1, -1) j.C1 = CFrame.new(0, -0.25, -1) j.Parent = base
+local ac = Instance.new("AnimationController") ac.Parent = m
+local animator = Instance.new("Animator") animator.Parent = ac
+m.Parent = workspace
+local ks = Instance.new("KeyframeSequence") ks.Name = "Open" ks.Loop = false ks.Parent = game:GetService("ReplicatedStorage")
+local function kf(time, deg)
+  local k = Instance.new("Keyframe") k.Time = time
+  local root = Instance.new("Pose") root.Name = "Base" root.Weight = 0 root.Parent = k
+  local p = Instance.new("Pose") p.Name = "Lid" p.CFrame = CFrame.Angles(math.rad(deg), 0, 0) p.Parent = root
+  k.Parent = ks
+end
+kf(0, 0) kf(1, -90)
+local anim = Instance.new("Animation") anim.Name = "Open" anim.AnimationId = "studio://ReplicatedStorage.Open"
+ac.AnimationPlayed:Connect(function(tr) print("played", tr.Name) end)
+local track = animator:LoadAnimation(anim)
+track:Play(0)
+print("lid0", lid.Position)`, 31);
+const lidAt = () => { const lid = dm.workspace.children.find(c => c.props.Name === 'Chest').children.find(c => c.props.Name === 'Lid'); return lid.props.CFrame; };
+const half = lidAt();
+frame(26);
+const end = lidAt();
+// The hinge (0, 2, -1); the lid's centre sits (0, 0.25, 1) from it, turned by the pose's angle about X.
+const want = frames => { const a = -Math.PI / 2 * Math.min(1, frames / 60); return [2 + 0.25 * Math.cos(a) - Math.sin(a), -1 + 0.25 * Math.sin(a) + Math.cos(a)]; };
+const near = (cf, frames) => { const [y, z] = want(frames); return Math.abs(cf.y - y) < 0.01 && Math.abs(cf.z - z) < 0.01 && Math.abs(cf.x) < 1e-6; };
+check(said('played')[0] === 'Open', `AnimationController.AnimationPlayed (${said('played')[0]})`);
+check(near(half, 31), `about halfway the Motor6D's Transform has turned the lid about its hinge (${[half.x, half.y, half.z].map(v => v.toFixed(3))}; want ${want(31).map(v => v.toFixed(3))})`);
+check(near(end, 57), `near the end it stands almost upright (${[end.x, end.y, end.z].map(v => v.toFixed(3))}; want ${want(57).map(v => v.toFixed(3))})`);
+frame(20);
+const after = lidAt();
+check(Math.abs(after.y - 2.25) < 0.02 && Math.abs(after.z) < 0.02, `the track over and faded out, the lid goes back to its rest (${[after.x, after.y, after.z].map(v => v.toFixed(2))})`);
+run(`print("ac", #workspace.Chest.AnimationController:GetPlayingAnimationTracks(), typeof(workspace.Chest.AnimationController:LoadAnimation(Instance.new("Animation"))))`);
+check(said('ac')[0] === '0 Instance', `GetPlayingAnimationTracks; the deprecated LoadAnimation still loads (${said('ac')[0]})`);
+
+// RigidConstraint: the second part is moved so its attachment meets the first's, and follows it.
+run(`local a = Instance.new("Part") a.Name = "RA" a.Anchored = true a.CFrame = CFrame.new(10, 5, 0) a.Parent = workspace
+local b = Instance.new("Part") b.Name = "RB" b.CFrame = CFrame.new(30, 5, 0) b.Parent = workspace
+local a0 = Instance.new("Attachment") a0.Position = Vector3.new(0, 1, 0) a0.Parent = a
+local a1 = Instance.new("Attachment") a1.Position = Vector3.new(0, -1, 0) a1.Parent = b
+local rc = Instance.new("RigidConstraint") rc.Attachment0 = a0 rc.Attachment1 = a1 rc.Parent = a
+task.wait()
+print("rigid", b.Position, rc.Active, b.AssemblyRootPart == a)
+a.CFrame = CFrame.new(0, 20, 0) * CFrame.Angles(0, 0, math.rad(90))
+task.wait()
+print("rigid2", string.format("%.2f %.2f %.2f", b.Position.X, b.Position.Y, b.Position.Z))
+rc.Enabled = false task.wait()
+print("rigid3", rc.Active, b.AssemblyRootPart == b)`);
+check(said('rigid')[0] === '10, 7, 0 true true', `RigidConstraint: the attachments meet; one assembly (${said('rigid')[0]})`);
+check(said('rigid2')[0] === '-2.00 20.00 0.00', `the joined part follows its partner, turned with it (${said('rigid2')[0]})`);
+check(said('rigid3')[0] === 'false true', `disabled, it lets go (${said('rigid3')[0]})`);
+
+// Data stores: all scopes, increment metadata.
+run(`local DSS = game:GetService("DataStoreService")
+local scoped = DSS:GetDataStore("Homes", "houses")
+scoped:SetAsync("house3", "blue")
+local o = Instance.new("DataStoreOptions") o.AllScopes = true o:SetExperimentalFeatures({ v2 = true })
+local all = DSS:GetDataStore("Homes", "", o)
+print("all", all:GetAsync("houses/house3"), pcall(function() return all:GetAsync("house3") end))
+all:SetAsync("global/visits", 1)
+print("all2", DSS:GetDataStore("Homes"):GetAsync("visits"), (pcall(DSS.GetDataStore, DSS, "Homes", "houses", o)))
+local inc = Instance.new("DataStoreIncrementOptions") inc:SetMetadata({ by = "test" })
+scoped:IncrementAsync("count", 2, nil, inc)
+local v, info = scoped:GetAsync("count")
+print("inc", v, info:GetMetadata().by, inc:GetMetadata().by)
+local io = Instance.new("ExperienceInviteOptions") io.PromptMessage = "Come play" io.InviteUser = 43
+local bs = Instance.new("BinaryStringValue")
+print("misc", io.PromptMessage, io.InviteUser, io.LaunchData == "", bs:IsA("ValueBase"), pcall(function() return bs.Value end))`, 30);
+const all = said('all')[0] || '';
+check(all.startsWith('blue false') && /scope/.test(all), `AllScopes: keys as scope/key reach that scope's records; a key without its scope errors (${all})`);
+check(said('all2')[0] === '1 false', `a write through all scopes lands in its scope; a scope given with AllScopes errors (${said('all2')[0]})`);
+check(said('inc')[0] === '2 test test', `IncrementAsync keeps a DataStoreIncrementOptions' metadata (${said('inc')[0]})`);
+check(/^Come play 43 true true false/.test(said('misc')[0] || ''), `ExperienceInviteOptions; BinaryStringValue has no scriptable Value (${said('misc')[0]})`);
+check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
+console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
+process.exit(fails ? 1 : 0);

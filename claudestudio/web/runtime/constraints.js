@@ -234,6 +234,7 @@ export class Constraints {
   // One constraint this substep; whether it's active.
   step(c, dt) {
     if (c.ClassName === 'NoCollisionConstraint') return this.noCollision(c);
+    if (c.ClassName === 'RigidConstraint') return false; // (web/assembly.js: its parts are one assembly)
     const P = c.props, a0 = P.Attachment0, a1 = P.Attachment1, two = !['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName) && !((c.ClassName === 'AlignPosition' || c.ClassName === 'AlignOrientation') && en(P.Mode) === 'OneAttachment');
     const part = a => a && !a.destroyed && a.ClassName === 'Attachment' && a.parent && isA(a.parent.ClassName, 'BasePart') && this.world.parts.has(a.parent) ? a.parent : null;
     const p0 = part(a0), p1 = two ? part(a1) : null;
