@@ -107,8 +107,18 @@ export class LightingController {
     const atmo = kids.find(c => c.ClassName === 'Atmosphere');
     const A = atmo && atmo.props, toLin = c => [c.r, c.g, c.b].map(v => Math.pow(Math.max(0, v), 2.2));
     const atmosphere = A && A.Haze > 0 ? { haze: A.Haze, glare: A.Glare, color: toLin(A.Color), decay: toLin(A.Decay) } : null;
-    const key = [sx, sy, sz, JSON.stringify(atmosphere)].join(',');
-    if (this.sky && key !== this.skyKey) { this.skyKey = key; this.pending = this.sky.set([sx, sy, sz], [-sx, -sy, sz], { atmosphere }); }
+    // A Sky's own skybox (all six faces loadable: Roblox's built-in rbxasset:// ones leave our photo), turned by
+    // SkyboxOrientation; the sky is asked for again once its images are in.
+    const SP = (kids.find(c => c.ClassName === 'Sky') || {}).props;
+    const faces = SP && ['SkyboxRt', 'SkyboxLf', 'SkyboxUp', 'SkyboxDn', 'SkyboxFt', 'SkyboxBk'].map(k => SP[k]);
+    const urls = faces && faces.every(u => typeof u === 'string' && u && !/^rbx/i.test(u)) ? faces.map(u => /^(https?:|data:|blob:|\/)/.test(u) ? u : '../' + u) : null;
+    if (this.sky && this.sky.skybox) {
+      const uk = urls ? urls.join('|') : '';
+      if (uk !== this.skyboxKey) { this.skyboxKey = uk; this.sky.skybox(urls).then(() => { if (this.skyboxKey === uk) { this.skyKey = null; this.dirty = true; this.update(); } }); }
+    }
+    const O = SP && SP.SkyboxOrientation, orientation = urls && O ? [O.x, O.y, O.z] : null;
+    const key = [sx, sy, sz, JSON.stringify(atmosphere), orientation].join(',');
+    if (this.sky && key !== this.skyKey) { this.skyKey = key; this.pending = this.sky.set([sx, sy, sz], [-sx, -sy, sz], { atmosphere, orientation }); }
 
     // Ambient: outdoors gets OutdoorAmbient (never less than Ambient); with
     // GlobalShadows off there's no indoors/outdoors and Ambient applies (docs).

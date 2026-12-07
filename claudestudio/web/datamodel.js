@@ -2060,7 +2060,13 @@ defineClass('OutlineEffect', 'PostEffect', { props: { Color: ['Color3', [0, 0, 0
 defineClass('PixelEffect', 'PostEffect', { props: { PixelSize: ['number', 4], Colors: ['number', 0], Dither: ['bool', false] } });
 defineClass('ColorGradingEffect', 'PostEffect', { props: { TonemapperPreset: ['Enum.TonemapperPreset', 'Default'] } });
 defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
-defineClass('Sky', 'Instance', { props: { CelestialBodiesShown: ['bool', true], StarCount: ['number', 3000], SunAngularSize: ['number', 21], MoonAngularSize: ['number', 11] } });
+// Sky (classes/Sky.yaml; defaults from the API dump): a place's own skybox (six images, drawn by runtime/sky.js when all
+// six are loadable; Roblox's built-in rbxasset:// faces leave our sky photo) turned by SkyboxOrientation.
+// SunTextureId and MoonTextureId are kept (OURS: the discs are still drawn).
+defineClass('Sky', 'Instance', { props: { CelestialBodiesShown: ['bool', true], StarCount: ['number', 3000], SunAngularSize: ['number', 21], MoonAngularSize: ['number', 11],
+  SkyboxBk: ['string', 'rbxasset://textures/sky/sky512_bk.tex'], SkyboxDn: ['string', 'rbxasset://textures/sky/sky512_dn.tex'], SkyboxFt: ['string', 'rbxasset://textures/sky/sky512_ft.tex'],
+  SkyboxLf: ['string', 'rbxasset://textures/sky/sky512_lf.tex'], SkyboxRt: ['string', 'rbxasset://textures/sky/sky512_rt.tex'], SkyboxUp: ['string', 'rbxasset://textures/sky/sky512_up.tex'],
+  SkyboxOrientation: ['Vector3', [0, 0, 0]], SunTextureId: ['string', 'rbxasset://sky/sun.jpg'], MoonTextureId: ['string', 'rbxasset://sky/moon.jpg'] } });
 // Highlight (Roblox): a fill and an outline on its Adornee, or its Parent (a part or a model), drawn by
 // runtime/highlights.js. Defaults from the API dump.
 // Dialog and DialogChoice (classes/Dialog.yaml, DialogChoice.yaml; defaults from rbx-dom): a conversation with an NPC
@@ -4115,6 +4121,7 @@ const CONTENT_VIEWS = {
   ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
   Mouse: { IconContent: 'Icon' }, BackpackItem: { TextureContent: 'TextureId' }, Sound: { AudioContent: 'SoundId' }, UserInputService: { MouseIconContent: 'MouseIcon' },
   Animation: { AnimationContent: 'AnimationId' },
+  Sky: { SkyboxBackContent: 'SkyboxBk', SkyboxDownContent: 'SkyboxDn', SkyboxFrontContent: 'SkyboxFt', SkyboxLeftContent: 'SkyboxLf', SkyboxRightContent: 'SkyboxRt', SkyboxUpContent: 'SkyboxUp', SunTextureContent: 'SunTextureId', MoonTextureContent: 'MoonTextureId' },
   SurfaceAppearance: { ColorMapContent: 'ColorMap', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' },
   MaterialVariant: { ColorMapContent: 'ColorMap', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' },
 };

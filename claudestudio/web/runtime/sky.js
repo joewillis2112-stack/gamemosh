@@ -70,6 +70,38 @@ function hash3(x, y, z) { // a fixed pseudo-random value per star cell
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+// A place's own skybox (Sky.SkyboxRt, Lf, Up, Dn, Ft, Bk: classes/Sky.yaml, environment/skybox.md), sampled into the
+// cube by direction. UNSURE (the docs name the faces, not how they sit): Ft looks along -Z (Roblox's forward), Bk +Z,
+// Rt +X, Lf -X; the four side images upright as seen from inside; Up's bottom edge and Dn's top edge meet Ft. Colours
+// sRGB, white 1 in linear light (OURS). The faces in Babylon's order: Rt, Lf, Up, Dn, Ft, Bk.
+function skyboxSample(faces, w) {
+  const [x, y, z] = w, ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  let f, u, v;
+  if (ax >= ay && ax >= az) { f = x > 0 ? 0 : 1; u = ((x > 0 ? z : -z) / ax + 1) / 2; v = (1 - y / ax) / 2; }
+  else if (ay >= az) { f = y > 0 ? 2 : 3; u = (x / ay + 1) / 2; v = y > 0 ? (1 - z / ay) / 2 : (1 + z / ay) / 2; }
+  else { f = z < 0 ? 4 : 5; u = ((z < 0 ? x : -x) / az + 1) / 2; v = (1 - y / az) / 2; }
+  const F = faces[f], px = Math.min(F.w - 1, Math.max(0, Math.floor(u * F.w))), py = Math.min(F.h - 1, Math.max(0, Math.floor(v * F.h))), i = (py * F.w + px) * 4;
+  return [F.lin[F.data[i]], F.lin[F.data[i + 1]], F.lin[F.data[i + 2]]];
+}
+async function loadFace(url) {
+  const img = await createImageBitmap(await (await fetch(url)).blob());
+  const w = Math.min(img.width, 1024), h = Math.min(img.height, 1024), c = new OffscreenCanvas(w, h), g = c.getContext('2d');
+  g.drawImage(img, 0, 0, w, h);
+  const lin = new Float32Array(256); for (let k = 0; k < 256; k++) lin[k] = Math.pow(k / 255, 2.2);
+  return { w, h, data: g.getImageData(0, 0, w, h).data, lin };
+}
+// SkyboxOrientation (degrees; "first around the Y axis", then X, then Z) as the cube's reflection matrix: the sky turned
+// by it, so a world direction samples the cube at its turn back (see texFromWorld). UNSURE: which way a positive angle
+// turns it (here, as CFrame.Angles turns a part). OURS: the sun and moon drawn into it don't turn (the docs: only the
+// skybox's surfaces do), but a turn re-grades the whole sky, as the sun moving does.
+export function skyboxMatrix(o) {
+  const r = d => d * Math.PI / 180, [cx, sx, cy, sy, cz, sz] = [Math.cos(r(o[0])), Math.sin(r(o[0])), Math.cos(r(o[1])), Math.sin(r(o[1])), Math.cos(r(o[2])), Math.sin(r(o[2]))];
+  const mul = (A, B) => A.map((row, i) => [0, 1, 2].map(j => row[0] * B[0][j] + row[1] * B[1][j] + row[2] * B[2][j]));
+  const Ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]], Rx = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]], Rz = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]];
+  const T = mul(Rz, mul(Rx, Ry)); // (column vectors: Y first)
+  return Matrix.FromValues(T[0][0], T[0][1], T[0][2], 0, T[1][0], T[1][1], T[1][2], 0, T[2][0], T[2][1], T[2][2], 0, 0, 0, 0, 1);
+}
+
 export class Sky {
   constructor(scene, url, { quality = 'high', size } = {}) {
     this.scene = scene;
@@ -98,7 +130,7 @@ export class Sky {
     const zero = () => new Float32Array(n * n * 3);
     this.env = new RawCubeTexture(scene, [zero(), zero(), zero(), zero(), zero(), zero()], n, 4 /* RGB */, 1 /* FLOAT */, true, false, 3);
     this.env.gammaSpace = false;
-    this.ready = this.ready.then(() => { const cube = GetCubeMapTextureData(this.buf, n); this.base = FACES.map(f => cube[f]); this.dirs = faceDirections(n); });
+    this.ready = this.ready.then(() => { const cube = GetCubeMapTextureData(this.buf, n); this.base = FACES.map(f => cube[f]); this.dirs = faceDirections(n); if (this.customFaces) this.customBase = this.facesFrom(this.customFaces); });
     this.version++; // a refresh still running for the old size stops
     if (this.mesh) {
       const view = this.view; this.view = null; this.attach(this.mesh); if (!this.view) this.view = view;
@@ -122,6 +154,33 @@ export class Sky {
     this.view = t;
   }
 
+  // A place's skybox: six image URLs (Rt, Lf, Up, Dn, Ft, Bk), or null for the photo. Resolves once its faces are
+  // sampled (a face that doesn't load leaves the photo). The caller asks for the sky again (set).
+  skybox(urls) {
+    const key = urls ? urls.join('|') : '';
+    if (key === this.skyboxKey) return this.skyboxReady || Promise.resolve();
+    this.skyboxKey = key;
+    if (!urls) { this.customBase = this.customFaces = null; return (this.skyboxReady = Promise.resolve()); }
+    const want = key;
+    return (this.skyboxReady = (async () => {
+      let faces;
+      try { faces = await Promise.all(urls.map(loadFace)); } catch (e) { console.warn('skybox:', e.message); if (this.skyboxKey === want) this.customBase = this.customFaces = null; return; }
+      await this.ready;
+      if (this.skyboxKey !== want) return;
+      this.customBase = this.facesFrom(faces);
+      this.customFaces = faces;
+    })());
+  }
+  // The cube's faces (this.base's layout) from a skybox's images: each texel's world direction (texFromWorld's
+  // inverse, unturned: w = (p.z, -p.y, -p.x)) looked up on the images.
+  facesFrom(faces) {
+    const n = this.n;
+    return this.dirs.map(dir => {
+      const out = new Float32Array(n * n * 3);
+      for (let i = 0; i < n * n; i++) { const j = i * 3, c = skyboxSample(faces, [dir[j + 2], -dir[j + 1], -dir[j]]); out[j] = c[0]; out[j + 1] = c[1]; out[j + 2] = c[2]; }
+      return out;
+    });
+  }
   // sun / moon: unit directions towards them (world). opts.plain: the photo as it
   // is (no grading, no discs), turned by opts.rot (radians), for checking against
   // the static path. Returns a promise that settles when the environment is updated.
@@ -141,18 +200,20 @@ export class Sky {
     const { sun, moon, opts } = this.request, n = this.n;
     // The photo turns about Y so its (removed) sun's side faces the sun: a reflection
     // matrix, so the visible sky and the lighting turn together.
-    const rot = opts.plain ? (opts.rot || 0) : photoTurn(sun);
-    this.env.setReflectionTextureMatrix(Matrix.RotationY(rot));
-    if (this.view) this.view.setReflectionTextureMatrix(Matrix.RotationY(rot));
+    // A place's skybox isn't turned to the sun: SkyboxOrientation turns it.
+    const custom = !opts.plain && this.customBase, rot = opts.plain ? (opts.rot || 0) : photoTurn(sun);
+    const R = custom ? skyboxMatrix(opts.orientation || [0, 0, 0]) : Matrix.RotationY(rot);
+    this.env.setReflectionTextureMatrix(R);
+    if (this.view) this.view.setReflectionTextureMatrix(R);
     // Grading works in the faces' own space: bring the sun, moon and up there.
-    const R = Matrix.RotationY(rot), toTex = d => texFromWorld(d, R);
+    const toTex = d => texFromWorld(d, R);
     const S = toTex(sun), M = toTex(moon), up = toTex([0, 1, 0]);
     const sy = sun[1];
     const dayK = smooth(-0.12, 0.1, sy), sunsetK = smooth(-0.16, 0.0, sy) * (1 - smooth(0.04, 0.4, sy));
     const sunK = smooth(-0.03, 0.02, sy), moonK = smooth(-0.02, 0.03, moon[1]) * (1 - dayK), starsK = 1 - smooth(-0.2, -0.05, sy);
     let cap = 0;
     const hz = [0, 0, 0, 0]; // the horizon's mean colour, before haze
-    const faces = this.base.map((src, f) => {
+    const faces = (custom || this.base).map((src, f) => {
       if (opts.plain) return Float32Array.from(src);
       const dst = new Float32Array(src.length), dir = this.dirs[f];
       for (let i = 0; i < n * n; i++) {
@@ -191,6 +252,9 @@ export class Sky {
     if (A && !opts.plain && hz[3] && A.haze > 0) this.haze(faces, A, S, up, hz, { dayK, sunsetK, sunK });
     if (v !== this.version) return;
     const sp = CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({ size: n, right: faces[0], left: faces[1], up: faces[2], down: faces[3], front: faces[4], back: faces[5], format: 4, type: 1, gammaSpace: false });
+    // A place's skybox shows its Dn face below the horizon (our photo's lower half is hidden: render.js BelowHorizon).
+    const below = this.mesh && this.mesh.material && this.mesh.material.pluginManager && this.mesh.material.pluginManager.getPlugin('BelowHorizon');
+    if (below) below.skybox = !!custom;
     this.env.update(faces, 4, 1, false);
     this.env.gammaSpace = false;
     try { await this.filtering.prefilter(this.env); } catch (e) { console.warn('sky prefilter:', e.message); }

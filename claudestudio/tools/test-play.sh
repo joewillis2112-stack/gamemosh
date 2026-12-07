@@ -139,6 +139,7 @@ run --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mj
 run --phone --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
 run --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
 run --phone --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
+run --scenario test/scenarios/skybox.mjs
 run --scenario test/scenarios/charmaker.mjs
 run --scenario test/scenarios/charmaker2.mjs
 run --phone --scenario test/scenarios/charmaker2.mjs

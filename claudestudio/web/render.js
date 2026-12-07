@@ -142,7 +142,8 @@ class BelowHorizon extends MaterialPluginBase {
     ubo.updateMatrix('horizonMatrix', this.env.getReflectionTextureMatrix());
     // The blur as an angle on every tier: mip 2 of the default 256-texel sky, the same angle on smaller or larger ones.
     const size = this.env.getSize ? this.env.getSize().width || 256 : 256;
-    ubo.updateFloat4('horizonInfo', this.scene.useRightHandedSystem && !this.env.invertZ ? -1 : 1, Math.min(atmo.cap, 1e9), Math.max(0, 2 + Math.log2(size / 256)), 0);
+    // (w: a place's own skybox is drawn as it is below the horizon too: runtime/sky.js sets `skybox`.)
+    ubo.updateFloat4('horizonInfo', this.scene.useRightHandedSystem && !this.env.invertZ ? -1 : 1, Math.min(atmo.cap, 1e9), Math.max(0, 2 + Math.log2(size / 256)), this.skybox ? 1 : 0);
     if (subMesh && subMesh.effect) subMesh.effect.setTexture('horizonSky', this.env);
   }
   getCustomCode(shaderType) {
@@ -156,7 +157,7 @@ class BelowHorizon extends MaterialPluginBase {
         #ifdef BELOW_HORIZON
           vec3 skyDir = normalize(vPositionW - vEyePosition.xyz);
           float below = smoothstep(0.0, -0.05, skyDir.y);
-          if (below > 0.0) {
+          if (below > 0.0 && horizonInfo.w < 0.5) {
             vec3 hd = (horizonMatrix * vec4(normalize(vec3(skyDir.x, -0.01, skyDir.z)), 0.0)).xyz;
             hd.z *= horizonInfo.x;
             vec3 hc = textureCubeLodEXT(horizonSky, hd, horizonInfo.z).rgb;
