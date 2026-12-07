@@ -29,7 +29,15 @@ const DAY_HORIZON = new Color3(0.72, 0.77, 0.84), NIGHT_HORIZON = new Color3(0.0
 // (tools/make-sky.py: u = 0.5952 -> (u - 0.5) * 2 pi): the photo is turned so the
 // clouds' lit side faces the real sun.
 const PHOTO_SUN_THETA = (0.5952 - 0.5) * 2 * Math.PI;
-const SUN_COS = Math.cos(1.1 * Math.PI / 180), MOON_COS = Math.cos(1.6 * Math.PI / 180);
+// The discs' radii at a Sky's default SunAngularSize 21 and MoonAngularSize 11 (classes/Sky.yaml: "perceived angular size",
+// in degrees; the sun's held to [0, 60]). OURS: the radius is in proportion to it (Roblox's 21 counts the sun's glow,
+// which bloom draws here), and the stars' density to StarCount (3000: one texel direction in 400).
+const SUN_RADIUS = 1.1, MOON_RADIUS = 1.6, STAR_SHARE = 0.0025;
+function celestialOf(c = {}) {
+  const shown = c.shown !== false, deg = Math.PI / 180;
+  const sun = Math.min(60, Math.max(0, c.sun ?? 21)) / 21 * SUN_RADIUS, moon = Math.min(60, Math.max(0, c.moon ?? 11)) / 11 * MOON_RADIUS;
+  return { shown, sunCos: sun > 0 ? Math.cos(sun * deg) : 2, moonCos: moon > 0 ? Math.cos(moon * deg) : 2, stars: Math.min(0.05, STAR_SHARE * Math.max(0, c.stars ?? 3000) / 3000) };
+}
 // A world direction w, as this scene samples the cube: the shader turns it by the
 // reflection matrix, then flips Z (REFLECTIONMAP_OPPOSITEZ: right-handed scene)
 // to get the GPU cube direction g. Babylon's panorama conversion fills each face
@@ -210,7 +218,9 @@ export class Sky {
     const S = toTex(sun), M = toTex(moon), up = toTex([0, 1, 0]);
     const sy = sun[1];
     const dayK = smooth(-0.12, 0.1, sy), sunsetK = smooth(-0.16, 0.0, sy) * (1 - smooth(0.04, 0.4, sy));
-    const sunK = smooth(-0.03, 0.02, sy), moonK = smooth(-0.02, 0.03, moon[1]) * (1 - dayK), starsK = 1 - smooth(-0.2, -0.05, sy);
+    // A Sky's CelestialBodiesShown, SunAngularSize, MoonAngularSize and StarCount.
+    const C = celestialOf(opts.celestial), SUN_COS = C.sunCos, MOON_COS = C.moonCos, starCut = 1 - C.stars;
+    const sunK = C.shown ? smooth(-0.03, 0.02, sy) : 0, moonK = C.shown ? smooth(-0.02, 0.03, moon[1]) * (1 - dayK) : 0, starsK = C.shown && C.stars > 0 ? 1 - smooth(-0.2, -0.05, sy) : 0;
     let cap = 0;
     const hz = [0, 0, 0, 0]; // the horizon's mean colour, before haze
     const faces = (custom || this.base).map((src, f) => {
@@ -239,7 +249,7 @@ export class Sky {
         // Stars above the horizon.
         if (starsK > 0 && height > 0) {
           const h = hash3(Math.floor(dx * 300), Math.floor(dy * 300), Math.floor(dz * 300));
-          if (h > 0.9975) { const s = starsK * (h - 0.9975) * 360 * smooth(0, 0.25, height); r += s; g += s; b += s; } // up to 0.9: under bloom's threshold
+          if (h > starCut) { const s = starsK * (h - starCut) / C.stars * 0.9 * smooth(0, 0.25, height); r += s; g += s; b += s; } // up to 0.9: under bloom's threshold
         }
         dst[j] = r; dst[j + 1] = g; dst[j + 2] = b;
       }
@@ -249,7 +259,7 @@ export class Sky {
     const A = opts.atmosphere;
     this.fogCap = opts.plain ? 1e9 : Math.max(cap, 1e-3);
     this.hazeHorizon = null;
-    if (A && !opts.plain && hz[3] && A.haze > 0) this.haze(faces, A, S, up, hz, { dayK, sunsetK, sunK });
+    if (A && !opts.plain && hz[3] && A.haze > 0) this.haze(faces, A, S, up, hz, { dayK, sunsetK, sunK: smooth(-0.03, 0.02, sy) }); // (an Atmosphere's glare stays with the sun hidden: OURS)
     if (v !== this.version) return;
     const sp = CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({ size: n, right: faces[0], left: faces[1], up: faces[2], down: faces[3], front: faces[4], back: faces[5], format: 4, type: 1, gammaSpace: false });
     // A place's skybox shows its Dn face below the horizon (our photo's lower half is hidden: render.js BelowHorizon).

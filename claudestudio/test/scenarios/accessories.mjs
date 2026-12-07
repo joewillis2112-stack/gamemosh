@@ -4,7 +4,8 @@
 //   same offset from it), and its Handle has no physics body;
 // - an Accessory parented into the character by a script is worn too;
 // - a part a script welds to an arm follows it, and the character stays upright;
-// - its weld destroyed, out of the character and set aside, it falls, a loose part again.
+// - its weld destroyed, out of the character and set aside, it falls, a loose part again;
+// - an old Hat with no Attachment is welded by AttachmentPoint (its AttachmentPos and axes are views of it).
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -59,5 +60,17 @@ export default async function (t) {
   await run(`print("y1", workspace.Cap.Handle.Position.Y, workspace.Cap.Handle:FindFirstChild("AccessoryWeld") ~= nil)`);
   const [y1] = said('y1').split(' ').map(Number), y0 = +said('y0');
   check(y1 < y0 - 2, `its weld destroyed and out of the character, the cap falls (y ${y0.toFixed(2)} -> ${y1.toFixed(2)})`);
+  // An old Hat (a classic hat giver's): its Handle has no Attachment; AttachmentPos (0, -0.25, 0) puts it a quarter stud
+  // above the Head's HatAttachment. AttachmentPoint and its views follow each other.
+  await run(`local h = Instance.new("Hat") h.Name = "OldHat" local p = Instance.new("Part") p.Name = "Handle" p.Size = Vector3.new(1, 0.4, 1) p.Parent = h
+    h.AttachmentPos = Vector3.new(0, -0.25, 0) h.AttachmentForward = Vector3.new(1, 0, 0)
+    print("views", tostring(h.AttachmentPoint.Position), string.format("%.2f %.2f %.2f", h.AttachmentRight.X, h.AttachmentRight.Y, h.AttachmentRight.Z), string.format("%.2f", h.AttachmentPoint.LookVector.X))
+    h.AttachmentForward = Vector3.new(0, 0, -1) h.Parent = game.Players.LocalPlayer.Character`);
+  await t.sim(5);
+  await run(`local c = game.Players.LocalPlayer.Character local head, hh = c.Head, c.OldHat.Handle local a = head:FindFirstChild("HatAttachment")
+    local l = (head.CFrame * (a and a.CFrame or CFrame.new(0, head.Size.Y / 2, 0))):PointToObjectSpace(hh.Position)
+    print("oldhat", hh:FindFirstChild("AccessoryWeld") ~= nil, string.format("%.2f %.2f %.2f", l.X, l.Y, l.Z))`);
+  check(said('views') === '0, -0.25, 0 0.00 0.00 1.00 1.00', `Accoutrement views: AttachmentPos is AttachmentPoint's position; AttachmentForward (1, 0, 0) turns it (Right (0, 0, 1)) (${said('views')})`);
+  check(said('oldhat').replace(/-0\.00/g, '0.00') === 'true 0.00 0.25 0.00', `an old Hat with no Attachment: welded a quarter stud above the HatAttachment (${said('oldhat')})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }

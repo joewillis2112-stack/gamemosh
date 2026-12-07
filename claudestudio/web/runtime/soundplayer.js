@@ -16,7 +16,7 @@
 //   where it is.
 // - PlayOnRemove and SoundService:PlayLocalSound play a copy once (OURS: without effects).
 import { soundGain } from '../datamodel.js';
-import { isEffect, effectsOf, buildChain } from './soundfx.js';
+import { isEffect, effectsOf, buildChain, ambientPreset, ambientReverb } from './soundfx.js';
 
 const BUILTIN = { // Roblox's built-in character sounds -> our CC0 stand-ins (assets/sounds/README.md)
   'rbxasset://sounds/action_jump.mp3': 'jump', 'rbxasset://sounds/action_jump_land.mp3': 'land', 'rbxasset://sounds/uuhhh.mp3': 'death',
@@ -118,7 +118,7 @@ export class SoundPlayer {
     an.fftSize = 256;
     const fx = effectsOf(s), chain = fx.length ? buildChain(this.ctx, fx) : null;
     if (chain) { src.connect(chain.input); chain.output.connect(gain); } else src.connect(gain);
-    gain.connect(pan).connect(this.audio.master); gain.connect(an);
+    gain.connect(pan).connect(this.bus()); gain.connect(an);
     const from = Math.min(Math.max(P.TimePosition, start), end);
     if (P.Looped) src.start(0, from); else src.start(0, from, Math.max(0, end - from));
     const [g, p] = this.mix(s, L);
@@ -126,8 +126,20 @@ export class SoundPlayer {
     this.live.set(s, { src, gain, pan, an, chain, data: new Float32Array(an.fftSize), g, p });
     this.audio.log.push('sound:' + P.SoundId + (chain ? ' fx:' + chain.kinds.join(',') : ''));
   }
+  // Where every Sound goes: SoundService.AmbientReverb's reverb (runtime/soundfx.js ambientReverb), or straight to the mix.
+  bus() { return this.ambient ? this.ambient.input : this.audio.master; }
+  ambientSync() {
+    const svc = this.dm.services.SoundService, name = svc ? en(svc.props.AmbientReverb) : 'NoReverb', want = ambientPreset(name) ? name : null;
+    if ((this.ambient ? this.ambient.preset : null) === want) return;
+    if (this.ambient) this.ambient.stop();
+    this.ambient = want ? ambientReverb(this.ctx, want) : null;
+    if (this.ambient) this.ambient.output.connect(this.audio.master);
+    for (const e of this.live.values()) { e.pan.disconnect(); e.pan.connect(this.bus()); }
+    this.audio.log.push('ambient:' + (want || 'NoReverb'));
+  }
   // Each frame, after the DataModel's clocks moved.
   update() {
+    this.ambientSync();
     const L = this.listener();
     for (const [s] of this.live) if (s.destroyed || !s.props.Playing || !this.dm.inGame(s)) this.stop(s);
     for (const s of this.dm.playingSounds) {

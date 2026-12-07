@@ -4,6 +4,7 @@
 // Roblox's mapping from a property to its shader is unknown, the constants here
 // are ours, calibrated so a new Baseplate's values give the studio's judged look.
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { Vector3, Color3 } from '@babylonjs/core/Maths/math.js';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration.js';
 import { createSSAO } from './ssao.js';
@@ -92,6 +93,16 @@ export class LightingController {
     R.sun.intensity = P.Brightness * (day ? SUN_PER_BRIGHTNESS : MOON_PER_BRIGHTNESS) * fade;
     // A low sun is reddened by the long path through the air (ours: a blend by elevation).
     R.sun.diffuse = day ? Color3.Lerp(LOW_SUN_COLOR, SUN_COLOR, smooth(0.0, 0.35, sy)) : MOON_COLOR;
+    // ColorShift_Top and ColorShift_Bottom (classes/Lighting.yaml; Roblox's shader: Lamp0 on faces towards the sun or
+    // moon, Lamp1 on faces turned away, both times Brightness: mashup-research/ROBLOX_LIGHTING_2026-10-09.md §3d).
+    // UNSURE: Top added to the sun's own colour (black, the default, changes nothing). OURS: Bottom's light casts no
+    // shadow (Roblox's is under its voxel sun shadow) and is only made while it isn't black.
+    const top = lin(P.ColorShift_Top), bottom = lin(P.ColorShift_Bottom);
+    R.sun.diffuse = R.sun.diffuse.add(top);
+    if (bottom.r + bottom.g + bottom.b > 0) {
+      if (!this.under) { this.under = new DirectionalLight('colorShiftBottom', new Vector3(0, 1, 0), scene); this.under.specular = new Color3(0, 0, 0); }
+      this.under.direction.set(to[0], to[1], to[2]); this.under.diffuse = bottom; this.under.intensity = R.sun.intensity;
+    } else if (this.under) { this.under.dispose(); this.under = null; }
     R.sun.shadowEnabled = P.GlobalShadows;
     // ShadowSoftness (Realistic only, as Roblox documents): 0 hard, 1 soft, as the
     // light size of contact-hardening shadows (the scale is ours). Soft keeps the
@@ -117,8 +128,9 @@ export class LightingController {
       if (uk !== this.skyboxKey) { this.skyboxKey = uk; this.sky.skybox(urls).then(() => { if (this.skyboxKey === uk) { this.skyKey = null; this.dirty = true; this.update(); } }); }
     }
     const O = SP && SP.SkyboxOrientation, orientation = urls && O ? [O.x, O.y, O.z] : null;
-    const key = [sx, sy, sz, JSON.stringify(atmosphere), orientation].join(',');
-    if (this.sky && key !== this.skyKey) { this.skyKey = key; this.pending = this.sky.set([sx, sy, sz], [-sx, -sy, sz], { atmosphere, orientation }); }
+    const celestial = SP ? { shown: SP.CelestialBodiesShown, sun: SP.SunAngularSize, moon: SP.MoonAngularSize, stars: SP.StarCount } : null;
+    const key = [sx, sy, sz, JSON.stringify(atmosphere), orientation, JSON.stringify(celestial)].join(',');
+    if (this.sky && key !== this.skyKey) { this.skyKey = key; this.pending = this.sky.set([sx, sy, sz], [-sx, -sy, sz], { atmosphere, orientation, celestial }); }
 
     // Ambient: outdoors gets OutdoorAmbient (never less than Ambient); with
     // GlobalShadows off there's no indoors/outdoors and Ambient applies (docs).

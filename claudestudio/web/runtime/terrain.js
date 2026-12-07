@@ -86,6 +86,43 @@ vec4 terrainRefl = vReflectivityColor; terrainRefl.rg = terrainOrmV.bg;
 
 const FRICTION = 0.4; // UNSURE: one value for all terrain materials (Roblox's differ per material)
 
+// Terrain water's waves (classes/Terrain.yaml: WaterWaveSize "the maximum height of ... waves in studs", held to [0, 1];
+// WaterWaveSpeed "how many times ... waves will move up and down per minute", [0, 100]): the surface (faces turned up)
+// raised and lowered by two crossing swells, crest to trough WaterWaveSize, and its normals tilted to match. OURS: the
+// swells' shape, wavelengths (about 12 and 7 studs) and directions. Time: the DataModel's clock (fixed in tests).
+class WaterWaves extends MaterialPluginBase {
+  constructor(material, dm) { super(material, 'WaterWaves', 210, { WATER_WAVES: false }); Object.assign(this, { dm, size: 0, speed: 0 }); this._enable(true); }
+  set(size, speed) { const on = size > 0; if (on !== this.size > 0) this.markAllDefinesAsDirty(); this.size = size; this.speed = speed; }
+  prepareDefines(defines) { defines.WATER_WAVES = this.size > 0; }
+  getClassName() { return 'WaterWaves'; }
+  getUniforms() { return { ubo: [{ name: 'waterWave', size: 4, type: 'vec4' }], vertex: '#ifdef WATER_WAVES\nuniform vec4 waterWave;\n#endif\n' }; }
+  bindForSubMesh(ubo) { ubo.updateFloat4('waterWave', this.size, this.speed * 2 * Math.PI / 60, this.dm.clock || 0, 0); }
+  getCustomCode(type) {
+    if (type !== 'vertex') return null;
+    return {
+      CUSTOM_VERTEX_DEFINITIONS: `#ifdef WATER_WAVES
+        // The height of the swells at p (world x, z) and its slope (d/dx, d/dz).
+        vec3 waterSwell(vec2 p) {
+          float a = 0.5 * waterWave.x, w = waterWave.y * waterWave.z;
+          vec2 k1 = vec2(0.42, 0.29), k2 = vec2(-0.37, 0.78);
+          float s1 = dot(k1, p) + w, s2 = dot(k2, p) + 1.37 * w;
+          float h = a * (0.6 * sin(s1) + 0.4 * sin(s2));
+          vec2 g = a * (0.6 * cos(s1) * k1 + 0.4 * cos(s2) * k2);
+          return vec3(h, g);
+        }
+      #endif`,
+      CUSTOM_VERTEX_UPDATE_POSITION: `#ifdef WATER_WAVES
+        float waterUp = smoothstep(0.5, 0.9, normal.y);
+        vec3 waterS = waterSwell(positionUpdated.xz) * waterUp;
+        positionUpdated.y += waterS.x;
+      #endif`,
+      CUSTOM_VERTEX_UPDATE_NORMAL: `#ifdef WATER_WAVES
+        normalUpdated = normalize(mix(normalUpdated, vec3(-waterS.y, 1.0, -waterS.z), waterUp));
+      #endif`,
+    };
+  }
+}
+
 export class TerrainView {
   constructor(scene, dm, shadows) {
     Object.assign(this, { scene, dm, shadows });
@@ -100,6 +137,7 @@ export class TerrainView {
     });
     this.waterMat = new PBRMaterial('terrainWater', scene);
     this.waterMat.metallic = 0; this.waterMat.roughness = 0.08; this.waterMat.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; this.waterMat.backFaceCulling = false;
+    this.waves = new WaterWaves(this.waterMat, dm);
     dm.watch((inst, key) => { if (inst === this.terrain() && /^Water/.test(key)) this.waterLook(); });
     const step = () => this.update();
     scene.onBeforePhysicsObservable.add(step);
@@ -113,6 +151,10 @@ export class TerrainView {
     const P = t.props, c = P.WaterColor;
     this.waterMat.albedoColor = new Color3(c.r, c.g, c.b).toLinearSpace();
     this.waterMat.alpha = 1 - P.WaterTransparency;
+    // WaterReflectance: "how opaque the reflections ... are", 0 to 1: the sky's reflection on the water (the sun's
+    // highlight stays: OURS).
+    this.waterMat.environmentIntensity = Math.min(1, Math.max(0, +P.WaterReflectance));
+    this.waves.set(Math.min(1, Math.max(0, +P.WaterWaveSize || 0)), Math.min(100, Math.max(0, +P.WaterWaveSpeed || 0)));
   }
   /** Remesh the chunks changed since last time. */
   update() {

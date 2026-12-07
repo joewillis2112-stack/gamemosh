@@ -65,6 +65,7 @@ run --place places/constraints-lab.luau --scenario test/scenarios/constraints.mj
 run --noshots --scenario test/scenarios/lineforce.mjs
 run --noshots --scenario test/scenarios/alignorientation.mjs
 run --noshots --scenario test/scenarios/gravity.mjs
+run --noshots --scenario test/scenarios/neck.mjs
 run --scenario test/scenarios/adornments.mjs
 run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
@@ -142,6 +143,7 @@ run --phone --place places/leaderstats-lab.luau --scenario test/scenarios/leader
 run --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
 run --phone --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs
 run --scenario test/scenarios/skybox.mjs
+run --scenario test/scenarios/colorshift.mjs
 run --scenario test/scenarios/charmaker.mjs
 run --scenario test/scenarios/charmaker2.mjs
 run --phone --scenario test/scenarios/charmaker2.mjs

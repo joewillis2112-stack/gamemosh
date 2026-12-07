@@ -8,7 +8,8 @@
 //   GetMouseLocation in window pixels;
 // - MouseBehavior LockCenter: GetMouseLocation the centre, movement gives Delta and GetMouseDelta and turns the camera;
 //   Default again: movement doesn't turn it; MouseIconEnabled false hides the cursor;
-// - the camera's overrides: LockCurrentPosition while the right button is held, LockCenter in first person, restored.
+// - the camera's overrides: LockCurrentPosition while the right button is held, LockCenter in first person, restored;
+//   a GuiButton with Modal shown frees the mouse in first person.
 // phone:
 // - a touch in the view: InputBegan(Touch, not processed), TouchStarted, TouchMoved with Delta, TouchEnded; a quick one
 //   TouchTap and TouchTapInWorld; on the jump button: processed and JumpRequest; in the thumbstick zone: processed;
@@ -127,6 +128,15 @@ export default async function (t) {
     const after = await ask(`game:GetService("UserInputService").MouseBehavior.Name`);
     await t.eval(() => { const c = window.studio.camera; c.zoom = c.z = 0.5; }); await t.sim(2);
     const fp = await ask(`game:GetService("UserInputService").MouseBehavior.Name`);
+    // GuiButton.Modal: shown in first person, the mouse isn't locked (MouseBehavior stays LockCenter); hidden, it is again.
+    const locks = () => t.eval(() => [window.studio.input.wantsLock(), window.studio.input.turnsCamera()].join(' '));
+    const fpLock = await locks();
+    await run(`local g = Instance.new("ScreenGui") g.Name = "ModalGui" local b = Instance.new("TextButton") b.Name = "Shop" b.Modal = true b.Size = UDim2.fromOffset(100, 40) b.Parent = g g.Parent = game.Players.LocalPlayer.PlayerGui`); await t.sim(2);
+    const modalLock = await locks(), modalBehavior = await ask(`game:GetService("UserInputService").MouseBehavior.Name`);
+    await run(`game.Players.LocalPlayer.PlayerGui.ModalGui.Shop.Visible = false`); await t.sim(2);
+    const hiddenLock = await locks();
+    await run(`game.Players.LocalPlayer.PlayerGui.ModalGui:Destroy()`); await t.sim(1);
+    check(fpLock === 'true true' && modalLock === 'false false' && modalBehavior === 'LockCenter' && hiddenLock === 'true true', `GuiButton.Modal shown frees the mouse in first person (MouseBehavior still ${modalBehavior}); hidden, it locks again (${fpLock}; ${modalLock}; ${hiddenLock})`);
     await t.eval(() => { const c = window.studio.camera; c.zoom = c.z = 12; }); await t.sim(2);
     const back = await ask(`game:GetService("UserInputService").MouseBehavior.Name`);
     check(during === 'LockCurrentPosition' && after === 'Default' && fp === 'LockCenter' && back === 'Default', `the camera: LockCurrentPosition while the right button turns the view (${during}), then ${after}; LockCenter in first person (${fp}), then ${back}`);

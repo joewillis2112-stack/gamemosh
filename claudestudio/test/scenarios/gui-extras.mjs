@@ -6,7 +6,8 @@
 //   at once; TextFits;
 // - Interactable false: a button takes no clicks, GuiState NonInteractable; GuiState Hover and Press;
 // - the right button: MouseButton2Down, MouseButton2Up, MouseButton2Click, SecondaryActivated(InputObject);
-// - BorderMode Inset draws the border inside the box, Outline outside.
+// - BorderMode Inset draws the border inside the box, Outline outside;
+// - OpenTypeFeatures as CSS font-feature-settings, with OpenTypeFeaturesError; a Path2D drawn over its frame.
 import { PNG } from 'pngjs';
 
 export default async function (t) {
@@ -91,6 +92,28 @@ export default async function (t) {
   check(part.first === 'Hel' && part.left === full.left && part.tb === full.tb, `MaxVisibleGraphemes 3: "Hel" shows, where it was (left ${full.left} -> ${part.left}; TextBounds ${full.tb} -> ${part.tb})`);
   const fits = await t.eval(() => { const g = window.studio.dm.services.Players.props.LocalPlayer.children.find(c => c.ClassName === 'PlayerGui').children.find(c => c.props.Name === 'GX'); return [g.children.find(c => c.props.Name === 'Small').props.TextFits, g.children.find(c => c.props.Name === 'Typed').props.TextFits]; });
   check(fits[0] === false && fits[1] === true, `TextFits: false for text wider than its box, true when it fits (${fits})`);
+  // OpenTypeFeatures: the tags drawn as font-feature-settings (the browser lists them sorted); OpenTypeFeaturesError for a malformed or bracketed string.
+  const otf = async v => {
+    await run(`local l = game.Players.LocalPlayer.PlayerGui.GX.Typed l.OpenTypeFeatures = "${v}" print("otf", l.OpenTypeFeaturesError)`); await t.sim(2);
+    const css = await t.eval(() => { const s = window.studio, i = [...s.gui.els.keys()].find(i => i.props.Name === 'Typed'); return getComputedStyle(s.gui.els.get(i).el).fontFeatureSettings; });
+    return [css, (t.logs.filter(l => l.includes('[luau] otf')).pop() || '').replace(/^.*\[luau\] otf ?/, '')];
+  };
+  const o1 = await otf('zero, -liga, ss03'), o2 = await otf('zero[1:3]'), o3 = await otf('zer'), o4 = await otf('');
+  check(o1[0] === '"liga" 0, "ss03", "zero"' && o1[1] === '' && o2[1] === 'Partial feature enabling not supported.' && o3[1] === 'Failed to parse features.' && o2[0] === 'normal' && o4[0] === 'normal' && o4[1] === '', `OpenTypeFeatures drawn as font-feature-settings; its errors (${JSON.stringify([o1, o2, o3, o4])})`);
+  // Path2D: a red stroke 8 px thick across a white frame's middle, drawn over it (an SVG in the frame's box); hidden,
+  // gone; a scale position follows the frame's size.
+  await run(`local g = Instance.new("ScreenGui") g.Name = "PathGui" g.Parent = game.Players.LocalPlayer.PlayerGui
+    local f = Instance.new("Frame") f.Name = "Board" f.Position = UDim2.fromOffset(40, 300) f.Size = UDim2.fromOffset(200, 100) f.BackgroundColor3 = Color3.new(1, 1, 1) f.Parent = g
+    local p = Instance.new("Path2D") p.Name = "Line" p.Color3 = Color3.new(1, 0, 0) p.Thickness = 8 p.Parent = f
+    p:SetControlPoints({ Path2DControlPoint.new(UDim2.fromScale(0, 0.5)), Path2DControlPoint.new(UDim2.fromScale(1, 0.5)) })`); await t.sim(2);
+  const shotPx = async (x, y) => { const P = PNG.sync.read(await t.page.screenshot()), k = P.width / (await t.eval(() => innerWidth)), i = (Math.round(y * k) * P.width + Math.round(x * k)) * 4; return [P.data[i], P.data[i + 1], P.data[i + 2]]; };
+  const at = await t.eval(() => { const s = window.studio, f = [...s.gui.els.keys()].find(i => i.props.Name === 'Board'), a = f.props.AbsolutePosition, z = f.props.AbsoluteSize; return [a.x + z.x / 2, a.y + z.y / 2 + 58, a.y + z.y / 2 + 58 - 20]; }); // (+ the top inset)
+  const on = await shotPx(at[0], at[1]), off = await shotPx(at[0], at[2]);
+  await run(`game.Players.LocalPlayer.PlayerGui.PathGui.Board.Line.Visible = false`); await t.sim(2);
+  const hidden = await shotPx(at[0], at[1]);
+  await run(`game.Players.LocalPlayer.PlayerGui.PathGui:Destroy()`); await t.sim(1);
+  const red = c => c[0] > 200 && c[1] < 60 && c[2] < 60, white = c => c.every(v => v > 220);
+  check(red(on) && white(off) && white(hidden), `Path2D: drawn across its frame (${on}), not beside it (${off}); hidden, not drawn (${hidden})`);
   if (t.shot) await t.shot('gui-extras');
   if (fail.length) throw new Error(fail.length + ' failed');
 }

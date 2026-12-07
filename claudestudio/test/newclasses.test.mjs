@@ -221,6 +221,34 @@ check(said('ao2')[0] === '0.000,0.000,-1.000 0.000,1.000,0.000 0.000,1.000,0.000
 check((said('ao3')[0] || '').replace(/-0\.000/g, '0.000') === '0.707,0.707,0.000 0.000,0.000,-1.000 -0.707,0.707,0.000', `SecondaryAxis set: squared to PrimaryAxis, which stays; LookVector -(X x Y) (${said('ao3')[0]})`);
 check(said('ao4')[0] === '1, 2, 3 0.000,0.000,-1.000' && said('ao5')[0] === '0.000,0.000,-1.000 0, 0, 0', `LookAtPosition is CFrame's position; a CFrame set moves the views (${said('ao4')[0]}; ${said('ao5')[0]})`);
 check(/^CFrame(,CFrame)*,LookAtPosition(,LookAtPosition)*,PrimaryAxis(,PrimaryAxis)*,SecondaryAxis(,SecondaryAxis)*$/.test(said('ao6')[0] || ''), `each view fires its own changed signal (${said('ao6')[0]})`);
+// Path2D and Path2DControlPoint (classes/Path2D.yaml, datatypes/Path2DControlPoint.yaml), with offsets only (no layout
+// here: the parent's size is 0): a straight segment, a Bézier one worked out by hand, the methods' checks.
+run(`local f = Instance.new("Frame") f.Parent = workspace local p = Instance.new("Path2D") p.Parent = f
+local n = 0 p.ControlPointChanged:Connect(function() n += 1 end)
+print("pd1", p.Thickness, tostring(p.Color3), p.SelectedControlPoint, p.Closed, p.ZIndex, p.Visible, p.Transparency, p:GetMaxControlPoints(), #p:GetControlPoints())
+local function cp(x, y, lx, ly, rx, ry) return Path2DControlPoint.new(UDim2.fromOffset(x, y), UDim2.fromOffset(lx or 0, ly or 0), UDim2.fromOffset(rx or 0, ry or 0)) end
+local e = Path2DControlPoint.new() print("pd2", typeof(e), e.Position == UDim2.new(), e == Path2DControlPoint.new(), cp(1, 2) == cp(1, 2), cp(1, 2) == cp(1, 3), (pcall(function() e.Position = UDim2.new() end)), (pcall(Path2DControlPoint.new, 5)))
+print("pd3", (pcall(p.GetPositionOnCurve, p, 0.5)), p:GetLength())
+p:SetControlPoints({ cp(0, 0), cp(100, 0) })
+local m, tg = p:GetPositionOnCurve(0.5), p:GetTangentOnCurve(0.5)
+print("pd4", p:GetLength(), m.X.Offset, m.Y.Offset, tg.X, tg.Y, tostring(p:GetBoundingRect()))
+p:SetControlPoints({ cp(0, 0, 0, 0, 50, 0), cp(100, 100, 0, -50) })
+local b = p:GetPositionOnCurve(0.5) print("pd5", b.X.Offset, b.Y.Offset, p:GetPositionOnCurveArcLength(0).X.Offset, p:GetPositionOnCurveArcLength(1).Y.Offset)
+p:InsertControlPoint(3, cp(200, 100)) p:InsertControlPoint(9, cp(1, 1)) p:RemoveControlPoint(7) p:UpdateControlPoint(8, cp(1, 1))
+print("pd6", #p:GetControlPoints(), p:GetControlPoint(3).Position.X.Offset, (pcall(p.GetControlPoint, p, 9)), (pcall(p.InsertControlPoint, p, 1, "x")))
+p.SelectedControlPoint = 10 print("pd7", p.SelectedControlPoint, p.SelectedControlPointData == p:GetControlPoint(3), typeof(p.SelectedControlPointData))
+local many = {} for i = 1, 101 do many[i] = cp(i, 0) end print("pd8", (pcall(p.SetControlPoints, p, many)), #p:GetControlPoints())
+local q = p:Clone() print("pd9", #q:GetControlPoints(), q:GetControlPoint(3) == p:GetControlPoint(3))
+p:SetControlPoints({ cp(0, 0), cp(100, 0), cp(100, 100) }) local open = p:GetLength() p.Closed = true
+print("pd10", open, math.floor(p:GetLength() + 0.5))
+task.wait() print("pd11", n)`, 3);
+check(said('pd1')[0] === '1 0, 0, 0 1 false 1 true 0 100 0', `Path2D defaults; GetMaxControlPoints 100 (${said('pd1')[0]})`);
+check(said('pd2')[0] === 'Path2DControlPoint true true true false false false', `Path2DControlPoint: new() all zero; equal by value; read-only; parts must be UDim2s (${said('pd2')[0]})`);
+check(said('pd3')[0] === 'false 0' && said('pd4')[0] === '100 50 0 1 0 0, 0, 100, 0', `fewer than two points: the curve's queries error; a straight segment's length, middle, tangent, bounds (${said('pd3')[0]}; ${said('pd4')[0]})`);
+check(said('pd5')[0] === '69 31 0 100', `a Bézier segment through the tangents: B(0.5) = (68.75, 31.25); arc length's ends are the ends (${said('pd5')[0]})`);
+check(said('pd6')[0] === '3 200 false false' && said('pd7')[0] === '3 true Path2DControlPoint', `Insert, Remove, Update out of range only warn; GetControlPoint out of range errors; SelectedControlPoint clamped, SelectedControlPointData its point (${said('pd6')[0]}; ${said('pd7')[0]})`);
+check(said('pd8')[0] === 'false 3' && said('pd9')[0] === '3 true' && said('pd10')[0] === '200 341', `more than 100 points: an error; Clone keeps the points; Closed adds the closing segment (${said('pd8')[0]}; ${said('pd9')[0]}; ${said('pd10')[0]})`);
+check(said('pd11')[0] === '4', `ControlPointChanged fires once per change (two Sets, an Insert, a Set; the calls out of range change nothing) (${said('pd11')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

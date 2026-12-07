@@ -1,7 +1,8 @@
 // A Sky's own skybox (runtime/sky.js skybox, lighting.js; classes/Sky.yaml): six solid-colour faces, then the screen's
 // centre looking along each axis shows that face (below the horizon too) (the faces' directions are UNSURE: Ft along -Z, Rt +X, Up +Y, as
 // sky.js says); the environment light comes from it; SkyboxOrientation Y 90 turns it (Rt comes to -Z);
-// SkyboxBackContent is SkyboxBk; one face back to Roblox's built-in one gives our sky photo again.
+// SkyboxBackContent is SkyboxBk; one face back to Roblox's built-in one gives our sky photo again. First, on our photo:
+// SunAngularSize sizes the sun disc, StarCount the stars, and CelestialBodiesShown false hides both.
 import { PNG } from 'pngjs';
 export default async function (t) {
   const fail = [];
@@ -21,6 +22,28 @@ export default async function (t) {
   // (Dn looked at slantwise: below the horizon our photo's sky is the horizon's colour, here Ft's, so this tells them apart.)
   const DIRS = { Rt: [1, 0, 0], Lf: [-1, 0, 0], Up: [0, 1, 0], Dn: [0, -1, -0.5], Ft: [0, 0, -1], Bk: [0, 0, 1] };
   const look = async d => { await t.eval(([x, y, z]) => window.studio.vm.run('sb', `workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 3000, 0), Vector3.new(${x}, 3000 + ${y}, ${z}), ${y !== 0 ? 'Vector3.new(0, 0, -1)' : 'Vector3.yAxis'})`), d); await t.sim(1); await t.frames(2); return centre(); };
+  // The sun disc (CelestialBodiesShown, SunAngularSize) and the stars (StarCount), on our photo: the disc's width through
+  // the screen's centre looking at the sun (its saturated run), and the night sky's star pixels looking up.
+  const png = async () => PNG.sync.read(await t.page.screenshot());
+  const disc = async () => {
+    await t.eval(() => window.studio.vm.run('sb', 'workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 3000, 0), Vector3.new(0, 3000, 0) + game.Lighting:GetSunDirection())')); await t.sim(1); await t.frames(2);
+    const P = await png(), y = P.height >> 1, at = x => { const i = (y * P.width + x) * 4; return Math.min(P.data[i], P.data[i + 1], P.data[i + 2]) >= 250; };
+    let l = P.width >> 1, r = l; if (!at(l)) return 0; while (l > 0 && at(l - 1)) l--; while (r < P.width - 1 && at(r + 1)) r++; return r - l + 1;
+  };
+  const stars = async () => {
+    await look([0.3, 1, 0.2]);
+    const P = await png(); let n = 0; // (the middle of the screen: the GUI's buttons are white)
+    for (let y = P.height * 0.2 | 0; y < P.height * 0.8; y++) for (let x = P.width * 0.2 | 0; x < P.width * 0.8; x++) { const i = (y * P.width + x) * 4; if (P.data[i] + P.data[i + 1] + P.data[i + 2] > 240) n++; }
+    return n;
+  };
+  const sky = async src => { await run(`local s = game.Lighting:FindFirstChildOfClass("Sky") ${src}`); };
+  const d21 = await disc(); await sky('s.SunAngularSize = 42'); const d42 = await disc(); await sky('s.SunAngularSize = 21 s.CelestialBodiesShown = false'); const dOff = await disc();
+  check(d21 > 2 && Math.abs(d42 / d21 - 2) < 0.35 && dOff === 0, `the sun disc: twice as wide at SunAngularSize 42; none with CelestialBodiesShown false (${d21}, ${d42}, ${dOff} px)`);
+  await sky('s.CelestialBodiesShown = true game.Lighting.ClockTime = 0');
+  const s3000 = await stars(); await sky('s.StarCount = 6000'); const s6000 = await stars(); await sky('s.StarCount = 0'); const s0 = await stars();
+  await sky('s.CelestialBodiesShown = false s.StarCount = 3000'); const sOff = await stars();
+  check(s3000 > 20 && Math.abs(s6000 / s3000 - 2) < 0.5 && s0 === 0 && sOff === 0, `stars: twice as many at StarCount 6000, none at 0 or with CelestialBodiesShown false (${s3000}, ${s6000}, ${s0}, ${sOff} px)`);
+  await sky('s.CelestialBodiesShown = true game.Lighting.ClockTime = 14.5');
   const photo = await look(DIRS.Ft), sp0 = await t.eval(() => window.studio.scene.environmentTexture.sphericalPolynomial.x.asArray());
   await run(`local s = game.Lighting:FindFirstChildOfClass("Sky") ${Object.entries(urls).map(([k, u]) => `s.Skybox${k} = "${u}"`).join(' ')}
     print("cont", s.SkyboxBackContent.Uri == s.SkyboxBk, s.SkyboxBackContent.SourceType.Name, s.SkyboxOrientation)`);

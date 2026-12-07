@@ -1228,7 +1228,8 @@ const TEXT = {
   TextTransparency: ['number', 0], TextStrokeTransparency: ['number', 1], TextStrokeColor3: ['Color3', [0, 0, 0]], RichText: ['bool', false],
   LineHeight: ['number', 1], TextTruncate: ['Enum.TextTruncate', 'None'], TextBounds: ['Vector2', [0, 0]], // (TextBounds: runtime/gui.js measures it)
   // ContentText (read-only): Text as drawn (rich text tags gone). TextFits (read-only): TextBounds within the box (runtime/gui.js).
-  // MaxVisibleGraphemes: only the first that many show, laid out as if all did (-1: all). TextDirection, OpenTypeFeatures: kept.
+  // MaxVisibleGraphemes: only the first that many show, laid out as if all did (-1: all). TextDirection: kept.
+  // OpenTypeFeatures: drawn (runtime/gui.js, CSS font-feature-settings); OpenTypeFeaturesError says why not (openType).
   ContentText: ['string', 'Label'], TextFits: ['bool', false], MaxVisibleGraphemes: ['number', -1], TextDirection: ['Enum.TextDirection', 'Auto'], OpenTypeFeatures: ['string', ''], OpenTypeFeaturesError: ['string', ''],
   // FontFace and Font are one setting seen two ways (Roblox keeps them in step: DataModel.set).
   FontFace: ['Font', ['rbxasset://fonts/families/LegacyArial.json', 'Regular', 'Normal']],
@@ -1277,8 +1278,59 @@ defineClass('TextBox', 'GuiObject', {
     ReleaseFocus(self, submitted) { self.dm.releaseTextBox(self, !!submitted); return []; },
     IsFocused(self) { return [self.dm.focusedTextBox === self]; },
   },
-  events: ['Focused', 'FocusLost'],
+  events: ['Focused', 'FocusLost', 'ReturnPressedFromOnScreenKeyboard'],
 });
+// Path2D (classes/Path2D.yaml, datatypes/Path2DControlPoint.yaml): a 2D spline under a GuiObject, drawn by runtime/gui.js
+// in its parent's box. Its control points ride on inst.path2d as [Position, LeftTangent, RightTangent] UDim2s (saved:
+// placefile.js; Roblox keeps them in PropertiesSerialize). Luau's methods and the datatype are luau/lib_callbacks.h and
+// lib_raycast.h, over the __studioPath2D... calls here. UNSURE (the docs don't say): a tangent is an offset from its
+// point, the segment from point i to i + 1 a cubic Bézier through i's RightTangent and i + 1's LeftTangent; t runs
+// evenly over the segments; the tangent is a unit vector in pixels; GetBoundingRect is in the parent's pixels.
+defineClass('Path2D', 'GuiBase', {
+  props: { Closed: ['bool', false], Color3: ['Color3', [0, 0, 0]], SelectedControlPoint: ['number', 1], Thickness: ['number', 1], Transparency: ['number', 0], Visible: ['bool', true], ZIndex: ['number', 1] },
+  methods: {
+    ...Object.fromEntries(['GetBoundingRect', 'GetControlPoint', 'GetControlPoints', 'GetLength', 'GetMaxControlPoints', 'GetPositionOnCurve', 'GetPositionOnCurveArcLength', 'GetTangentOnCurve', 'GetTangentOnCurveArcLength', 'InsertControlPoint', 'RemoveControlPoint', 'SetControlPoints', 'UpdateControlPoint'].map(n => [n, () => []])),
+    __studioPath2DPoints(self) { return [(self.path2d || []).map(cp => cp.slice())]; },
+    __studioPath2DSetPoints(self, pts) {
+      const arr = v => v instanceof LuaTable ? v.list() : Array.isArray(v) ? v : []; // (a Luau table arrives as a LuaTable)
+      self.path2d = arr(pts).map(cp => { const a = arr(cp); return [0, 1, 2].map(i => a[i] instanceof UDim2 ? a[i] : new UDim2()); });
+      const n = self.path2d.length, sel = Math.min(Math.max(1, Math.trunc(self.props.SelectedControlPoint) || 1), Math.max(1, n));
+      if (sel !== self.props.SelectedControlPoint) self.dm.set(self, 'SelectedControlPoint', sel);
+      self.dm.notify(self, 'ControlPoints'); self.dm.fire(self, 'ControlPointChanged', []);
+      return [];
+    },
+    __studioPath2DCurve(self, what, t) { return [path2dCurve(self, what, +t || 0)]; },
+  },
+  events: ['ControlPointChanged'],
+});
+// The spline's segments in UDim2 parts [xs, xo, ys, yo] (Bézier is linear, so each part follows its own curve) and the
+// parent's size in pixels, to measure it.
+export function path2dSegments(inst) {
+  const pts = inst.path2d || [], par = inst.parent, S = par && par.props.AbsoluteSize, W = S ? S.x : 0, H = S ? S.y : 0;
+  const c = u => [u.xs, u.xo, u.ys, u.yo], add = (a, b) => a.map((v, i) => v + b[i]), segs = [];
+  const n = pts.length, count = n < 2 ? 0 : inst.props.Closed && n >= 3 ? n : n - 1;
+  for (let i = 0; i < count; i++) { const a = pts[i], b = pts[(i + 1) % n]; segs.push([c(a[0]), add(c(a[0]), c(a[2])), add(c(b[0]), c(b[1])), c(b[0])]); }
+  return { segs, W, H };
+}
+const bez = (s, u) => { const v = 1 - u; return s[0].map((_, k) => v * v * v * s[0][k] + 3 * v * v * u * s[1][k] + 3 * v * u * u * s[2][k] + u * u * u * s[3][k]); };
+const bezD = (s, u) => { const v = 1 - u; return s[0].map((_, k) => 3 * v * v * (s[1][k] - s[0][k]) + 6 * v * u * (s[2][k] - s[1][k]) + 3 * u * u * (s[3][k] - s[2][k])); };
+export function path2dCurve(inst, what, t) {
+  if (inst.dm.hooks.layoutNow) inst.dm.hooks.layoutNow();
+  const { segs, W, H } = path2dSegments(inst), px = q => [q[0] * W + q[1], q[2] * H + q[3]];
+  const at = (tt) => { const n = segs.length, x = Math.min(Math.max(tt, 0), 1) * n, i = Math.min(n - 1, Math.floor(x)); return [segs[i], x - i]; };
+  // Arc length: each segment measured in 32 steps; t of the whole length to a segment and its parameter.
+  const table = () => { const out = []; let L = 0; for (const s of segs) for (let k = 0; k <= 32; k++) { const p = px(bez(s, k / 32)); if (out.length && k > 0) L += Math.hypot(p[0] - out[out.length - 1].p[0], p[1] - out[out.length - 1].p[1]); out.push({ s, u: k / 32, L, p }); } return out; };
+  const byLength = tt => { const T = table(), want = Math.min(Math.max(tt, 0), 1) * T[T.length - 1].L; let j = T.findIndex(e => e.L >= want); if (j <= 0) return [T[0].s, T[0].u]; const a = T[j - 1], b = T[j]; if (a.s !== b.s) return [b.s, b.u]; const f = b.L > a.L ? (want - a.L) / (b.L - a.L) : 0; return [a.s, a.u + (b.u - a.u) * f]; };
+  const udim = q => new UDim2(q[0], Math.round(q[1]), q[2], Math.round(q[3]));
+  const tan = ([s, u]) => { const d = px(bezD(s, u)), l = Math.hypot(d[0], d[1]); return l > 1e-9 ? new V2(d[0] / l, d[1] / l) : new V2(); };
+  if (what === 'pos') return udim(bez(...at(t)));
+  if (what === 'posArc') return udim(bez(...byLength(t)));
+  if (what === 'tan') return tan(at(t));
+  if (what === 'tanArc') return tan(byLength(t));
+  if (what === 'length') { const T = table(); return T.length ? T[T.length - 1].L : 0; }
+  if (what === 'rect') { const T = table(); if (!T.length) return new Rect(); const xs = T.map(e => e.p[0]), ys = T.map(e => e.p[1]); return new Rect(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)); }
+  return null;
+}
 // Modifiers: children of a GuiObject that change how it's drawn or laid out.
 defineClass('UIComponent', 'UIBase', { creatable: false });
 defineClass('UIConstraint', 'UIComponent', { creatable: false });
@@ -3032,7 +3084,26 @@ defineClass('PathfindingService', 'Instance', {
 // (OURS, UNSURE: which is Part0, and the name, from memory). With no match it stays unattached (AddAccessory's page).
 // runtime/accessories.js places a worn one's parts each frame. Not yet: the legacy AttachmentPoint weld to the Head
 // (Hat), WrapLayer (layered clothing).
-defineClass('Accoutrement', 'Instance', { props: { AttachmentPoint: ['CFrame'] } });
+// Accoutrement (classes/Accoutrement.yaml): AttachmentPos, AttachmentRight, AttachmentUp and AttachmentForward are views of
+// AttachmentPoint (its position and its X, Y and -Z columns; not saved: the API dump). Hat: the old kind (deprecated),
+// welded by AttachmentPoint when its Handle has no Attachment to match (attachAccessory).
+defineClass('Accoutrement', 'Instance', { props: { AttachmentPoint: ['CFrame'], AttachmentPos: ['Vector3', [0, 0, 0]], AttachmentRight: ['Vector3', [1, 0, 0]], AttachmentUp: ['Vector3', [0, 1, 0]], AttachmentForward: ['Vector3', [0, 0, -1]] } });
+defineClass('Hat', 'Accoutrement', {});
+const ACCOUTREMENT_VIEWS = new Set(['AttachmentPos', 'AttachmentRight', 'AttachmentUp', 'AttachmentForward']);
+function accoutrementViews(cf) { const m = cf.m; return { AttachmentPos: new V3(cf.x, cf.y, cf.z), AttachmentRight: new V3(m[3], m[6], m[9]), AttachmentUp: new V3(m[4], m[7], m[10]), AttachmentForward: new V3(-m[5], -m[8], -m[11]) }; }
+// A view set: its position, or one axis exact and the others squared to it (Right keeps Up; Up and Forward keep Right).
+function accoutrementPoint(cf, key, v) {
+  if (key === 'AttachmentPos') return cf.withPosition(v.x, v.y, v.z);
+  const n = a => { const l = Math.hypot(...a); return l > 1e-9 ? a.map(c => c / l) : null; }, cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const cur = accoutrementViews(cf), arr = u => [u.x, u.y, u.z], given = n(arr(v));
+  if (!given) return cf;
+  let x, y;
+  if (key === 'AttachmentRight') { x = given; const u = arr(cur.AttachmentUp), d = u[0] * x[0] + u[1] * x[1] + u[2] * x[2]; y = n(u.map((c, i) => c - x[i] * d)) || n(cr([0, 0, 1], x)) || [0, 1, 0]; }
+  else if (key === 'AttachmentUp') { y = given; const r = arr(cur.AttachmentRight), d = r[0] * y[0] + r[1] * y[1] + r[2] * y[2]; x = n(r.map((c, i) => c - y[i] * d)) || n(cr(y, [0, 0, 1])) || [1, 0, 0]; }
+  else { const z = given.map(c => -c), r = arr(cur.AttachmentRight), d = r[0] * z[0] + r[1] * z[1] + r[2] * z[2]; x = n(r.map((c, i) => c - z[i] * d)) || n(cr([0, 1, 0], z)) || [1, 0, 0]; y = cr(z, x); }
+  const z = cr(x, y);
+  return new CF([cf.x, cf.y, cf.z, x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]);
+}
 defineClass('Accessory', 'Accoutrement', { props: { AccessoryType: ['Enum.AccessoryType', 'Unknown'] } });
 export function attachAccessory(dm, model, acc) {
   const handle = acc.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart'));
@@ -3060,7 +3131,20 @@ export function attachAccessory(dm, model, acc) {
     placeAccessory(dm, acc);
     return w;
   }
-  return null;
+  // No Attachment to match (an old Hat, or a Handle without one): the Handle welded to the Head by AttachmentPoint, at the
+  // Head's HatAttachment, else the top of the Head (UNSURE: the old behaviour, from classic hat givers: AttachmentPos
+  // (0, -0.25, 0) raises the hat a quarter stud).
+  const head = model.children.find(c => c.props.Name === 'Head' && isA(c.ClassName, 'BasePart'));
+  if (!head || handle.children.some(c => c.ClassName === 'Attachment')) return null;
+  const hat = head.children.find(c => c.ClassName === 'Attachment' && c.props.Name === 'HatAttachment');
+  const w = dm.create('Weld');
+  dm.set(w, 'Name', 'AccessoryWeld'); dm.set(w, 'C0', acc.props.AttachmentPoint || new CF()); dm.set(w, 'C1', hat ? hat.props.CFrame : new CF([0, head.props.Size.y / 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]));
+  dm.set(w, 'Part0', handle); dm.set(w, 'Part1', head);
+  const hc = handle.props.CFrame.inverse();
+  acc.worn = { weld: w, handle, offsets: new Map(accessoryParts(acc).map(p => [p, hc.mul(p.props.CFrame)])) };
+  dm.setParent(w, handle);
+  placeAccessory(dm, acc);
+  return w;
 }
 export const accessoryParts = acc => { const out = []; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart')) out.push(c); walk(c); } }; walk(acc); return out; };
 // A worn accessory's parts where its weld holds them: the Handle at Part1 * C1 * C0:Inverse(), the rest kept where they
@@ -4365,6 +4449,7 @@ export class DataModel {
       const world = key === 'WorldCFrame' ? value : key === 'WorldPosition' ? w.withPosition(value.x, value.y, value.z) : CF.fromOrientation(w.x, w.y, w.z, value.x, value.y, value.z);
       return this.place(inst, 'CFrame', this.attachmentParentCF(inst).inverse().mul(world));
     }
+    if (ACCOUTREMENT_VIEWS.has(key) && isA(inst.ClassName, 'Accoutrement')) { if (value instanceof V3) this.set(inst, 'AttachmentPoint', accoutrementPoint(inst.props.AttachmentPoint || new CF(), key, value)); return; }
     if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key)) { if (value instanceof V3) this.place(inst, 'CFrame', alignCFrame(inst.props.CFrame || new CF(), key, value)); return; }
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation' || key === 'Rotation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
@@ -4372,6 +4457,9 @@ export class DataModel {
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView') && typeof value === 'number') { const V = inst.props.ViewportSize; return this.set(inst, 'FieldOfView', fovFrom(key, value, V.x, V.y)); }
     if (inst.ClassName === 'Camera' && key === 'CameraType' && enumName(value) !== 'Scriptable' && inst.roll) { inst.roll = 0; this.notify(inst, 'Roll'); }
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') for (const k of ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius']) this.set(inst, k, value);
+    if (key === 'OpenTypeFeatures' && 'OpenTypeFeaturesError' in inst.props) { const e = openType(value).error; if (inst.props.OpenTypeFeaturesError !== e) { inst.props.OpenTypeFeaturesError = e; this.notify(inst, 'OpenTypeFeaturesError'); this.fire(inst, 'Changed', ['OpenTypeFeaturesError']); } }
+    if (inst.ClassName === 'Path2D' && key === 'SelectedControlPoint') value = Math.min(Math.max(1, Math.trunc(+value) || 1), Math.max(1, (inst.path2d || []).length)); // ("clamped to the range [1, number of control points]")
+    if (inst.ClassName === 'Path2D' && key === 'Thickness') value = Math.min(100, Math.max(0, +value || 0)); // ("clamped to the range [0, 100]")
     if (inst.ClassName === 'Humanoid' && key === 'Health') value = Math.min(Math.max(value, 0), inst.props.MaxHealth); // as Roblox clamps it
     if (inst.ClassName === 'TrussPart' && key === 'Size' && value instanceof V3) value = trussSize(value); // 2 x 2 x n
     if (inst.ClassName === 'Lighting' && (key === 'ClockTime' || key === 'TimeOfDay')) {
@@ -4483,6 +4571,7 @@ export class DataModel {
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
     if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key) && inst.props.CFrame) inst.props[key] = alignViews(inst.props.CFrame)[key];
+    if (ACCOUTREMENT_VIEWS.has(key) && isA(inst.ClassName, 'Accoutrement') && inst.props.AttachmentPoint) inst.props[key] = accoutrementViews(inst.props.AttachmentPoint)[key];
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
@@ -4639,6 +4728,7 @@ export class DataModel {
       const c = new Instance(this, i.ClassName);
       for (const [k, v] of Object.entries(i.props)) c.props[k] = v instanceof V3 ? new V3(v.x, v.y, v.z) : v instanceof C3 ? new C3(v.r, v.g, v.b) : v;
       if (i.attributes) c.attributes = new Map(i.attributes);
+      if (i.path2d) c.path2d = i.path2d.map(cp => cp.slice()); // (a Path2D's control points)
       if (i.tags) for (const t of i.tags) this.addTag(c, t); // (outside the DataModel: no signals yet)
       map.set(i, c);
       for (const ch of i.children) if (ch.props.Archivable) { const cc = copy(ch); cc.parent = c; c.children.push(cc); }
@@ -4949,6 +5039,21 @@ const ASSEMBLY_READS = new Set(['CFrame', 'Position', 'Orientation', 'Rotation',
 // A part's mass, as World's bodies have it (runtime/world.js): density x the shape's own volume.
 // ContentText (TextLabel's docs): Text as drawn. With RichText its tags go (<br /> a new line), comments too, and its
 // escapes (&lt; &gt; &quot; &apos; &amp;) are read.
+// A text object's OpenTypeFeatures (classes/TextLabel.yaml): comma-separated feature tags ("zero", "ss03"; "-liga" off,
+// "aalt=2"), as CSS font-feature-settings, or the error OpenTypeFeaturesError reports ("Failed to parse features.",
+// "Partial feature enabling not supported."). OURS: every well-formed tag is applied (Roblox applies "a supported subset"
+// and names the rest "Unsupported feature: <tag>"; the docs don't list it).
+export function openType(str) {
+  const items = String(str || '').split(',').map(x => x.trim()).filter(Boolean), css = [];
+  for (const it of items) {
+    if (/\[/.test(it)) return { css: '', error: 'Partial feature enabling not supported.' };
+    const m = /^([+-]?)([A-Za-z0-9]{4})(?:=(\d+|on|off))?$/.exec(it);
+    if (!m) return { css: '', error: 'Failed to parse features.' };
+    const v = m[1] === '-' || m[3] === 'off' ? 0 : m[3] && m[3] !== 'on' ? +m[3] : 1;
+    css.push(`"${m[2]}" ${v}`);
+  }
+  return { css: css.join(', '), error: '' };
+}
 export function contentText(text, rich) {
   text = String(text);
   if (!rich) return text;
@@ -4996,8 +5101,10 @@ export function serviceClasses() { return Object.values(CLASSES).filter(c => c.s
 export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable: c.creatable, service: c.service, base: c.base } : null; }
 // Members only Studio (and the editor here) may touch: PluginSecurity in Roblox's API dump. A script that reads or writes
 // one gets Roblox's kind of error (UNSURE: its exact words).
-const STUDIO_ONLY = new Set(['MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial']);
-const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial']); // (readable by scripts, written only by Studio)
+// (Workspace's kill plane: "can be read by scripts, but can only be set by plugins, the command bar, or the properties
+// window in Studio": classes/Workspace.yaml.)
+const STUDIO_ONLY = new Set(['MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
+const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 

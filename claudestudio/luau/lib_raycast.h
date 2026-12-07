@@ -300,6 +300,30 @@ ContentMT.__tostring = function(self) local d = ContentData[self] return d[1] ==
 ContentMT.__eq = function(a, b) local x, y = ContentData[a], ContentData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
 lib.Content = Content
 
+-- Path2DControlPoint (datatypes/Path2DControlPoint.yaml): a Path2D's control point, its Position, LeftTangent and
+-- RightTangent (UDim2s; new() all {0, 0}, {0, 0}); immutable; equal when all three are. It reaches the engine as its
+-- three UDim2s (lib_callbacks.h's Path2D methods).
+local CPData = setmetatable({}, { __mode = "k" })
+local CPMT = locked({ __type = "Path2DControlPoint" })
+local Path2DControlPoint = {}
+local function cpPart(v, what)
+  if v == nil then return UDim2.new() end
+  if typeof(v) ~= "UDim2" then error("Path2DControlPoint.new: " .. what .. " must be a UDim2", 3) end
+  return v
+end
+function Path2DControlPoint.new(p, l, r)
+  local c = setmetatable({}, CPMT) CPData[c] = { cpPart(p, "Position"), cpPart(l, "LeftTangent"), cpPart(r, "RightTangent") } return c
+end
+CPMT.__index = function(self, k)
+  local d = CPData[self]
+  if k == "Position" then return d[1] elseif k == "LeftTangent" then return d[2] elseif k == "RightTangent" then return d[3] end
+  error(tostring(k) .. " is not a valid member of Path2DControlPoint", 2)
+end
+CPMT.__newindex = function(_, k) error(tostring(k) .. " cannot be assigned to", 2) end
+CPMT.__tostring = function(self) local d = CPData[self] return "{" .. tostring(d[1]) .. "}, {" .. tostring(d[2]) .. "}, {" .. tostring(d[3]) .. "}" end -- (OURS: the format)
+CPMT.__eq = function(a, b) local x, y = CPData[a], CPData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
+lib.Path2DControlPoint = Path2DControlPoint
+
 -- SharedTable (datatypes/SharedTable.yaml): a table for Parallel Luau's Actors to share (one VM here, so shared by
 -- reference). Keys: strings, or whole numbers in [0, 2^32); values: booleans, numbers, vectors, strings, SharedTables
 -- or other datatypes (not tables or functions; SharedTable.new turns a table's tables into SharedTables). Distinct
@@ -370,7 +394,14 @@ lib.isSharedTable = isST
 
 -- Mouse.UnitRay (classes/Mouse.yaml): "a unit Ray pointing toward the mouse's 3D position", from the camera: its Origin's
 -- position along its LookVector. nil for anything that isn't a Mouse (the binding then looks the name up as usual).
-function lib.UnitRay(self)
+-- Path2D.SelectedControlPoint's point (classes/Path2D.yaml: "a read-only computed property"; with no points, a
+-- default Path2DControlPoint). The binding asks for both names here.
+function lib.UnitRay(self, key)
+  if key == "SelectedControlPointData" then
+    if not self:IsA("Path2D") then return nil end
+    local t = self:__studioPath2DPoints()[self.SelectedControlPoint]
+    return t and Path2DControlPoint.new(t[1], t[2], t[3]) or Path2DControlPoint.new()
+  end
   if not self:IsA("Mouse") then return nil end
   local o = self.Origin
   return Ray.new(o.Position, o.LookVector)

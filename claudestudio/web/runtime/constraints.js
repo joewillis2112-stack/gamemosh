@@ -545,7 +545,12 @@ export class Constraints {
       else {
         const want = clampLen(scale(e, R), Math.max(0, P.MaxVelocity));
         f = scale(sub(want, vrel), M.m * R).map((x, i) => x + hold[i]);
-        f = en(P.ForceLimitMode) === 'PerAxis' ? f.map((x, i) => Math.max(-[P.MaxAxesForce.x, P.MaxAxesForce.y, P.MaxAxesForce.z][i], Math.min([P.MaxAxesForce.x, P.MaxAxesForce.y, P.MaxAxesForce.z][i], x))) : clampLen(f, Math.max(0, P.MaxForce));
+        if (en(P.ForceLimitMode) === 'PerAxis') {
+          // MaxAxesForce along the world's axes, or along an attachment's (ForceRelativeTo: classes/AlignPosition.yaml).
+          const rel = en(P.ForceRelativeTo), F = rel === 'Attachment0' ? X : rel === 'Attachment1' && w1 ? axes(w1) : null, lim = [P.MaxAxesForce.x, P.MaxAxesForce.y, P.MaxAxesForce.z];
+          const loc = (F ? [dot(f, F.x), dot(f, F.y), dot(f, F.z)] : f).map((x, i) => Math.max(-Math.abs(lim[i]), Math.min(Math.abs(lim[i]), x)));
+          f = F ? [0, 1, 2].map(i => F.x[i] * loc[0] + F.y[i] * loc[1] + F.z[i] * loc[2]) : loc;
+        } else f = clampLen(f, Math.max(0, P.MaxForce));
       }
       this.push(A, f, at, dt);
       if (P.ReactionForceEnabled && B) this.push(B, scale(f, -1), goal, dt);

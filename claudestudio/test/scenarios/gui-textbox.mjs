@@ -8,7 +8,7 @@
 // - typing sets Text as it goes (Text's change fires per keystroke);
 // - desktop: while a box has focus, W doesn't move the character (the same W after it lets go does),
 //   Enter submits (FocusLost true), Escape lets go without submitting and doesn't open the menu,
-//   a click on the 3D view lets go (FocusLost false);
+//   a click on the 3D view lets go (FocusLost false); a phone's return key fires ReturnPressedFromOnScreenKeyboard first;
 // - ClearTextOnFocus empties the box when it gains focus; TextEditable off keeps the text as it is;
 //   MultiLine takes Enter as a new line and keeps the focus; CaptureFocus from a button's script
 //   focuses the code box; ReleaseFocus(true) from a script submits.
@@ -32,6 +32,9 @@ export default async function (t) {
   const lost = () => logs().filter(l => l.startsWith('lost'));
   const pos = () => t.eval(() => { const p = window.studio.player.footPosition; return [p.x, p.z]; });
 
+  // ReturnPressedFromOnScreenKeyboard: only a touch device's return key (its on-screen keyboard's).
+  await luau('for _, b in game.Players.LocalPlayer.PlayerGui.Form.Panel:GetChildren() do if b:IsA("TextBox") then b.ReturnPressedFromOnScreenKeyboard:Connect(function() print("osk", b.Name) end) end end');
+  const osk = () => logs().filter(l => l.startsWith('osk'));
   await luau('local b = Instance.new("TextBox") print("defaults", b.Text, b.ClearTextOnFocus, b.TextEditable, b.MultiLine, b.PlaceholderText == "", b.PlaceholderColor3, b.Active, b:IsFocused())');
   const dl = logs().find(l => l.startsWith('defaults'));
   check(dl === 'defaults TextBox true true false true 0.5, 0.5, 0.5 true false', `Instance.new defaults (${dl})`);
@@ -69,6 +72,7 @@ export default async function (t) {
     check(Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.01 && await text('Name') === 'Adaw', `W while typing types a w and doesn't move the character (moved ${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(3)})`);
     await kb.press('Enter'); await t.sim(2);
     check(lost().includes('lost Name true Adaw') && await focusedName() === null && !(await fieldOf('Name')).has, `Enter submits: FocusLost(true) and the field lets go (${lost()})`);
+    check(!osk().length, `a keyboard's Enter isn't the on-screen keyboard's: no ReturnPressedFromOnScreenKeyboard (${osk()})`);
     const c = await pos();
     await kb.down('KeyW'); await t.sim(30, 'live'); await kb.up('KeyW'); await t.sim(2, 'live');
     const d = await pos();
@@ -110,6 +114,11 @@ export default async function (t) {
     const vb = await t.eval(() => [innerWidth * 0.85, innerHeight * 0.6]); // right of the form
     await tap(vb[0], vb[1]); await t.sim(2);
     check(lost().includes('lost Name false Ada') && await focusedName() === null, `a tap on the 3D view lets go (FocusLost false) (${lost()})`);
+    // The on-screen keyboard's return key: ReturnPressedFromOnScreenKeyboard, then FocusLost(true).
+    await tap(nb.x + 60, nb.y + 22); await t.page.waitForTimeout(60); await t.sim(2);
+    await kb.press('Enter'); await t.sim(2);
+    const order = logs().filter(l => l.startsWith('osk') || l.startsWith('lost Name true'));
+    check(order[0] === 'osk Name' && order[1] === 'lost Name true Ada' && await focusedName() === null, `its return key: ReturnPressedFromOnScreenKeyboard, then FocusLost(true) (${order})`);
   }
   await t.page.mouse.move(phone ? 380 : 1200, phone ? 830 : 700);
   await t.sim(2); await t.frames(2);

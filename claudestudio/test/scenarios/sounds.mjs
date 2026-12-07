@@ -2,7 +2,8 @@
 // plays through Web Audio (a source started; the audio log), and ends (Ended) on the DataModel's clock; under a part 20
 // studs from the camera with RollOffMinDistance 10 its gain is Volume x 0.5 (Inverse), and a SoundGroup's Volume
 // multiplies it; a Roblox asset id is never fetched (never loads, never plays); PlayOnRemove plays a copy once; its
-// SoundEffects and its SoundGroup's play in Priority order.
+// SoundEffects and its SoundGroup's play in Priority order; PitchShift changes a tone's pitch by Octave;
+// SoundService.AmbientReverb's FMOD presets ring as long as their decay.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -58,6 +59,38 @@ export default async function (t) {
   await run(`workspace.Quiet.ReverbSoundEffect.Enabled = false`); await t.sim(3);
   const c2 = await chain();
   check(c2 === 'EqualizerSoundEffect,EchoSoundEffect', `disabled, an effect drops out of the restarted chain (${c2})`);
+  // PitchShift: a 440 Hz tone rendered offline through the effect (runtime/soundfx.js) at Octave 2, 0.5 and 1: its
+  // pitch by zero crossings over the second half second (after the first sweeps).
+  const pitch = await t.eval(async () => {
+    const { buildChain } = await import('./runtime/soundfx.js'), out = {};
+    for (const k of [2, 0.5, 1]) {
+      const ctx = new OfflineAudioContext(1, 48000, 48000), osc = ctx.createOscillator(); osc.frequency.value = 440;
+      const ch = buildChain(ctx, [{ ClassName: 'PitchShiftSoundEffect', props: { Octave: k, Enabled: true } }]);
+      osc.connect(ch.input); ch.output.connect(ctx.destination); osc.start();
+      const d = (await ctx.startRendering()).getChannelData(0);
+      let z = 0; for (let i = 24001; i < 48000; i++) if (d[i - 1] < 0 && d[i] >= 0) z++;
+      out[k] = z * 2; // (crossings up per half second, per second)
+    }
+    return out;
+  });
+  check(Math.abs(pitch[2] - 880) < 30 && Math.abs(pitch[0.5] - 220) < 15 && Math.abs(pitch[1] - 440) < 4, `PitchShift Octave 2, 0.5, 1: the tone at 880, 220, 440 Hz (${JSON.stringify(pitch)})`);
+  // SoundService.AmbientReverb: FMOD's presets over every Sound. A click rendered offline through each: its tail between
+  // 0.3 and 0.6 s (Room's 0.4 s decay is gone by then; Cave's 2.9 s and Hangar's 10 s aren't, Hangar's the longer).
+  const tails = await t.eval(async () => {
+    const { ambientReverb } = await import('./runtime/soundfx.js'), out = {};
+    for (const name of ['Room', 'Cave', 'Hangar']) {
+      const ctx = new OfflineAudioContext(2, 48000, 48000), b = ctx.createBuffer(1, 48, 48000); b.getChannelData(0).fill(1);
+      const src = ctx.createBufferSource(); src.buffer = b; const r = ambientReverb(ctx, name);
+      src.connect(r.input); r.output.connect(ctx.destination); src.start();
+      const d = (await ctx.startRendering()).getChannelData(0); let e = 0; for (let i = 14400; i < 28800; i++) e += d[i] * d[i];
+      out[name] = Math.sqrt(e / 14400);
+    }
+    return out;
+  });
+  await run(`game:GetService("SoundService").AmbientReverb = Enum.ReverbType.Cave`); await t.sim(3);
+  const amb = await t.eval(() => window.studio.audio.log.filter(x => x.startsWith('ambient:')));
+  check(tails.Cave > 5 * tails.Room && tails.Hangar > tails.Cave && amb.pop() === 'ambient:Cave', `AmbientReverb: a tail as long as the preset's decay (rms 0.3-0.6 s: ${JSON.stringify(tails)}); set, every Sound goes through it (${amb})`);
+  await run(`game:GetService("SoundService").AmbientReverb = Enum.ReverbType.NoReverb`); await t.sim(2);
   await run(`workspace.Box.Wind:Stop()`); await t.sim(3);
   check(!(await t.eval(() => [...window.studio.soundPlayer.live.keys()].some(s => s.props.Name === 'Wind'))), 'Stop takes it off the mixer');
   if (fail.length) throw new Error(fail.length + ' failed');

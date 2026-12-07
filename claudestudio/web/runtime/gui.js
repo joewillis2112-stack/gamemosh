@@ -20,7 +20,7 @@
 // - an Active GuiObject takes the pointer (it "will sink input to 3D space"); every GuiObject under the pointer hears
 //   InputBegan/Changed/Ended and MouseEnter/Leave/Moved (runtime/input.js, through hitTest).
 // Where Roblox leaves a choice open (hover tint amounts), the value is ours.
-import { V2, EnumItem, isA, contentText, pagesOf, methodOf } from '../datamodel.js';
+import { V2, EnumItem, isA, contentText, pagesOf, methodOf, openType, path2dSegments } from '../datamodel.js';
 import { ease } from '../tween.js';
 
 import { PlayerList } from './playerlist.js';
@@ -78,6 +78,7 @@ export class Gui {
       '\n.cs-hittest .cs-gui{pointer-events:auto !important}'; // GetGuiObjectsAtPosition: every drawn GuiObject hit-tested
     document.head.appendChild(st);
     this.els = new Map(); // instance -> { el, text, cache }
+    this.paths = new Map(); // a Path2D -> { el, path } (its SVG)
     // SurfaceGuis lay out in their own layer (below the billboards): drawn over the page by a CSS 3D transform
     // when AlwaysOnTop, else into an image for their face's texture (runtime/surfaces.js), with an invisible
     // copy over the face to take clicks when they're in PlayerGui. sgScale: image pixels per canvas pixel.
@@ -213,6 +214,7 @@ export class Gui {
     const fb = this.dm.focusedTextBox;
     if (fb && (!seen.has(fb) || !this.shown(fb))) this.dm.releaseTextBox(fb, false);
     for (const [inst, e] of this.els) if (!seen.has(inst)) { e.el.remove(); this.els.delete(inst); }
+    for (const [inst, e] of this.paths) if (!seen.has(inst)) { e.el.remove(); this.paths.delete(inst); }
     if (this.dm.focusedTextBox) this.syncFocus(); // focused before it was first drawn (CaptureFocus on a new box)
     this.playerList.update(W, H, this.small, this.dm.coreGui.PlayerList);
     this.hotbar.update(W, H, this.small, this.dm.coreGui.Backpack !== false);
@@ -531,7 +533,28 @@ export class Gui {
       if (c.ClassName === 'ScrollingFrame') this.scrollLayout(c, e, r, ax + x * k, ay + y * k, seen, k * s);
       else if (c.ClassName === 'ViewportFrame') this.viewportImage(c, e); // (its GuiObjects aren't drawn)
       else this.layoutChildren(c, e.el, r.w, r.h, ax + x * k, ay + y * k, seen, k * s);
+      for (const p of c.children) if (p.ClassName === 'Path2D') this.path2d(p, e.el, r.w, r.h, seen);
     }
+  }
+  // A Path2D (datamodel.js path2dSegments): an SVG stroke over its parent's box, in its Color3, Transparency and
+  // Thickness (pixels), above the parent's children by ZIndex (OURS: square ends and joins; a UIGradient child isn't
+  // drawn on it yet).
+  path2d(inst, parentEl, w, h, seen) {
+    seen.add(inst);
+    let e = this.paths.get(inst);
+    if (!e) {
+      const NS = 'http://www.w3.org/2000/svg', el = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+      el.setAttribute('class', 'cs-path2d'); path.setAttribute('fill', 'none'); el.appendChild(path);
+      Object.assign(el.style, { position: 'absolute', left: '0px', top: '0px', overflow: 'visible', pointerEvents: 'none' });
+      e = { el, path }; this.paths.set(inst, e);
+    }
+    if (e.el.parentNode !== parentEl) parentEl.appendChild(e.el);
+    const P = inst.props, { segs } = path2dSegments(inst), px = q => `${(q[0] * w + q[1]).toFixed(2)} ${(q[2] * h + q[3]).toFixed(2)}`;
+    const d = segs.map((sg, i) => (i ? '' : `M ${px(sg[0])} `) + `C ${px(sg[1])} ${px(sg[2])} ${px(sg[3])}`).join(' ') + (P.Closed && segs.length > 2 ? ' Z' : '');
+    Object.assign(e.el.style, { width: w + 'px', height: h + 'px', zIndex: String(P.ZIndex), display: P.Visible && segs.length ? 'block' : 'none' });
+    e.path.setAttribute('d', d);
+    e.path.setAttribute('stroke', css(P.Color3, 1 - Math.min(1, Math.max(0, P.Transparency))));
+    e.path.setAttribute('stroke-width', String(Math.min(100, Math.max(0, P.Thickness))));
   }
 
   // UIPageLayout: its pages (pagesOf: the visible GuiObject siblings in SortOrder) side by side along FillDirection, each
@@ -1087,6 +1110,7 @@ export class Gui {
     if (P.TextScaled) size = this.fitText(text, font, Math.max(0, r.w - pad[1] - pad[3]), Math.max(0, r.h - pad[0] - pad[2]), min, max);
     else if (lim) size = Math.min(max, Math.max(min, size));
     set('font', font.replace('SIZE', size));
+    set('fontFeatureSettings', openType(P.OpenTypeFeatures).css || 'normal');
     set('color', css(placeholder ? P.PlaceholderColor3 : P.TextColor3, 1 - P.TextTransparency));
     set('whiteSpace', wrap ? 'pre-wrap' : 'pre');
     set('overflowWrap', wrap ? 'anywhere' : 'normal');
@@ -1165,7 +1189,12 @@ export class Gui {
     el.addEventListener('input', () => { if (this.dm.focusedTextBox === tb) this.dm.set(tb, 'Text', el.value); });
     el.addEventListener('keydown', ev => {
       ev.stopPropagation(); // the game's keys stay out while typing
-      if (ev.key === 'Enter' && !multi && !ev.isComposing) { ev.preventDefault(); this.dm.releaseTextBox(tb, true); }
+      if (ev.key === 'Enter' && !multi && !ev.isComposing) {
+        ev.preventDefault();
+        // On a touch device the return key is the on-screen keyboard's (classes/TextBox.yaml), fired before FocusLost (OURS: the order).
+        if (this.dm.service('UserInputService').props.TouchEnabled) this.dm.fire(tb, 'ReturnPressedFromOnScreenKeyboard', []);
+        this.dm.releaseTextBox(tb, true);
+      }
       else if (ev.key === 'Escape') { ev.preventDefault(); this.dm.releaseTextBox(tb, false); }
     });
     el.addEventListener('keyup', ev => ev.stopPropagation());

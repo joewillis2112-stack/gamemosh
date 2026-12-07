@@ -396,7 +396,7 @@ static int inst_index(lua_State* L) {
     if (!strcmp(key, "WaitForChild")) { lua_getref(L, waitforchild_ref); return 1; }
     if (!strcmp(key, "Raycast")) { lua_getref(L, raycast_ref); return 1; }
     if (!strcmp(key, "ViewportPointToRay")) { lua_getref(L, vp2ray_ref); return 1; }
-    if (!strcmp(key, "UnitRay")) { lua_getref(L, unitray_ref); lua_pushvalue(L, 1); lua_call(L, 1, 1); if (!lua_isnil(L, -1)) return 1; lua_pop(L, 1); } // (a Mouse's; else the name as usual)
+    if (!strcmp(key, "UnitRay") || !strcmp(key, "SelectedControlPointData")) { lua_getref(L, unitray_ref); lua_pushvalue(L, 1); lua_pushstring(L, key); lua_call(L, 2, 1); if (!lua_isnil(L, -1)) return 1; lua_pop(L, 1); } // (a Mouse's, a Path2D's; else the name as usual)
     if (!strcmp(key, "ScreenPointToRay")) { lua_getref(L, sp2ray_ref); return 1; }
     if (!strcmp(key, "GetWaypoints")) { lua_getref(L, getwaypoints_ref); return 1; }
     js_index(h, key);
@@ -1318,6 +1318,7 @@ end)";
         lua_getfield(L0, -1, "Ray"); lua_setglobal(L0, "Ray");
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");
         lua_getfield(L0, -1, "Content"); lua_setglobal(L0, "Content");
+        lua_getfield(L0, -1, "Path2DControlPoint"); lua_setglobal(L0, "Path2DControlPoint");
         lua_getfield(L0, -1, "SharedTable"); lua_setglobal(L0, "SharedTable");
         lua_getfield(L0, -1, "GetWaypoints"); getwaypoints_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "PathWaypoint"); lua_setglobal(L0, "PathWaypoint");

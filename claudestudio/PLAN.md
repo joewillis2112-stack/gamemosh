@@ -761,6 +761,26 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - TorsionSpringConstraint: the secondary axes turned together, with Stiffness, Damping, MaxTorque and CurrentAngle. Measured against the critically damped curve: 48.8° after 0.25 s, from 60°.
         - Not yet: its limit cone.
         - Scenario: lineforce.
+    - [Studio] **Batch 5 (2026-12-07): properties nothing read, and Path2D.** Found with the new `tools/unread-props.mjs` (members that exist but do nothing):
+      - **Sky:** SunAngularSize and MoonAngularSize size the discs (OURS: in proportion to the defaults' 1.1 and 1.6 degree radii), StarCount the stars' density, CelestialBodiesShown false hides all three (an Atmosphere's glare stays). In skybox.
+      - **Humanoid.RequiresNeck:** the character dies once its Neck Motor6D is removed or disconnected (Head:Destroy(), Neck.Part1 = nil). Scenario: neck.
+      - **Workspace.FallHeightEnabled** false turns off the kill plane; it and FallenPartsDestroyHeight are set only in Studio, so scripts can read them, not write them. In neck and humanoid-events.
+      - **GuiButton.Modal:** shown while the mouse is locked (first person, a script's lock), the mouse is freed unless the right button is down; MouseBehavior keeps its value. In input.
+      - **TextLabel/TextButton/TextBox.OpenTypeFeatures** as CSS font-feature-settings, with OpenTypeFeaturesError's three messages. OURS: every well-formed tag applies. In gui-extras.
+      - **Lighting.ColorShift_Top** adds to the sun's colour; **ColorShift_Bottom** lights the faces turned away from the sun (Roblox's shader's Lamp1). UNSURE: Top's mixing. OURS: Bottom's light casts no shadow. Scenario: colorshift.
+      - **PitchShiftSoundEffect.Octave:** a delay-line pitch shifter (two swept delays, crossfaded). **SoundService.AmbientReverb:** FMOD's 23 presets (values from the fmod-oxide crate's list) over every Sound: early delay, decay, diffusion, density, high cut, wet level. In sounds.
+      - **AlignPosition.ForceRelativeTo:** per-axis force limits along an attachment's axes. In alignorientation.
+      - **Path2D** and **Path2DControlPoint:** the spline under a GuiObject, drawn as an SVG stroke over it; every method; SelectedControlPoint and SelectedControlPointData; saved with the place and cloned. UNSURE: tangents as offsets from their point, t even over the segments, tangents as unit pixel vectors, GetBoundingRect in the parent's pixels, and the limit (100 or 50: the docs give both). In newclasses (Luau) and gui-extras (drawn).
+      - **Not done:** RopeConstraint WinchForce and WinchResponsiveness (the winch is a hard length; a force-limited one needs a motor); RodConstraint LimitAngle0/1; Terrain water look; part surfaces (Studs); the gamepad and VR members.
+    - [Studio] **Batch 4 (2026-12-07):**
+      - **Sky's own skybox:** SkyboxBk, Dn, Ft, Lf, Rt and Up (all six loadable: Roblox's built-in rbxasset:// faces keep our photo) are sampled into the one cube that draws and lights the scene, still graded by the time of day. SkyboxOrientation turns it (Y first, then X, then Z). Below the horizon a skybox shows its own Dn face. The `...Content` views; SunTextureId and MoonTextureId are kept. Scenario: skybox.
+        - UNSURE: the faces' directions (Ft along -Z, Rt +X, Up's bottom edge meeting Ft) and which way a positive SkyboxOrientation turns. Needs one look in Roblox Studio with six coloured faces.
+        - OURS: a SkyboxOrientation change re-grades the whole sky (as the sun moving does), and the sun and moon stay put.
+      - **Workspace.Gravity** now reaches Havok, the player, NPCs and JumpPower's height (read each frame; it was a fixed 196.2). Scenario: gravity.
+      - **AlignOrientation:** PrimaryAxis, SecondaryAxis and LookAtPosition are views of CFrame (not saved, as in the API dump); PrimaryAxisPerpendicular and PrimaryAxisLookAt; the old Parallel and Perpendicular names. Scenario: alignorientation; the views in `test/newclasses.test.mjs`.
+        - UNSURE: LookAtPosition stored as CFrame's position (the dump saves only CFrame), and AlignType holding without PrimaryAxisOnly.
+      - **TextBox.ReturnPressedFromOnScreenKeyboard:** a touch device's return key, before FocusLost(true). In gui-textbox (phone).
+      - **Not gaps:** BasePlayerGui:GetGuiObjectsAtPosition (PlayerGui and StarterGui have it); LayerCollector.InputSinkEnabled is scriptable but has no creator-docs entry, so it is left out until it does.
     - [Studio] **Batch 3 (2026-12-07; suite 54 green, on main at `c3b14ad`):**
       - **Ray crosses the binding** (tag 27, both ways): RayValue; Mouse.UnitRay; events can pass rays.
       - **DragDetector** (`runtime/dragdetectors.js`):

@@ -125,7 +125,7 @@ export class Npcs {
       e.body.update(dt);
       e.events.step(e.char, e.hum); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
       if (!e.dead) e.events.touches(e.char, e.hum, e.root, others);
-      if (!e.dead && e.char.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(e.hum, 'Health', 0); // fell out of the world
+      if (!e.dead && this.dm.workspace.props.FallHeightEnabled !== false && e.char.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(e.hum, 'Health', 0); // fell out of the world
     }
   }
 

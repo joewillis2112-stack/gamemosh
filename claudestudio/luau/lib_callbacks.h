@@ -90,6 +90,59 @@ end
 -- Methods written here replace the engine's stubs of the same name (binding.cpp inst_index).
 lib.methods = {}
 
+-- Path2D (classes/Path2D.yaml): its control points kept by the engine as UDim2 triples (datamodel.js, which also works
+-- out the curve). GetControlPoint errors out of range; Insert, Remove and Update warn ("Throws a warning"); at most
+-- GetMaxControlPoints (100: its docs; Insert's and Set's say 50, UNSURE) or an error; the curve's queries need two points.
+local MAX_PATH_POINTS = 100
+local function cpParts(v, name)
+  if typeof(v) ~= "Path2DControlPoint" then error(name .. ": expected a Path2DControlPoint, got " .. typeof(v), 3) end
+  return { v.Position, v.LeftTangent, v.RightTangent }
+end
+local function pathPoints(self) local out = {} for i, t in ipairs(self:__studioPath2DPoints()) do out[i] = Path2DControlPoint.new(t[1], t[2], t[3]) end return out end
+local function pathPut(self, list, name) local raw = {} for i, c in ipairs(list) do raw[i] = cpParts(c, name) end self:__studioPath2DSetPoints(raw) end
+function lib.methods.GetControlPoints(self) member(self, "Path2D", "GetControlPoints") return pathPoints(self) end
+function lib.methods.GetMaxControlPoints(self) member(self, "Path2D", "GetMaxControlPoints") return MAX_PATH_POINTS end
+function lib.methods.GetControlPoint(self, i)
+  member(self, "Path2D", "GetControlPoint") local all = pathPoints(self)
+  if type(i) ~= "number" or all[i] == nil then error("GetControlPoint: index " .. tostring(i) .. " is out of bounds", 2) end
+  return all[i]
+end
+function lib.methods.SetControlPoints(self, list)
+  member(self, "Path2D", "SetControlPoints")
+  if type(list) ~= "table" then error("SetControlPoints: expected an array of Path2DControlPoint", 2) end
+  if #list > MAX_PATH_POINTS then error("SetControlPoints: at most " .. MAX_PATH_POINTS .. " control points", 2) end
+  pathPut(self, list, "SetControlPoints")
+end
+function lib.methods.InsertControlPoint(self, i, cp)
+  member(self, "Path2D", "InsertControlPoint") cpParts(cp, "InsertControlPoint") local all = pathPoints(self)
+  if type(i) ~= "number" or i < 1 or i > #all + 1 or i ~= math.floor(i) then warn("InsertControlPoint: index " .. tostring(i) .. " is out of bounds") return end
+  if #all >= MAX_PATH_POINTS then error("InsertControlPoint: at most " .. MAX_PATH_POINTS .. " control points", 2) end
+  table.insert(all, i, cp) pathPut(self, all, "InsertControlPoint")
+end
+function lib.methods.RemoveControlPoint(self, i)
+  member(self, "Path2D", "RemoveControlPoint") local all = pathPoints(self)
+  if type(i) ~= "number" or all[i] == nil then warn("RemoveControlPoint: index " .. tostring(i) .. " is out of bounds") return end
+  table.remove(all, i) pathPut(self, all, "RemoveControlPoint")
+end
+function lib.methods.UpdateControlPoint(self, i, cp)
+  member(self, "Path2D", "UpdateControlPoint") cpParts(cp, "UpdateControlPoint") local all = pathPoints(self)
+  if type(i) ~= "number" or all[i] == nil then warn("UpdateControlPoint: index " .. tostring(i) .. " is out of bounds") return end
+  all[i] = cp pathPut(self, all, "UpdateControlPoint")
+end
+local function pathCurve(self, name, what, t)
+  member(self, "Path2D", name)
+  if #self:__studioPath2DPoints() < 2 then error(name .. ": the Path2D needs at least 2 control points", 3) end
+  if type(t) ~= "number" then error(name .. ": t must be a number", 3) end
+  return self:__studioPath2DCurve(what, t)
+end
+function lib.methods.GetPositionOnCurve(self, t) return pathCurve(self, "GetPositionOnCurve", "pos", t) end
+function lib.methods.GetPositionOnCurveArcLength(self, t) return pathCurve(self, "GetPositionOnCurveArcLength", "posArc", t) end
+function lib.methods.GetTangentOnCurve(self, t) return pathCurve(self, "GetTangentOnCurve", "tan", t) end
+function lib.methods.GetTangentOnCurveArcLength(self, t) return pathCurve(self, "GetTangentOnCurveArcLength", "tanArc", t) end
+function lib.methods.GetLength(self) member(self, "Path2D", "GetLength") return self:__studioPath2DCurve("length", 0) end
+function lib.methods.GetBoundingRect(self) member(self, "Path2D", "GetBoundingRect") return self:__studioPath2DCurve("rect", 0) end
+
+
 -- RunService:BindToRenderStep(name, priority, fn) / UnbindFromRenderStep(name): each frame, "during PreRender", the
 -- bound functions run in priority order ("The lower this number, the sooner"; OURS: equal priorities in binding order,
 -- and a name bound again replaces the earlier binding). An error in one is reported and the rest still run.

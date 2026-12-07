@@ -80,5 +80,26 @@ export default async function (t) {
     for (let k = 0; k < d.length; k += 4) { d[k] = 255; d[k + 1] = 235; d[k + 2] = 0; d[k + 3] = 255; } o.update(d); });
   const matte = await peak();
   check(glossy > matte + 25, `roughness from the maps: Glacier's highlight (peak ${glossy}) over the same slab at one roughness (${matte})`);
+  // WaterReflectance: the sky's reflection on the water, 0 to 1 (held there).
+  const refl = await E(async () => { const S = window.studio, T = S.dm.workspace.children.find(c => c.ClassName === 'Terrain'), out = [];
+    for (const v of [0.25, 3, 1]) { S.dm.set(T, 'WaterReflectance', v); out.push(S.world.terrain.waterMat.environmentIntensity); } return out; });
+  check(JSON.stringify(refl) === '[0.25,1,1]', `WaterReflectance sets the water's reflection, held to 1 (${refl})`);
+  // WaterWaveSize and WaterWaveSpeed (held to [0, 1] and [0, 100]): looking down at the pool, its surface moves over
+  // half a second with waves, and stays still without.
+  await E(() => window.studio.vm.run('wave', 'local c = workspace.CurrentCamera c.CameraType = Enum.CameraType.Scriptable c.CFrame = CFrame.lookAt(Vector3.new(24, 20, -40), Vector3.new(24, 2, -48))'));
+  const { PNG } = await import('pngjs');
+  const moved = async () => {
+    await t.sim(1); await t.frames(2);
+    const a = PNG.sync.read(await t.page.screenshot()); await t.sim(30); await t.frames(2); const b = PNG.sync.read(await t.page.screenshot());
+    let n = 0; const W = a.width, H = a.height;
+    for (let y = H * 0.35 | 0; y < H * 0.65; y++) for (let x = W * 0.35 | 0; x < W * 0.65; x++) { const i = (y * W + x) * 4; if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]) > 12) n++; }
+    return n;
+  };
+  const wv = await E(() => { const S = window.studio, T = S.dm.workspace.children.find(c => c.ClassName === 'Terrain'); S.dm.set(T, 'WaterWaveSize', 3); S.dm.set(T, 'WaterWaveSpeed', 500); const w = S.world.terrain.waves; return [w.size, w.speed]; });
+  const live = await moved();
+  await E(() => { const S = window.studio, T = S.dm.workspace.children.find(c => c.ClassName === 'Terrain'); S.dm.set(T, 'WaterWaveSize', 0); });
+  const still = await moved();
+  await E(() => { const S = window.studio, T = S.dm.workspace.children.find(c => c.ClassName === 'Terrain'); S.dm.set(T, 'WaterWaveSize', 0.15); S.dm.set(T, 'WaterWaveSpeed', 10); });
+  check(JSON.stringify(wv) === '[1,100]' && live > 200 && still < live / 20, `waves: held to [0, 1] and [0, 100] (${wv}); the surface moves with them (${live} px changed), not without (${still})`);
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
 }

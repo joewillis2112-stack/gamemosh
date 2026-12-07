@@ -15,7 +15,9 @@
 //   (OURS: SideChain isn't followed).
 // - Distortion: soft clipping, harder as Level rises (0: none).
 // - Tremolo: the volume dips by Depth for Duty of each period, Frequency times a second.
-// - PitchShift: not applied yet (OURS: pitch without speed needs a granular shifter); the sound passes through.
+// - PitchShift: Octave (0.5 to 2) times the pitch, the speed kept: two delay lines whose delay sweeps at a steady rate
+//   (a falling delay raises the pitch: 1 - its rate), each faded in and out over its 0.1 s sweep and half a sweep
+//   apart, so their sum is the sound at the new pitch (OURS: the classic delay-line shifter; sweep and fades ours).
 const db = v => Math.pow(10, v / 20);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, Number.isFinite(+v) ? +v : a));
 
@@ -23,7 +25,7 @@ export const isEffect = cls => KINDS.has(cls);
 const KINDS = new Map([
   ['ReverbSoundEffect', reverb], ['EchoSoundEffect', echo], ['EqualizerSoundEffect', equalizer], ['ChorusSoundEffect', (c) => modulated(c, false)],
   ['FlangeSoundEffect', (c) => modulated(c, true)], ['CompressorSoundEffect', compressor], ['DistortionSoundEffect', distortion],
-  ['TremoloSoundEffect', tremolo], ['PitchShiftSoundEffect', passThrough],
+  ['TremoloSoundEffect', tremolo], ['PitchShiftSoundEffect', pitchShift],
 ]);
 
 /** The effects a Sound plays through, in order. */
@@ -171,4 +173,50 @@ function tremolo(ctx) {
   return { input: g, output: g, update, stop() { try { osc.stop(); } catch { /* stopped */ } osc.disconnect(); } };
 }
 
-function passThrough(ctx) { const g = ctx.createGain(); return { input: g, output: g, update() {} }; }
+// SoundService.AmbientReverb (classes/SoundService.yaml): "a preset available in the FMOD sound engine" over every Sound.
+// FMOD's presets (decay ms, early delay ms, diffusion %, density %, high cut Hz, wet dB; from FMOD's reverb presets as
+// the fmod-oxide crate lists them, src/core/reverb_presets.rs), drawn with this file's reverb: the early delay before
+// it, the high cut on its wet part (OURS: HF decay ratio, the late delay and the early/late mix aren't followed).
+const AMBIENT = {
+  GenericReverb: [1500, 7, 100, 100, 14500, -8], PaddedCell: [170, 1, 100, 100, 160, -7.8], Room: [400, 2, 100, 100, 6050, -9.4],
+  Bathroom: [1500, 7, 100, 60, 2900, 0.5], LivingRoom: [500, 3, 100, 100, 160, -19], StoneRoom: [2300, 12, 100, 100, 7800, -8.5],
+  Auditorium: [4300, 20, 100, 100, 5850, -11.7], ConcertHall: [3900, 20, 100, 100, 5650, -9.8], Cave: [2900, 15, 100, 100, 20000, -11.3],
+  Arena: [7200, 20, 100, 100, 4500, -9.6], Hangar: [10000, 20, 100, 100, 3400, -7.4], CarpettedHallway: [300, 2, 100, 100, 500, -24],
+  Hallway: [1500, 7, 100, 100, 7800, -5.5], StoneCorridor: [270, 13, 100, 100, 9000, -6], Alley: [1500, 7, 100, 100, 8300, -9.8],
+  Forest: [1500, 162, 79, 100, 760, -12.3], City: [1500, 7, 50, 100, 4050, -26], Mountains: [1500, 300, 27, 100, 1220, -24],
+  Quarry: [1500, 61, 100, 100, 3400, -5], Plain: [1500, 179, 21, 100, 1670, -28], ParkingLot: [1700, 8, 100, 100, 20000, -19.5],
+  SewerPipe: [2800, 14, 80, 60, 3400, 1.2], UnderWater: [1500, 7, 100, 100, 500, 7],
+};
+export const ambientPreset = name => AMBIENT[name] || null;
+/** The ambient reverb for one preset name: { input, output, preset, stop() } (the sound unchanged plus the reverb). */
+export function ambientReverb(ctx, name) {
+  const [decay, early, diffusion, density, cut, wet] = AMBIENT[name];
+  const n = dryWet(ctx), pre = ctx.createDelay(1), conv = ctx.createConvolver(), lp = ctx.createBiquadFilter();
+  n.input.connect(pre).connect(conv).connect(lp).connect(n.wet); // (the early delay, the reverb, its high cut)
+  pre.delayTime.value = early / 1000; lp.type = 'lowpass'; lp.frequency.value = Math.min(cut, ctx.sampleRate / 2 - 1);
+  n.dry.gain.value = 1; n.wet.gain.value = db(wet);
+  conv.buffer = impulse(ctx, clamp(decay / 1000, 0.1, 20), density / 100, diffusion / 100);
+  return { input: n.input, output: n.output, preset: name, stop() { n.input.disconnect(); n.output.disconnect(); pre.disconnect(); conv.disconnect(); lp.disconnect(); } };
+}
+
+const SWEEP = 0.1; // seconds per sweep of a delay line
+function pitchShift(ctx) {
+  const input = ctx.createGain(), output = ctx.createGain(), rate = ctx.sampleRate, n = Math.round(SWEEP * rate);
+  // One sweep's ramp (0 to 1) and its fade (sin², so two half a sweep apart add to 1), looped.
+  const ramp = ctx.createBuffer(1, n, rate), fade = ctx.createBuffer(1, n, rate), r = ramp.getChannelData(0), f = fade.getChannelData(0);
+  for (let i = 0; i < n; i++) { r[i] = i / n; f[i] = Math.sin(Math.PI * i / n) ** 2; }
+  const lines = [0, 0.5].map(phase => {
+    const delay = ctx.createDelay(SWEEP * 1.1), gain = ctx.createGain(), depth = ctx.createGain(), src = ctx.createBufferSource(), win = ctx.createBufferSource();
+    src.buffer = ramp; win.buffer = fade; src.loop = win.loop = true;
+    gain.gain.value = 0; src.connect(depth).connect(delay.delayTime); win.connect(gain.gain);
+    input.connect(delay).connect(gain).connect(output);
+    const at = ctx.currentTime + 0.01, off = phase * SWEEP; src.start(at, off); win.start(at, off);
+    return { delay, depth, src, win };
+  });
+  const update = P => {
+    const k = clamp(P.Octave ?? 1.25, 0.5, 2);
+    // Up: the delay falls from (k - 1) x SWEEP to 0; down: it rises from 0 to (1 - k) x SWEEP.
+    for (const l of lines) { l.depth.gain.value = k >= 1 ? -(k - 1) * SWEEP : (1 - k) * SWEEP; l.delay.delayTime.value = k >= 1 ? (k - 1) * SWEEP : 0; }
+  };
+  return { input, output, update, stop() { for (const l of lines) { for (const s of [l.src, l.win]) { try { s.stop(); } catch { /* stopped */ } s.disconnect(); } l.delay.disconnect(); } } };
+}

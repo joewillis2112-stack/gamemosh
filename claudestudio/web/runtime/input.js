@@ -224,7 +224,17 @@ export class Input {
     return this.at;
   }
   // The browser's pointer is locked for a script's lock or first person, not for the right-drag (OURS).
-  wantsLock() { const b = this.behavior(); return b !== 'Default' && !(this.override === 'LockCurrentPosition' && b === 'LockCurrentPosition' && this.saved === 'Default'); }
+  wantsLock() { const b = this.behavior(); return b !== 'Default' && !this.modalFree && !(this.override === 'LockCurrentPosition' && b === 'LockCurrentPosition' && this.saved === 'Default'); }
+  // GuiButton.Modal (classes/GuiButton.yaml): "If true while the GUI element is visible, the mouse will not be locked
+  // unless the right mouse button is down." MouseBehavior keeps its value; only the lock lets go (OURS: looked at once a
+  // frame, and only while something locks the mouse).
+  modalShown() {
+    const pl = this.dm.service('Players').props.LocalPlayer, pg = pl && pl.children.find(c => c.ClassName === 'PlayerGui');
+    if (!pg) return false;
+    const shown = i => { for (let p = i; p; p = p.parent) { if (p === pg) return true; if (p.props.Visible === false || (p.ClassName === 'ScreenGui' && p.props.Enabled === false)) return false; } return false; };
+    const walk = i => { for (const c of i.children) { if (c.props.Modal === true && 'AutoButtonColor' in c.props && shown(c)) return true; if (walk(c)) return true; } return false; };
+    return walk(pg);
+  }
   turnsCamera() { return this.wantsLock() && !(this.camSync && this.camSync.scriptable()); }
   lock() {
     if (!this.canvas.requestPointerLock) return;
@@ -254,6 +264,9 @@ export class Input {
     if (firstPerson) this.setOverride('LockCenter');
     else if (this.controls.rmbDown) this.setOverride('LockCurrentPosition');
     else this.restore();
+    const free = this.behavior() !== 'Default' && !this.controls.rmbDown && this.modalShown();
+    if (free !== !!this.modalFree) { this.modalFree = free; this.applyBehavior(); }
+    else if (free && document.pointerLockElement === this.canvas) document.exitPointerLock(); // (a lock granted late)
     this.lastMove = this.frameMove; this.frameMove = [0, 0];
     if (this.mouse) this.mouse.pin = this.behavior() === 'Default' ? null : this.mouseAt();
     if (!this.out && this.hovered) this.hoverAt(...this.mouseAt(), false); // (the GUI changed under a still mouse)

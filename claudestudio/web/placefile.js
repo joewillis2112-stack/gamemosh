@@ -21,7 +21,7 @@ const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'Replicate
 const DERIVED = new Set(['Position', 'Orientation', 'Rotation', 'BrickColor', 'Font']);
 // A Model's WorldPivot is its bounding box's centre until a script sets it: saved only once set. BodyColors' BrickColor
 // views are their Color3s; a script's Disabled is its Enabled turned over; a text object's FontSize is a view of its TextSize, a UICorner's CornerRadius of its corners; an AlignOrientation's axes and LookAtPosition of its CFrame.
-const derived = (inst, k) => (k === 'Disabled' && 'RunContext' in inst.props) || (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (inst.ClassName === 'AlignOrientation' && (k === 'PrimaryAxis' || k === 'SecondaryAxis' || k === 'LookAtPosition')) || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
+const derived = (inst, k) => (k === 'Disabled' && 'RunContext' in inst.props) || (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (inst.ClassName === 'AlignOrientation' && (k === 'PrimaryAxis' || k === 'SecondaryAxis' || k === 'LookAtPosition')) || (/^Attachment(Pos|Right|Up|Forward)$/.test(k) && 'AttachmentPoint' in inst.props) || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
   || (DERIVED.has(k) && (k === 'BrickColor' ? 'Color' in inst.props : k === 'Font' ? 'FontFace' in inst.props : !!inst.props.CFrame));
 function fontsAfterLoad(inst, props) {
   if ('RunContext' in inst.props) inst.props.Disabled = !inst.props.Enabled; // (a script's Disabled: Enabled turned over)
@@ -88,6 +88,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function extras(inst, n) {
   if (inst.attributes && inst.attributes.size) n.attributes = [...inst.attributes].map(([k, v]) => { const ty = attributeType(v); return [k, ty, encode(ty, v, new Map())]; });
   if (inst.tags && inst.tags.size) n.tags = [...inst.tags];
+  if (inst.path2d && inst.path2d.length) n.path2d = inst.path2d.map(cp => cp.map(u => [u.xs, u.xo, u.ys, u.yo])); // (a Path2D's control points)
   return n;
 }
 function loadExtras(dm, inst, n) {
@@ -98,6 +99,7 @@ function loadExtras(dm, inst, n) {
     } catch { /* a value the type refuses is left out */ }
   }
   for (const t of n.tags || []) dm.addTag(inst, t);
+  if (Array.isArray(n.path2d)) inst.path2d = n.path2d.map(cp => cp.map(u => new UDim2(...u)));
 }
 
 /** The place file (a JSON-ready object) for a DataModel. */

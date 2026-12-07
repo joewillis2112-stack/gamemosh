@@ -88,6 +88,7 @@ export class Players {
     this.beforeSpawn && this.beforeSpawn(); // (the page puts the body back as the place gives it)
     this.endTouches();
     this.removed = false;
+    this.neck = null; // (the old body going isn't a broken neck)
     const old = player.props.Character;
     if (old && !old.destroyed) { this.dm.fire(player, 'CharacterRemoving', [old]); this.dm.destroy(old); }
     const model = this.dm.create('Model');
@@ -117,6 +118,7 @@ export class Players {
     // StarterCharacterScripts go into the new character.
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterCharacterScripts'), model);
     this.model = model; this.humanoid = hum; this.root = root;
+    this.neck = (function find(i) { for (const c of i.children) { if (c.ClassName === 'Motor6D' && c.props.Name === 'Neck') return c; const f = find(c); if (f) return f; } return null; })(model);
     this.dead = false; this.respawnAt = null; this.regenAt = null;
     const { foot, yaw, at } = this.spawnPoint(player);
     this.char.respawn(foot, yaw);
@@ -163,12 +165,22 @@ export class Players {
     }
     // The character's BodyColors recolour its body (a generated one: Character.setColors).
     if (this.body && inst === this.body.bodyColors && /Color3$/.test(key)) { const c = inst.props[key]; this.char.setColors({ [key.slice(0, -6)]: [c.r, c.g, c.b] }); return; }
+    // RequiresNeck (classes/Humanoid.yaml): the character dies once its Neck Motor6D is removed or disconnected "even
+    // momentarily": looked at on every change to the joint, or a part it joins leaving (Head:Destroy()).
+    if (this.neck && !this.dead && (inst === this.neck ? key === 'Part0' || key === 'Part1' || key === 'Parent' : key === 'Parent' && (inst === this.neck.props.Part0 || inst === this.neck.props.Part1))) this.checkNeck();
     if (inst !== this.humanoid) return;
     if (key === 'Health') {
       this.dm.fire(inst, 'HealthChanged', [inst.props.Health]);
       if (inst.props.Health <= 0 && !this.dead && !(inst.stateDisabled && inst.stateDisabled.has('Dead'))) this.die(); // (SetStateEnabled(Dead, false) keeps it alive)
     }
     if (key === 'ForceDead' && !this.dead) { inst.forceDead = false; this.die(); } // ChangeState(Dead)
+  }
+
+  // The Neck still joining two parts of the character (Part0, Part1 and the joint itself inside it).
+  checkNeck() {
+    const n = this.neck, h = this.humanoid, m = this.model, inside = i => { for (let p = i; p; p = p.parent) if (p === m) return true; return false; };
+    if (!h || h.props.RequiresNeck === false || (h.stateDisabled && h.stateDisabled.has('Dead'))) return;
+    if (!(inside(n) && n.props.Part0 && n.props.Part1 && inside(n.props.Part0) && inside(n.props.Part1))) this.dm.set(h, 'Health', 0);
   }
 
   die() {
@@ -259,7 +271,8 @@ export class Players {
     this.events.step(c, this.humanoid); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
     if (!this.dead) this.events.touches(c, this.humanoid, this.root, this.others());
     if (!this.dead) this.regen(t);
-    if (!this.dead && c.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(this.humanoid, 'Health', 0);
+    const W = this.dm.workspace.props;
+    if (!this.dead && W.FallHeightEnabled !== false && c.footY < W.FallenPartsDestroyHeight) this.dm.set(this.humanoid, 'Health', 0);
     this.seats(t);
     // The capsule collides as its HumanoidRootPart's collision group (OURS: Roblox's character is its parts; here one capsule).
     const grp = this.root.props.CollisionGroup || 'Default', gk = grp + '#' + (this.dm.groups ? this.dm.groups.version : 0);

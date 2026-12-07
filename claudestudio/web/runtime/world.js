@@ -1120,7 +1120,7 @@ export class World {
   }
 
   syncFromPhysics() {
-    const floor = this.dm.workspace.props.FallenPartsDestroyHeight;
+    const floor = this.dm.workspace.props.FallHeightEnabled === false ? -Infinity : this.dm.workspace.props.FallenPartsDestroyHeight; // (FallHeightEnabled false: no kill plane)
     const fallen = [];
     // Loose assemblies: the root from its body, the rest placed from it through their joints.
     this.syncing = true;
