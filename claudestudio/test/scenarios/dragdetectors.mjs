@@ -32,7 +32,7 @@ export default async function (t) {
   await run(`local root = game.Players.LocalPlayer.Character.HumanoidRootPart.Position
     local base = Vector3.new(root.X, 0, root.Z - 14) _G.ddbase = base
     local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam.FieldOfView = 50
-    cam.CFrame = CFrame.lookAt(base + Vector3.new(0, 40, 0.01), base)
+    cam.CFrame = CFrame.lookAt(base + Vector3.new(-12, 40, 0.01), base + Vector3.new(-12, 0, 0)) -- (the blocks right of centre and in the top half: clear of the phone's thumbstick zone and jump button)
     local function block(name, x, z, anchored) local p = Instance.new("Part") p.Name = name p.Size = Vector3.new(3, 2, 3) p.Anchored = anchored ~= false
       p.CFrame = CFrame.new(base + Vector3.new(x, 1, z)) p.Color = Color3.fromRGB(230, 120, 80) p.Parent = workspace
       local d = Instance.new("DragDetector") d.Parent = p return p, d end
@@ -72,7 +72,7 @@ export default async function (t) {
   check(Math.abs(Math.abs(p1.p[0] - p0.p[0]) - 2) < 0.01 && Math.abs(Math.abs(p1.p[2] - p0.p[2]) - 2) < 0.01, `MinDragTranslation..MaxDragTranslation: held 2 studs out on X and Z (${(p1.p[0] - p0.p[0]).toFixed(3)}, ${(p1.p[2] - p0.p[2]).toFixed(3)})`);
 
   // RotateAxis about Y: a quarter circle round its centre.
-  await run(`local p, d = _G.ddblock("Spin", 0, 9) d.DragStyle = Enum.DragDetectorDragStyle.RotateAxis`);
+  await run(`local p, d = _G.ddblock("Spin", 0, -9) d.DragStyle = Enum.DragDetectorDragStyle.RotateAxis`);
   a = await where('Spin'); p0 = await pos('Spin');
   const r = 14;
   await drag([a[0] + r, a[1]], [[a[0] + r * Math.cos(0.4), a[1] + r * Math.sin(0.4)], [a[0] + r * Math.cos(0.8), a[1] + r * Math.sin(0.8)], [a[0], a[1] + r]]);
@@ -81,14 +81,14 @@ export default async function (t) {
   check(Math.abs(Math.abs(dy) - 90) < 4 && Math.abs(p1.o[0]) < 0.5 && Math.abs(p1.o[2]) < 0.5 && Math.hypot(p1.p[0] - p0.p[0], p1.p[2] - p0.p[2]) < 1e-3, `RotateAxis: a quarter circle turns it 90 degrees about Y alone, in place (${dy.toFixed(1)}; ${p1.o.map(v => v.toFixed(2))})`);
 
   // Scriptable style, and a constraint function.
-  await run(`local p, d = _G.ddblock("Scripted", -8, 9) d.DragStyle = Enum.DragDetectorDragStyle.Scriptable
-    d:SetDragStyleFunction(function(ray) return CFrame.new(_G.ddbase + Vector3.new(-8, 6, 9)) * CFrame.Angles(0, math.rad(30), 0) end)
-    local q, e = _G.ddblock("Snapped", 8, 9) _G.ddsnap = e:AddConstraintFunction(1, function(f) return CFrame.new(math.floor(f.X / 4 + 0.5) * 4, f.Y, math.floor(f.Z / 4 + 0.5) * 4) end)
+  await run(`local p, d = _G.ddblock("Scripted", -8, -9) d.DragStyle = Enum.DragDetectorDragStyle.Scriptable
+    d:SetDragStyleFunction(function(ray) return CFrame.new(_G.ddbase + Vector3.new(-8, 6, -9)) * CFrame.Angles(0, math.rad(30), 0) end)
+    local q, e = _G.ddblock("Snapped", 8, -9) _G.ddsnap = e:AddConstraintFunction(1, function(f) return CFrame.new(math.floor(f.X / 4 + 0.5) * 4, f.Y, math.floor(f.Z / 4 + 0.5) * 4) end)
     print("ddconn", typeof(_G.ddsnap))`);
   a = await where('Scripted');
   await drag(a, [[a[0] + 30, a[1] + 10]]);
   p1 = await pos('Scripted');
-  await run(`print("scr", (workspace.Scripted.Position - (_G.ddbase + Vector3.new(-8, 6, 9))).Magnitude < 1e-3, math.floor(workspace.Scripted.Orientation.Y + 0.5))`, 1);
+  await run(`print("scr", (workspace.Scripted.Position - (_G.ddbase + Vector3.new(-8, 6, -9))).Magnitude < 1e-3, math.floor(workspace.Scripted.Orientation.Y + 0.5))`, 1);
   check(said('scr')[0] === 'true 30', `Scriptable: the style function's CFrame is where it goes (${said('scr')[0]})`);
   a = await where('Snapped'); p0 = await pos('Snapped');
   await drag(a, [[a[0] + 23, a[1] + 11], [a[0] + 37, a[1] + 19]]);
@@ -103,7 +103,7 @@ export default async function (t) {
 
   // Permission.
   await run(`local p, d = _G.ddblock("Nobody", 16, 0) d.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Nobody
-    local q, e = _G.ddblock("Asked", 16, 9) e.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
+    local q, e = _G.ddblock("Asked", 16, -9) e.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
     e:SetPermissionPolicyFunction(function(player, part) print("asked", player.Name, part.Name) return _G.ddallow == true end)`);
   for (const [name, allow] of [['Nobody', null], ['Asked', false], ['Asked', true]]) {
     if (allow !== null) await run(`_G.ddallow = ${allow}`, 1);
