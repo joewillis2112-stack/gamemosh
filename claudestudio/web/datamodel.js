@@ -3906,8 +3906,10 @@ defineClass('AnalyticsService', 'Instance', {
   methods: Object.fromEntries(['LogCustomEvent', 'LogEconomyEvent', 'LogFunnelStepEvent', 'LogOnboardingFunnelStepEvent', 'LogProgressionEvent', 'LogProgressionStartEvent', 'LogProgressionCompleteEvent', 'LogProgressionFailEvent'].map(n => [n, () => []])),
 });
 // Actor (classes/Actor.yaml): a Model whose scripts may use task.synchronize / desynchronize (Parallel Luau; OURS: they
-// run serially, as every script here does). Not yet: its messages (SendMessage, BindToMessage).
-defineClass('Actor', 'Model', {});
+// run serially, as every script here does). Its messages (SendMessage, BindToMessage, BindToMessageParallel) and
+// SharedTableRegistry are written in Luau (luau/lib_callbacks.h); these are the stubs the VM replaces.
+defineClass('Actor', 'Model', { methods: { SendMessage() { return []; }, BindToMessage() { return [null]; }, BindToMessageParallel() { return [null]; } } });
+defineClass('SharedTableRegistry', 'Instance', { creatable: false, service: true, methods: { GetSharedTable() { return [null]; }, SetSharedTable() { return []; } } });
 // StarterGear: "a child of each Player object"; "When a player spawns, the contents of that player's StarterGear is
 // copied into the player's Backpack" (runtime/players.js; OURS: after StarterPack's).
 defineClass('StarterGear', 'Instance', {});

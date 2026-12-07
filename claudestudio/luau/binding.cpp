@@ -1306,6 +1306,7 @@ end)";
         lua_getfield(L0, -1, "Ray"); lua_setglobal(L0, "Ray");
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");
         lua_getfield(L0, -1, "Content"); lua_setglobal(L0, "Content");
+        lua_getfield(L0, -1, "SharedTable"); lua_setglobal(L0, "SharedTable");
         lua_getfield(L0, -1, "GetWaypoints"); getwaypoints_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "PathWaypoint"); lua_setglobal(L0, "PathWaypoint");
         lua_getfield(L0, -1, "OverlapParams"); lua_setglobal(L0, "OverlapParams");

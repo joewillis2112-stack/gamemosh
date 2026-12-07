@@ -177,6 +177,29 @@ check(said('ct3')[0] === 'false' && said('ct4')[0] === 'true None', `a string is
 check(said('ct5')[0] === 'tex.png None', `MeshPart.TextureContent is TextureID (${said('ct5')[0]})`);
 check(said('ct6')[0] === 'Object true nil' && said('ct7')[0] === 'true Object true', `fromObject: SourceType Object; kept on the property, its string empty (${said('ct6')[0]}; ${said('ct7')[0]})`);
 check(said('ct8')[0] === 'a Content false', `tostring, typeof, argument checks (${said('ct8')[0]})`);
+// SharedTable (datatypes/SharedTable.yaml), SharedTableRegistry, and Actor messages (classes/Actor.yaml).
+run(`local st = SharedTable.new({ a = 1, list = { 1, 2 } })
+print("st1", typeof(st), st.a, typeof(st.list), SharedTable.size(st), SharedTable.size(st.list))
+st.b = "x" st.a = nil print("st2", st.a, st.b, SharedTable.size(st))
+st.c = 5 print("st3", (pcall(SharedTable.increment, st, "nope", 1)), SharedTable.increment(st, "c", 2), st.c)
+SharedTable.update(st, "b", function(v) return v .. "y" end) print("st4", st.b)
+local f = SharedTable.cloneAndFreeze(st) print("st5", SharedTable.isFrozen(f), f.b, SharedTable.isFrozen(st), (pcall(function() f.b = 1 end)))
+local keys = {} for k in st do table.insert(keys, tostring(k)) end table.sort(keys) print("st6", table.concat(keys, ","))
+print("st7", st == SharedTable.clone(st), (pcall(function() st[{}] = 1 end)), (pcall(function() st.f = function() end end)), (pcall(function() st.t = {} end)))
+local deep = SharedTable.clone(st, true) print("st8", deep.list ~= st.list, SharedTable.clone(st).list == st.list)
+local reg = game:GetService("SharedTableRegistry") local r1 = reg:GetSharedTable("game") r1.score = 3
+print("st9", reg:GetSharedTable("game").score, reg:GetSharedTable("game") == r1) reg:SetSharedTable("game", nil) print("st10", reg:GetSharedTable("game") == r1)
+local actor = Instance.new("Actor") actor.Parent = workspace
+local t0 = { n = 1, sub = { 2 } }
+local c = actor:BindToMessage("hit", function(t, s, n) print("msg", t.n, t.sub[1], t == t0, s == st, n) end)
+actor:BindToMessageParallel("hit", function() print("msgp") end)
+actor:SendMessage("hit", t0, st, 7) print("sent", typeof(c), (pcall(actor.SendMessage, actor, "hit", print)))`, 3);
+check(said('st1')[0] === 'SharedTable 1 SharedTable 2 2' && said('st2')[0] === 'nil x 1', `SharedTable.new (its tables become SharedTables); set, remove, size (${said('st1')[0]}; ${said('st2')[0]})`);
+check(said('st3')[0] === 'false 5 7' && said('st4')[0] === 'xy', `increment (a missing element: an error; returns the old value); update (${said('st3')[0]}; ${said('st4')[0]})`);
+check(said('st5')[0] === 'true xy false false' && said('st6')[0] === 'b,c,list', `cloneAndFreeze: frozen, read-only; iteration (${said('st5')[0]}; ${said('st6')[0]})`);
+check(said('st7')[0] === 'false false false false' && said('st8')[0] === 'true true', `distinct ones never equal; bad keys and values refused; deep and shallow clones (${said('st7')[0]}; ${said('st8')[0]})`);
+check(said('st9')[0] === '3 true' && said('st10')[0] === 'false', `SharedTableRegistry: by name; SetSharedTable(name, nil) unregisters (${said('st9')[0]}; ${said('st10')[0]})`);
+check(out.findIndex(l => l.startsWith('sent ')) < out.findIndex(l => l.startsWith('msg ')) && said('msg')[0] === '1 2 false true 7' && said('msgp').length === 1 && said('sent')[0] === 'RBXScriptConnection false', `SendMessage: later, to every callback on the topic; tables copied, a SharedTable shared; functions refused (${said('sent')[0]}; ${said('msg')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

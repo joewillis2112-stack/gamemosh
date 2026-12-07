@@ -300,6 +300,74 @@ ContentMT.__tostring = function(self) local d = ContentData[self] return d[1] ==
 ContentMT.__eq = function(a, b) local x, y = ContentData[a], ContentData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
 lib.Content = Content
 
+-- SharedTable (datatypes/SharedTable.yaml): a table for Parallel Luau's Actors to share (one VM here, so shared by
+-- reference). Keys: strings, or whole numbers in [0, 2^32); values: booleans, numbers, vectors, strings, SharedTables
+-- or other datatypes (not tables or functions; SharedTable.new turns a table's tables into SharedTables). Distinct
+-- ones never compare equal. Frozen ones are read-only. Iterated with `for k, v in st do`.
+local STData = setmetatable({}, { __mode = "k" })
+local STMT = locked({ __type = "SharedTable" })
+local SharedTable = {}
+local function isST(v) return type(v) == "table" and STData[v] ~= nil end
+local function stKey(k)
+  if type(k) == "string" then return k end
+  if type(k) == "number" and k >= 0 and k < 4294967296 and k == math.floor(k) then return k end
+  error("invalid SharedTable key (a string or a whole number from 0 to 2^32 - 1)", 3)
+end
+local function stValue(v)
+  local t = type(v)
+  if t == "function" or t == "thread" then error("can't store a " .. t .. " in a SharedTable", 3) end
+  if t == "table" and not isST(v) then
+    if getmetatable(v) ~= nil then return v end -- (a datatype written in Luau: Ray, Content...)
+    error("can't store a table in a SharedTable (SharedTable.new converts them)", 3)
+  end
+  return v
+end
+local function stNew(data, frozen) local st = setmetatable({}, STMT) STData[st] = { data = data or {}, frozen = frozen or false } return st end
+local function stCheck(st, name) if not isST(st) then error("invalid argument #1 to '" .. name .. "' (SharedTable expected, got " .. typeof(st) .. ")", 3) end return STData[st] end
+local function stWritable(d) if d.frozen then error("attempt to modify a frozen SharedTable", 3) end end
+function SharedTable.new(t)
+  local st = stNew()
+  if t ~= nil then
+    if type(t) ~= "table" then error("invalid argument #1 to 'new' (table expected, got " .. typeof(t) .. ")", 2) end
+    local data = STData[st].data
+    for k, v in pairs(t) do
+      if type(v) == "table" and not isST(v) and getmetatable(v) == nil then v = SharedTable.new(v) end
+      data[stKey(k)] = stValue(v)
+    end
+  end
+  return st
+end
+STMT.__index = function(self, k) return STData[self].data[k] end
+STMT.__newindex = function(self, k, v) local d = STData[self] stWritable(d) d.data[stKey(k)] = v ~= nil and stValue(v) or nil end
+STMT.__iter = function(self) return next, STData[self].data end
+STMT.__tostring = function() return "SharedTable" end
+function SharedTable.clear(st) local d = stCheck(st, "clear") stWritable(d) table.clear(d.data) end
+local function stClone(st, deep, freeze)
+  local data = {}
+  for k, v in pairs(STData[st].data) do data[k] = (deep and isST(v)) and stClone(v, true, freeze) or v end
+  return stNew(data, freeze)
+end
+function SharedTable.clone(st, deep) stCheck(st, "clone") return stClone(st, deep == true, false) end
+function SharedTable.cloneAndFreeze(st, deep) stCheck(st, "cloneAndFreeze") return stClone(st, deep == true, true) end
+function SharedTable.isFrozen(st) return stCheck(st, "isFrozen").frozen end
+function SharedTable.size(st) local n = 0 for _ in pairs(stCheck(st, "size").data) do n += 1 end return n end
+function SharedTable.increment(st, key, delta)
+  local d = stCheck(st, "increment") stWritable(d)
+  local old = d.data[key]
+  if type(old) ~= "number" then error("SharedTable.increment: the element must exist and be a number", 2) end
+  if type(delta) ~= "number" then error("invalid argument #3 to 'increment' (number expected)", 2) end
+  d.data[key] = old + delta
+  return old
+end
+function SharedTable.update(st, key, f)
+  local d = stCheck(st, "update") stWritable(d)
+  if type(f) ~= "function" then error("invalid argument #3 to 'update' (function expected)", 2) end
+  local v = f(d.data[stKey(key)])
+  d.data[key] = v ~= nil and stValue(v) or nil
+end
+lib.SharedTable = SharedTable
+lib.isSharedTable = isST
+
 -- Mouse.UnitRay (classes/Mouse.yaml): "a unit Ray pointing toward the mouse's 3D position", from the camera: its Origin's
 -- position along its LookVector. nil for anything that isn't a Mouse (the binding then looks the name up as usual).
 function lib.UnitRay(self)

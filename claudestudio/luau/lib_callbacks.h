@@ -117,6 +117,59 @@ function lib.methods.UnbindFromRenderStep(self, name)
   for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
 end
 
+-- Actor:SendMessage(topic, ...) / BindToMessage(topic, fn) / BindToMessageParallel(topic, fn) (classes/Actor.yaml): a
+-- message runs every callback bound to its topic on that Actor, later (task.defer: "Messages are sent asynchronously"),
+-- with copies of its arguments ("passed by copy": tables copied deep; SharedTables, Instances and other values as they
+-- are; functions refused). The parallel ones run serially, as everything does here. OURS: "Only the scripts which are
+-- descendants of an Actor may bind" isn't checked; a message with nothing bound yet is dropped.
+local actorBinds = setmetatable({}, { __mode = "k" })
+local function copyMsg(v, seen)
+  if type(v) == "function" then error("SendMessage: functions can't be sent in messages", 4) end
+  if typeof(v) ~= "table" then return v end
+  if seen[v] then return seen[v] end
+  local c = {} seen[v] = c
+  for k, x in pairs(v) do c[copyMsg(k, seen)] = copyMsg(x, seen) end
+  return c
+end
+local function bindMessage(self, topic, fn, name)
+  member(self, "Actor", name)
+  if type(topic) ~= "string" then error(name .. ": topic must be a string", 3) end
+  if type(fn) ~= "function" then error(name .. ": function expected", 3) end
+  local list = actorBinds[self] or {} actorBinds[self] = list
+  local conn = Instance.new("BindableEvent").Event:Connect(function() end) -- (returned: its Disconnect unbinds)
+  table.insert(list, { topic = topic, fn = fn, conn = conn })
+  return conn
+end
+function lib.methods.BindToMessage(self, topic, fn) return bindMessage(self, topic, fn, "BindToMessage") end
+function lib.methods.BindToMessageParallel(self, topic, fn) return bindMessage(self, topic, fn, "BindToMessageParallel") end
+function lib.methods.SendMessage(self, topic, ...)
+  member(self, "Actor", "SendMessage")
+  if type(topic) ~= "string" then error("SendMessage: topic must be a string", 2) end
+  local args, seen = table.pack(...), {}
+  for i = 1, args.n do args[i] = copyMsg(args[i], seen) end
+  task.defer(function()
+    for _, b in ipairs(table.clone(actorBinds[self] or {})) do
+      if b.topic == topic and b.conn.Connected then task.spawn(b.fn, table.unpack(args, 1, args.n)) end
+    end
+  end)
+end
+-- SharedTableRegistry (classes/SharedTableRegistry.yaml): SharedTables by name; GetSharedTable makes one for a new name;
+-- SetSharedTable(name, nil) unregisters it.
+local sharedTables = {}
+function lib.methods.GetSharedTable(self, name)
+  member(self, "SharedTableRegistry", "GetSharedTable")
+  if type(name) ~= "string" then error("GetSharedTable: name must be a string", 2) end
+  local st = sharedTables[name]
+  if st == nil then st = SharedTable.new() sharedTables[name] = st end
+  return st
+end
+function lib.methods.SetSharedTable(self, name, st)
+  member(self, "SharedTableRegistry", "SetSharedTable")
+  if type(name) ~= "string" then error("SetSharedTable: name must be a string", 2) end
+  if st ~= nil and typeof(st) ~= "SharedTable" then error("SetSharedTable: SharedTable expected, got " .. typeof(st), 2) end
+  sharedTables[name] = st
+end
+
 -- Terrain's voxel methods (classes/Terrain.yaml): the Region3 (or Region3int16) and resolution checked here, then its
 -- corners to the engine (web/datamodel.js Terrain.__studio...). ReadVoxels' arrays carry a Size (their dimensions in
 -- voxels, as Roblox's do).
