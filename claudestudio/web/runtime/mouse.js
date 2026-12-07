@@ -95,6 +95,8 @@ export class PlayerMouse {
     return { o, u, inst: inst || null, pos: pos ? [pos.x, pos.y, pos.z] : null, normal };
   }
   read(m) {
+    // Where the pointer last was, also for a mouse got (GetMouse) after it last moved.
+    if (this.x !== undefined) { m.props.X = Math.round(this.x); m.props.Y = Math.round(this.y); }
     const h = this.under(m.props.X, m.props.Y, m.props.TargetFilter);
     if (!h) return;
     const { o, u, inst, normal } = h, pos = h.pos && new V3(...h.pos);

@@ -11,8 +11,8 @@ export default async function (t) {
   await run(`local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable
     cam.CFrame = CFrame.lookAt(Vector3.new(0, 60, 20), Vector3.new(0, 60, 0))
     local function part(name, x, z, color) local p = Instance.new("Part") p.Name = name p.Anchored = true p.Size = Vector3.new(4, 4, 1)
-      p.CFrame = CFrame.new(x, 60, z) p.Color = color p.Material = Enum.Material.Neon p.Parent = workspace end
-    part("Near", -5, 10, Color3.new(1, 0, 0)) part("Far", 5, -40, Color3.new(0, 1, 0))`);
+      p.CFrame = CFrame.new(x, 60, z) p.Color = color p.Material = Enum.Material.SmoothPlastic p.Parent = workspace end
+    part("Near", -2, 10, Color3.new(1, 0, 0)) part("Far", 5, -40, Color3.new(0, 1, 0))`);
   await t.frames(3);
   // Each part's width and height on the screen, in CSS pixels, from the screenshot: the runs of its colour through the
   // middle of where WorldToViewportPoint puts it.
@@ -22,7 +22,7 @@ export default async function (t) {
       local r = cam:WorldToViewportPoint(p.Position + cam.CFrame.RightVector * 2) print("where", n, c.X, c.Y, r.X - l.X) end`);
     const lines = t.logs.filter(l => l.includes('[luau] where ')).slice(-2).map(l => l.replace(/^.*\[luau\] where /, '').trim().split(' '));
     const W = await t.eval(() => innerWidth), buf = await t.page.screenshot(), png = PNG.sync.read(buf), k = png.width / W;
-    const colour = (x, y) => { const i = (y * png.width + x) * 4, r = png.data[i], g = png.data[i + 1], b = png.data[i + 2]; return r > 140 && g < 110 && b < 110 ? 'Near' : g > 140 && r < 110 && b < 110 ? 'Far' : ''; };
+    const colour = (x, y) => { const i = (y * png.width + x) * 4, r = png.data[i], g = png.data[i + 1], b = png.data[i + 2]; return r > 60 && r > 2.5 * Math.max(g, b) ? 'Near' : g > 60 && g > 2.5 * Math.max(r, b) ? 'Far' : ''; }; // (by the strongest channel: the faces are lit by the sky)
     const out = {};
     for (const [n, cx, cy, predicted] of lines) {
       const X = Math.round(+cx * k), Y = Math.round(+cy * k);
@@ -43,7 +43,7 @@ export default async function (t) {
   check(Math.abs(s.Far.w - want) <= 3 && Math.abs(s.Far.h - want) <= 3 && Math.abs(s.Far.predicted - want) <= 1, `4 studs of OrthographicSize 30's height: ${want.toFixed(1)} px, as drawn and as WorldToViewportPoint says (${JSON.stringify(s.Far)})`);
   // The mouse over the far part: its ray runs along LookVector from that pixel, so it hits Far (a perspective ray from
   // the camera through the same pixel would miss it).
-  await t.page.mouse.move(s.Far.at[0], s.Far.at[1]); await t.sim(3);
+  await t.eval(([x, y]) => document.querySelector('canvas').dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: x, clientY: y, bubbles: true })), s.Far.at); await t.sim(2); // (as tools.mjs moves it)
   await run(`local m = game.Players.LocalPlayer:GetMouse() print("target", m.Target and m.Target.Name, math.floor(m.Hit.Position.Z + 0.5))`);
   const target = t.logs.filter(l => l.includes('[luau] target ')).pop() || '';
   check(/target Far -40$/.test(target.trim()) || /target Far -39$/.test(target.trim()), `the mouse over the far part hits it, on its face (${target.replace(/^.*\[luau\] /, '')})`);

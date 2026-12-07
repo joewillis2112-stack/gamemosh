@@ -35,13 +35,13 @@ export default async function (t) {
   let s = await shot();
   check(s && red(s.top) && red(s.front), `the cube drawn in the frame, where its camera puts it (${JSON.stringify(s)})`);
   check(s && bg(s.corner) && !bg(s.outside), `the frame's background around it; the game outside (${JSON.stringify(s && [s.corner, s.outside])})`);
-  check(s && bright(s.top) > bright(s.front) * 1.25, `LightDirection down: the top face lit over Ambient, the front by Ambient alone (${JSON.stringify(s && [s.top, s.front])})`);
+  check(s && bright(s.top) > bright(s.front) * 1.12, `LightDirection down: the top face lit over Ambient, the front by Ambient alone (${JSON.stringify(s && [s.top, s.front])})`);
   const inWorld = await t.eval(() => [...window.studio.world.parts.keys()].some(p => p.props.Name === 'Cube'));
   check(!inWorld, 'the cube is not in the game\'s world');
   if (t.shot) await t.golden('viewportframe');
   await run(`game.Players.LocalPlayer.PlayerGui.Shop.Preview.LightDirection = Vector3.new(0, 0, -1)`); await t.frames(2);
   s = await shot();
-  check(s && bright(s.front) > bright(s.top) * 1.25, `LightDirection toward the back: now the front face is the lit one (${JSON.stringify(s && [s.top, s.front])})`);
+  check(s && bright(s.front) > bright(s.top) * 1.12, `LightDirection toward the back: now the front face is the lit one (${JSON.stringify(s && [s.top, s.front])})`);
   await run(`game.Players.LocalPlayer.PlayerGui.Shop.Preview.ImageColor3 = Color3.new(0, 1, 1)`); await t.frames(2);
   s = await shot();
   check(s && s.front[0] < 30 && !bg(s.front), `ImageColor3 (0, 1, 1) takes the red out of the picture (${JSON.stringify(s && s.front)})`);

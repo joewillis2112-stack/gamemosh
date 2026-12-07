@@ -5,7 +5,8 @@
 // - Seen through the frame's CurrentCamera (its CFrame, FieldOfView, and the orthographic lens and ViewStretch; the
 //   frame's own shape); without one, nothing.
 // - Lit by Ambient from every side plus LightColor shining along LightDirection; no sky light ("as if
-//   EnvironmentSpecularScale and EnvironmentDiffuseScale are both set to 0"). OURS: the light's strength.
+//   EnvironmentSpecularScale and EnvironmentDiffuseScale are both set to 0"). OURS: a face's colour is its albedo x
+//   (Ambient + LightColor x N·L), in linear light.
 // - One offscreen engine draws every frame in turn, in its canvas's bottom-left corner, and each picture is copied into
 //   its frame's canvas (runtime/gui.js viewportImage), clear where nothing is drawn, so the frame's background shows.
 // - A frame is drawn again when anything in it, it or its camera changes, and for a moment after (textures loading).
@@ -67,7 +68,7 @@ export class Viewports {
   lights(f, vf) {
     const P = vf.props, a = lin(P.Ambient), d = P.LightDirection, n = Math.hypot(d.x, d.y, d.z);
     f.ambient.diffuse = a; f.ambient.groundColor = a.clone(); f.ambient.intensity = 1;
-    f.light.diffuse = lin(P.LightColor); f.light.intensity = 1;
+    f.light.diffuse = lin(P.LightColor); f.light.intensity = Math.PI; // (Babylon's PBR gives a punctual light 1/π of a hemisphere light's share: albedo x (Ambient + LightColor N·L))
     f.light.direction = n > 0 ? new Vector3(d.x / n, d.y / n, d.z / n) : new Vector3(0, -1, 0);
     f.light.setEnabled(n > 0);
   }

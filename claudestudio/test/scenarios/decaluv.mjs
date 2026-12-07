@@ -18,7 +18,7 @@ export default async function (t) {
   // The board's face on the screen: sample its centre and its top-left area.
   const at = async () => {
     const buf = await t.page.screenshot(), png = PNG.sync.read(buf), W = png.width, H = png.height;
-    const px = (fx, fy) => { const x = Math.round(W * fx), y = Math.round(H * fy), i = (y * W + x) * 4; const c = [png.data[i], png.data[i + 1], png.data[i + 2]]; return c[0] > 140 && c[1] > 140 && c[2] < 110 ? 'yellow' : c[0] > 140 && c[1] < 110 ? 'red' : c[1] > 140 && c[0] < 110 ? 'green' : c[2] > 140 && c[0] < 110 ? 'blue' : c.join('/'); };
+    const px = (fx, fy) => { const x = Math.round(W * fx), y = Math.round(H * fy), i = (y * W + x) * 4; const [r, g, b] = [png.data[i], png.data[i + 1], png.data[i + 2]]; return r > 60 && g > 60 && r > 3 * b && g > 3 * b && Math.abs(r - g) < 0.3 * Math.max(r, g) ? 'yellow' : r > 60 && r > 3 * Math.max(g, b) ? 'red' : g > 60 && g > 3 * Math.max(r, b) ? 'green' : b > 60 && b > 3 * Math.max(r, g) ? 'blue' : [r, g, b].join('/'); }; // (by the strongest channel: the face is lit by the sky alone)
     return { centre: px(0.5, 0.5), topLeft: px(0.42, 0.36), topRight: px(0.58, 0.36), bottomLeft: px(0.42, 0.64) };
   };
   let s = await at();
