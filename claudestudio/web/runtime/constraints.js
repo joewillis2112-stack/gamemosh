@@ -207,6 +207,7 @@ export class Constraints {
   }
   sense(s, full, touching) {
     const P = s.props, before = [P.FullySubmerged, P.TouchingSurface];
+    if ((P.UpdateType && P.UpdateType.name || P.UpdateType) === 'Manual') return; // (its scripts set the outputs)
     if (P.FullySubmerged !== full) { P.FullySubmerged = full; this.dm.fire(s, 'Changed', ['FullySubmerged']); }
     if (P.TouchingSurface !== touching) { P.TouchingSurface = touching; this.dm.fire(s, 'Changed', ['TouchingSurface']); }
     if (before[0] !== P.FullySubmerged || before[1] !== P.TouchingSurface) this.dm.fire(s, 'OnSensorOutputChanged', []);

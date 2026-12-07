@@ -6,7 +6,7 @@ import '@babylonjs/core/Physics/v2/physicsEngineComponent.js';
 import '@babylonjs/core/Physics/joinedPhysicsEngineComponent.js';
 import HavokPhysics from '@babylonjs/havok';
 import { createRenderer, createSkybox } from './render.js';
-import { DataModel, baseplateLighting, C3, V3, Rect, endWalk, checkPaths, statsTick, menuToggled } from './datamodel.js';
+import { DataModel, baseplateLighting, C3, V3, Rect, endWalk, checkPaths, statsTick, menuToggled, BODY_SCALES, keepDescription, Instance } from './datamodel.js';
 import { walkStep } from './runtime/walk.js';
 import { Npcs } from './runtime/npcs.js';
 import { loadPlace } from './placefile.js';
@@ -149,7 +149,30 @@ async function main() {
     if (hum !== players.humanoid || hum.destroyed) return; // respawned meanwhile
     const bc = players.body.bodyColors;
     for (const [g, c] of Object.entries(bodyColors(next))) if (bc && !bc.destroyed) dm.set(bc, g + 'Color3', new C3(...c)); else player.setColors({ [g]: c }); // (BodyColors recolours the body: players.js)
+    syncScales(hum, desc); // (its body scale values follow the description)
   };
+  // The player's body scale values (datamodel.js BODY_SCALES): kept in step with what's applied, and a script's change
+  // to one re-applies the description with it (once for all a script's changes in one run), unless
+  // AutomaticScalingEnabled is off.
+  let syncing = false, rescale = false;
+  const scaleValue = (hum, n) => hum.children.find(c => c.ClassName === 'NumberValue' && c.props.Name === n);
+  function syncScales(hum, desc) {
+    syncing = true;
+    try { for (const [n, k] of Object.entries(BODY_SCALES)) { const v = scaleValue(hum, n); if (v && v.props.Value !== desc.props[k]) dm.set(v, 'Value', desc.props[k]); } } finally { syncing = false; }
+  }
+  dm.watch((inst, key) => {
+    const hum = players.humanoid;
+    if (syncing || rescale || key !== 'Value' || !hum || inst.parent !== hum || inst.ClassName !== 'NumberValue' || !(inst.props.Name in BODY_SCALES)) return;
+    rescale = true;
+    queueMicrotask(async () => {
+      rescale = false;
+      if (hum !== players.humanoid || hum.destroyed || hum.props.AutomaticScalingEnabled === false) return;
+      const cur = hum.children.find(c => c.ClassName === 'HumanoidDescription'), d = cur ? dm.clone(cur) : new Instance(dm, 'HumanoidDescription');
+      for (const [n, k] of Object.entries(BODY_SCALES)) { const v = scaleValue(hum, n); if (v) d.props[k] = v.props.Value; }
+      await dm.hooks.applyDescription(hum, d);
+      if (!hum.destroyed) keepDescription(hum, d);
+    });
+  });
   // A respawned character is the place's body again (Roblox loads it afresh; what was applied is gone).
   const spawnBody = params;
   players.beforeSpawn = () => {

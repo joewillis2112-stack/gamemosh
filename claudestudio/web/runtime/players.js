@@ -6,7 +6,7 @@
 // Humanoid's properties drive the controller. Health 0 fires Died, plays the
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, Instance, keepDescription, endWalk, partMass } from '../datamodel.js';
+import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES } from '../datamodel.js';
 import { capsuleHits } from './shapes.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
@@ -98,7 +98,7 @@ export class Players {
     // StarterPlayer's character settings (OURS: before a place's StarterCharacter or HumanoidDescription changes them).
     const SP = this.dm.service('StarterPlayer').props;
     Object.assign(hum.props, { WalkSpeed: SP.CharacterWalkSpeed, JumpPower: SP.CharacterJumpPower, JumpHeight: SP.CharacterJumpHeight, UseJumpPower: SP.CharacterUseJumpPower,
-      MaxSlopeAngle: SP.CharacterMaxSlopeAngle, BreakJointsOnDeath: SP.CharacterBreakJointsOnDeath, AutoJumpEnabled: SP.AutoJumpEnabled, HealthDisplayDistance: SP.HealthDisplayDistance, NameDisplayDistance: SP.NameDisplayDistance });
+      MaxSlopeAngle: SP.CharacterMaxSlopeAngle, BreakJointsOnDeath: SP.ClassicDeath === false ? false : SP.CharacterBreakJointsOnDeath, /* (ClassicDeath off: "characters spawn with BreakJointsOnDeath = false") */ AutoJumpEnabled: SP.AutoJumpEnabled, HealthDisplayDistance: SP.HealthDisplayDistance, NameDisplayDistance: SP.NameDisplayDistance });
     const root = this.dm.create('Part');
     root.props.Name = 'HumanoidRootPart';
     root.props.Size = new V3(2, 2, 1);
@@ -115,6 +115,11 @@ export class Players {
     // Its description (Humanoid:GetAppliedDescription): the place's (StarterPlayer's), else none.
     const sd = this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'HumanoidDescription');
     if (sd) keepDescription(hum, this.dm.clone(sd)); // (under the Humanoid, as Roblox keeps it)
+    // An R15 character's body scale values, its description's (BODY_SCALES).
+    if (this.char.rig) {
+      const kept = hum.children.find(c => c.ClassName === 'HumanoidDescription'), D = (kept || new Instance(this.dm, 'HumanoidDescription')).props;
+      for (const [name, k] of Object.entries(BODY_SCALES)) { const v = this.dm.create('NumberValue'); v.props.Name = name; v.props.Value = D[k]; this.dm.setParent(v, hum); }
+    }
     // StarterCharacterScripts go into the new character.
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterCharacterScripts'), model);
     this.model = model; this.humanoid = hum; this.root = root;

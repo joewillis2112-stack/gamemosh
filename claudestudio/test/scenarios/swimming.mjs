@@ -68,6 +68,12 @@ export default async function (t) {
   check(wood !== null && near(w0.Raft.y, 0.5 - wood, 0.04), `a Wood slab (density 0.35) floats higher: ${w0.Raft.y.toFixed(3)} (${(0.5 - wood).toFixed(2)})`);
   check(near(w0.Sink.y, -11, 0.1), `a Concrete block sinks to the floor: ${w0.Sink.y.toFixed(2)} (-11)`);
   check(w0.Sink.full && w0.Sink.touch && !w0.Float.full && w0.Float.touch && !w0.Dry.full && !w0.Dry.touch, `BuoyancySensor: the sunk block FullySubmerged (${w0.Sink.full}), the floating one TouchingSurface only (${w0.Float.touch}, ${w0.Float.full}), the dry one neither (${w0.Dry.touch})`);
+  // UpdateType Manual: the sensor is never recomputed; a script sets its outputs, and each change fires OnSensorOutputChanged.
+  await run(`local s = workspace.Sink.BuoyancySensor s.UpdateType = Enum.SensorUpdateType.Manual _G.sensed = 0 s.OnSensorOutputChanged:Connect(function() _G.sensed += 1 end)
+    s.FullySubmerged = false s.FullySubmerged = false`); await t.sim(10);
+  await run(`local s = workspace.Sink.BuoyancySensor print("manual", s.FullySubmerged, s.TouchingSurface, _G.sensed)`);
+  const manual = logs('manual ').replace(/^.*\[luau\] manual /, '');
+  check(manual === 'false true 1', `UpdateType Manual: a script's FullySubmerged false stays (not recomputed); one change, one OnSensorOutputChanged (${manual})`);
   await run(`workspace.Float.AssemblyLinearVelocity = Vector3.new(0, 0, 20)`); await t.sim(60); // (along the pool, 30 studs of open water: not into the bank)
   const w1 = await bl();
   check(Math.abs(w1.Float.v.z) < 20 * Math.exp(-1.5 * 0.7) * 1.15 && Math.abs(w1.Float.v.z) > 1, `the water drags: a floating block thrown at 20 studs/s goes ${w1.Float.v.z.toFixed(2)} a second later`);

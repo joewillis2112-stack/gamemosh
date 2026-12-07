@@ -8,7 +8,8 @@
 // - the character's BodyColors hold them, and a script changing one recolours that part of the body;
 // - Humanoid:ApplyDescriptionAsync reshapes the body where it stands: the same R15 parts and Motor6Ds
 //   take the new sizes and joints (the generator's), ApplyDescriptionFinished fires, and
-//   GetAppliedDescription returns it; a tier change rebuilds it at that tier's detail; a respawn brings
+//   GetAppliedDescription returns it; a tier change rebuilds it at that tier's detail; the Humanoid's body
+//   scale values (BodyHeightScale...) re-apply it, unless AutomaticScalingEnabled is off; a respawn brings
 //   back the place's body;
 // - an NPC made by Players:CreateHumanoidModelFromDescriptionAsync (unanchored: it stands as a character,
 //   runtime/npcs.js) is drawn as its own described body
@@ -124,6 +125,19 @@ export default async function (t) {
   await t.eval(x => window.studio.graphics.apply(x), tierWas); // (back, for the rest)
   await t.sim(30);
   check((a3.tier === 'high' || a3.tier === 'ultra' ? a3.skinned === 1 : a3.skinned === 0) && Math.abs(a3.height - nb.height) < 0.03 && a3.colors.includes('240,200,40'), `a tier change (${tierWas} to ${a3.tier}) rebuilds it at that tier's detail (${a3.skinned} skinned), the same shape and colours (${a3.height.toFixed(3)})`);
+  // The Humanoid's body scale values: the applied description's; a script's BodyHeightScale re-applies it at that height;
+  // with AutomaticScalingEnabled off, a change does nothing.
+  await t.eval(() => window.studio.vm.run('scale', `local h = game.Players.LocalPlayer.Character.Humanoid
+    print("scales", h.BodyHeightScale.Value, h.HeadScale.Value, h.BodyWidthScale.ClassName) h.BodyHeightScale.Value = 1.1`));
+  let a5 = null;
+  for (let i = 0; i < 40; i++) { await t.sim(5); a5 = await look(); if (Math.abs(a5.height - a2.height) > 0.05) break; }
+  const nb5 = makeBody(describedBody({ ...nd, HeightScale: 1.1 }, ns));
+  await t.eval(() => window.studio.vm.run('scale2', `local h = game.Players.LocalPlayer.Character.Humanoid print("applied scale", h:GetAppliedDescription().HeightScale) h.AutomaticScalingEnabled = false h.BodyHeightScale.Value = 0.8`));
+  await t.sim(40);
+  const a6 = await look();
+  const sc = (t.logs.filter(l => l.includes('[luau] scales ')).pop() || '').replace(/^.*\[luau\] scales /, ''), ap = (t.logs.filter(l => l.includes('[luau] applied scale ')).pop() || '').replace(/^.*\[luau\] applied scale /, '');
+  check(/^0\.9\d* 1\.25 NumberValue$/.test(sc) && Math.abs(a5.height - nb5.height) < 0.03 && /^1\.1/.test(ap), `body scale values: the description's (${sc}); BodyHeightScale 1.1 re-applies it (${a5.height.toFixed(3)} studs, the generator's ${nb5.height.toFixed(3)}; applied ${ap})`);
+  check(Math.abs(a6.height - a5.height) < 0.03, `AutomaticScalingEnabled false: BodyHeightScale 0.8 changes nothing (${a6.height.toFixed(3)})`);
   // A respawn brings back the place's body.
   await t.eval(() => window.studio.vm.run('die', 'game.Players.LocalPlayer.Character.Humanoid.Health = 0'));
   await t.sim(60 * 6);

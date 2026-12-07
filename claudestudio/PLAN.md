@@ -761,6 +761,11 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - TorsionSpringConstraint: the secondary axes turned together, with Stiffness, Damping, MaxTorque and CurrentAngle. Measured against the critically damped curve: 48.8° after 0.25 s, from 60°.
         - Not yet: its limit cone.
         - Scenario: lineforce.
+    - [Studio] **Batch 6 (2026-12-07):**
+      - **BuoyancySensor:** FullySubmerged and TouchingSurface are writable (the API dump marks neither read-only), and a change to either fires OnSensorOutputChanged. UpdateType Manual stops the engine recomputing them. In swimming.
+      - **StarterPlayer.ClassicDeath** false: characters spawn with BreakJointsOnDeath false. In neck.
+      - **R15 body scale values:** an R15 character gets the six NumberValues under its Humanoid (BodyDepthScale, BodyHeightScale, BodyProportionScale, BodyTypeScale, BodyWidthScale, HeadScale) from its description. A script changing one re-applies the description with that scale (grow and shrink effects); AutomaticScalingEnabled false stops it. In bodies.
+        - UNSURE: whether Roblox makes the values for a character with no HumanoidDescription (OURS: yes, at the defaults).
     - [Studio] **Batch 5 (2026-12-07): properties nothing read, and Path2D.** Found with the new `tools/unread-props.mjs` (members that exist but do nothing):
       - **Sky:** SunAngularSize and MoonAngularSize size the discs (OURS: in proportion to the defaults' 1.1 and 1.6 degree radii), StarCount the stars' density, CelestialBodiesShown false hides all three (an Atmosphere's glare stays). In skybox.
       - **Humanoid.RequiresNeck:** the character dies once its Neck Motor6D is removed or disconnected (Head:Destroy(), Neck.Part1 = nil). Scenario: neck.

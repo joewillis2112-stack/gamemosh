@@ -3,6 +3,7 @@
 // - Head:Destroy() kills the character (Died, Health 0);
 // - with RequiresNeck false the Neck can go and it lives;
 // - the Neck's Part1 set to nil kills it;
+// - StarterPlayer.ClassicDeath false: the next character spawns with BreakJointsOnDeath false (classes/StarterPlayer.yaml);
 // - with FallHeightEnabled false a part falls past FallenPartsDestroyHeight and stays.
 export default async function (t) {
   const fail = [];
@@ -26,6 +27,10 @@ export default async function (t) {
   const before = said('died').length;
   await run(`${neck}.Part1 = nil`, 3);
   check(said('died').length === before + 1, `the Neck's Part1 set to nil kills it (${said('died').length - before} more deaths)`);
+  await run(`print("classic", game.Players.LocalPlayer.Character.Humanoid.BreakJointsOnDeath) game.StarterPlayer.ClassicDeath = false game.Players.LocalPlayer.Character.Humanoid.Health = 0`, 2);
+  await t.sim(60);
+  await run(`print("classic", game.Players.LocalPlayer.Character.Humanoid.BreakJointsOnDeath) game.StarterPlayer.ClassicDeath = true`);
+  check(said('classic').join() === 'classic true,classic false', `ClassicDeath false: the next character spawns with BreakJointsOnDeath false (${said('classic')})`);
   // The kill plane off: a part falls past it and stays (both set as Studio's Properties would).
   await t.eval(() => { const S = window.studio; S.dm.set(S.dm.workspace, 'FallenPartsDestroyHeight', -20); S.dm.set(S.dm.workspace, 'FallHeightEnabled', false); });
   await run(`local p = Instance.new("Part") p.Name = "Faller" p.Size = Vector3.new(2, 2, 2) p.CFrame = CFrame.new(60, 5, 60) p.CanCollide = false p.Parent = workspace`, 60);
