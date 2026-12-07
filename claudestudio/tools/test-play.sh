@@ -134,6 +134,7 @@ run --phone --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mj
 run --scenario test/scenarios/gui-fontface.mjs
 run --phone --scenario test/scenarios/gui-fontface.mjs
 run --place places/mesh-lab.luau --scenario test/scenarios/meshes-gltf.mjs
+run --scenario test/scenarios/surfaceappearance.mjs
 run --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
 run --phone --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
 run --place places/lighting-lab.luau --scenario test/scenarios/lighting.mjs

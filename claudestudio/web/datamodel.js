@@ -1101,6 +1101,18 @@ defineClass('MaterialService', 'Instance', {
     GetMaterialVariant(self, material, name) { return [findVariant(self, materialName(material), String(name ?? ''))]; },
   },
 });
+// SurfaceAppearance (classes/SurfaceAppearance.yaml): under a MeshPart, its PBR maps draw instead of the mesh's own
+// (runtime/world.js meshLook): ColorMap tinted by Color, NormalMap, RoughnessMap, MetalnessMap; with an
+// EmissiveMaskContent, a glow of EmissiveTint x EmissiveStrength (OURS: over the whole surface at a quarter, as the mask
+// image isn't read). AlphaMode
+// Transparency: the ColorMap's alpha is the surface's; the rest draw it opaque (OURS: Overlay and TintMask don't blend
+// with the part's Color by the alpha). ResampleMode Pixelated: nearest-pixel sampling.
+defineClass('SurfaceAppearance', 'Instance', {
+  props: {
+    AlphaMode: ['Enum.AlphaMode', 'Overlay'], Color: ['Color3', [1, 1, 1]], ColorMap: ['string', ''], NormalMap: ['string', ''], RoughnessMap: ['string', ''], MetalnessMap: ['string', ''],
+    EmissiveMaskContent: ['Content', null], EmissiveStrength: ['number', 1], EmissiveTint: ['Color3', [1, 1, 1]], ResampleMode: ['Enum.ResamplerMode', 'Default'],
+  },
+});
 defineClass('MaterialVariant', 'Instance', {
   props: {
     AlphaMode: ['Enum.AlphaMode', 'Opaque'], BaseMaterial: ['Enum.Material', 'Plastic'], CustomPhysicalProperties: ['PhysicalProperties', null], EmissiveStrength: ['number', 1], EmissiveTint: ['Color3', [1, 1, 1]],
@@ -4079,7 +4091,7 @@ export class Instance {
     this.children = [];
     this.props = {};
     for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
-      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'Content' ? new ContentV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = DEFAULT_NAMES[cls] || cls;
@@ -4103,6 +4115,8 @@ const CONTENT_VIEWS = {
   ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
   Mouse: { IconContent: 'Icon' }, BackpackItem: { TextureContent: 'TextureId' }, Sound: { AudioContent: 'SoundId' }, UserInputService: { MouseIconContent: 'MouseIcon' },
   Animation: { AnimationContent: 'AnimationId' },
+  SurfaceAppearance: { ColorMapContent: 'ColorMap', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' },
+  MaterialVariant: { ColorMapContent: 'ColorMap', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' },
 };
 for (const [cls, views] of Object.entries(CONTENT_VIEWS)) for (const k of Object.keys(views)) if (CLASSES[cls]) CLASSES[cls].props[k] = ['Content', null];
 export function contentView(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const v = CONTENT_VIEWS[c.name]; if (v && v[key]) return v[key]; } return null; }

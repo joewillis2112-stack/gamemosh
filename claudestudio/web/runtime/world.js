@@ -129,6 +129,7 @@ function uvTransform(t, D) {
 // root: what's drawn, the Workspace (the game's world: physics, Terrain, constraints and the engine hooks), or another
 // instance whose parts are drawn alone, with no physics or shadows (a ViewportFrame: runtime/viewports.js).
 const NO_SHADOWS = { addShadowCaster() {}, removeShadowCaster() {} };
+const enumName = v => (v && v.name) || v;
 export class World {
   constructor(scene, dm, shadows, { quality = 'high', root = null } = {}) {
     this.scene = scene;
@@ -730,13 +731,36 @@ export class World {
     if (!mp || !mp.render.length) return;
     const mats = new Set(mp.render.map(m => m.material).filter(Boolean).flatMap(m => m.subMaterials || [m]));
     if (P.TextureID && mp.textureFor !== P.TextureID) { mp.textures = [new Texture(this.resolveUrl(P.TextureID), this.scene, false, false)]; mp.textureFor = P.TextureID; }
+    const sa = inst.children.find(c => c.ClassName === 'SurfaceAppearance'), st = sa ? this.surfaceTextures(sa) : null;
     for (const m of mats) {
       m.backFaceCulling = !P.DoubleSided;
       if (m.albedoTexture !== undefined) {
         if (!('origAlbedo' in m)) m.origAlbedo = m.albedoTexture;
         m.albedoTexture = P.TextureID ? mp.textures[0] : m.origAlbedo;
       }
+      this.surfaceLook(m, sa, st);
     }
+  }
+  // A SurfaceAppearance's maps (web/datamodel.js SurfaceAppearance), loaded once per URL (as a MaterialVariant's).
+  surfaceTextures(sa) {
+    const t = this.variantTextures(sa);
+    if (t && t.albedo) t.albedo.updateSamplingMode(enumName(sa.props.ResampleMode) === 'Pixelated' ? Texture.NEAREST_SAMPLINGMODE : Texture.TRILINEAR_SAMPLINGMODE);
+    return t;
+  }
+  // A mesh material with a SurfaceAppearance's look, or (sa null) back to the file's own.
+  surfaceLook(m, sa, st) {
+    const keep = ['albedoTexture', 'bumpTexture', 'metallicTexture', 'albedoColor', 'emissiveColor', 'roughness', 'metallic', 'useRoughnessFromMetallicTextureGreen', 'useMetallnessFromMetallicTextureBlue', 'useAmbientOcclusionFromMetallicTextureRed', 'useAlphaFromAlbedoTexture', 'transparencyMode'];
+    if (!sa) { if (m.saOrig) { for (const k of keep) m[k] = m.saOrig[k]; m.saOrig = null; } return; }
+    if (!m.saOrig) { m.saOrig = {}; for (const k of keep) m.saOrig[k] = m[k] && m[k].clone && !(m[k] instanceof Texture) ? m[k].clone() : m[k]; }
+    const P = sa.props, c = P.Color, et = P.EmissiveTint, k = Math.max(0, +P.EmissiveStrength || 0);
+    if (st && st.albedo) m.albedoTexture = st.albedo;
+    if (st && st.normal) m.bumpTexture = st.normal;
+    if (st && st.rm) { m.metallicTexture = st.rm; m.useAmbientOcclusionFromMetallicTextureRed = false; m.useRoughnessFromMetallicTextureGreen = st.rough; m.useMetallnessFromMetallicTextureBlue = st.metal; m.roughness = st.rough ? 1 : m.saOrig.roughness; m.metallic = st.metal ? 1 : m.saOrig.metallic; }
+    if (m.albedoColor !== undefined) m.albedoColor = new Color3(c.r, c.g, c.b).toLinearSpace();
+    if (m.emissiveColor !== undefined) m.emissiveColor = P.EmissiveMaskContent && P.EmissiveMaskContent.kind !== 'None' ? new Color3(et.r, et.g, et.b).toLinearSpace().scale(k * 0.25) : m.saOrig.emissiveColor;
+    const transparent = enumName(P.AlphaMode) === 'Transparency';
+    m.useAlphaFromAlbedoTexture = transparent;
+    m.transparencyMode = transparent ? PBRMaterial.MATERIAL_ALPHATESTANDBLEND : m.saOrig.transparencyMode;
   }
 
   // A unit wedge (Roblox's): bottom, back (+Z) and the two side triangles are
@@ -914,6 +938,11 @@ export class World {
     if (inst.ClassName === 'Decal' && (key === 'UVOffset' || key === 'UVScale' || key === 'Rotation')) {
       const e = inst.parent && this.parts.get(inst.parent), plane = e && (e.decals || []).find(d => d.metadata && d.metadata.decal === inst);
       if (plane && plane.material && plane.material.albedoTexture) return uvTransform(plane.material.albedoTexture, inst.props);
+    }
+    if (inst.ClassName === 'SurfaceAppearance') { // the look of the MeshPart it was (or now is) under
+      for (const p of new Set([inst.parent, inst.lastParent])) { const e = p && this.parts.get(p); if (e && e.meshPart) this.meshLook(p, e); }
+      inst.lastParent = inst.parent;
+      return;
     }
     if (inst.ClassName === 'Decal' || inst.ClassName === 'Texture') {
       for (const p of [inst.parent, inst.lastParent]) { const e = p && this.parts.get(p); if (e) this.decals(p, e); }
