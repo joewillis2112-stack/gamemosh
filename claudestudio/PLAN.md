@@ -756,6 +756,28 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - WorldModel's queries search its own parts. WorldRoot is now a Model, as in Roblox's tree, so the Workspace is one too.
         - Not yet: a Sky child for reflections, CaptureSnapshotAsync, Humanoids animated inside.
         - Tests: `test/newclasses.test.mjs`; scenario and golden: viewportframe.
+      - **LineForce and TorsionSpringConstraint** (`runtime/constraints.js`).
+        - LineForce: Magnitude along the line from Attachment0 (or its centre of mass) to Attachment1, InverseSquareLaw with MaxForce, ReactionForceEnabled. UNSURE: the docs don't say which way a positive Magnitude pushes; here it pulls toward Attachment1.
+        - TorsionSpringConstraint: the secondary axes turned together, with Stiffness, Damping, MaxTorque and CurrentAngle. Measured against the critically damped curve: 48.8° after 0.25 s, from 60°.
+        - Not yet: its limit cone.
+        - Scenario: lineforce.
+    - [Studio] **Batch 3 (2026-12-07), written while suite 53 ran; browser checks follow the Luau rebuild:**
+      - **Ray crosses the binding** (tag 27, both ways): RayValue; Mouse.UnitRay; events can pass rays.
+      - **DragDetector** (`runtime/dragdetectors.js`):
+        - Dragged with the mouse or a finger; a touch it takes doesn't turn the camera.
+        - Every DragStyle, the reference frame (ReferenceInstance), Axis, SecondaryAxis and Orientation.
+        - Translation and angle limits; the Geometric, Physical and Custom responses; PermissionPolicy.
+        - Events DragStart, DragContinue and DragEnd, and DragFrame.
+        - SetDragStyleFunction, AddConstraintFunction and SetPermissionPolicyFunction are written in Luau and answer the engine's internal events.
+        - Scenario: dragdetectors (desktop and phone).
+      - **Content datatype** (tag 28): Content.fromUri, fromAssetId, fromObject, none. The `...Content` properties are views of their string properties (`CONTENT_VIEWS`).
+      - **Terrain voxel API:** ReadVoxels, WriteVoxels, ReadVoxelChannels, WriteVoxelChannels, FillRegion, ReplaceMaterial, CopyRegion and PasteRegion (TerrainRegion). Test: `test/terrainvoxels.test.mjs`.
+      - **Parallel Luau's data:** SharedTable, SharedTableRegistry, and Actor messages (SendMessage, BindToMessage, BindToMessageParallel; arguments copied).
+      - **Instance.fromExisting.**
+      - **SurfaceAppearance** on MeshParts: its maps, Color, AlphaMode Transparency, and emissive with a mask set.
+        - OURS: Overlay and TintMask don't blend by the alpha, and the mask image isn't read.
+        - Scenario: surfaceappearance.
+      - **Fixed:** a PlayerMouse got after the pointer last moved read (0, 0).
     - [Studio] **Script lifecycle and Roblox's class tree (2026-12-06).**
       - **Classes:** BaseScript holds Enabled, Disabled (Enabled turned over: `DataModel.set` keeps both and each fires Changed), RunContext and LinkedSource. LocalScript is a Script (the API dump's tree).
       - **A run stops** when its script is disabled, destroyed (or an ancestor is) or given another RunContext (BaseScript.yaml, Script.yaml).
