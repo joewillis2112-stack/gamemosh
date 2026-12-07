@@ -144,6 +144,20 @@ check(said('wm')[0] === 'true true false 0, 300, 0', `WorldModel: a WorldRoot an
 check(said('ray')[0] === 'Gem Far', `WorldModel:Raycast hits its own part; the Workspace's ray passes it by (${said('ray')[0]})`);
 check(said('box')[0] === '1 0', `spatial queries: the WorldModel's parts alone, and not the Workspace's (${said('box')[0]})`);
 check(said('cam')[0] === 'true true', `a Camera inside the frame as its CurrentCamera (${said('cam')[0]})`);
+// Ray crosses between scripts and the engine (luau/binding.cpp T_RAY): RayValue holds one (default origin and direction
+// zero), fires Changed, refuses anything else; a BindableEvent carries one from script to script and it comes back a Ray.
+run(`local rv = Instance.new("RayValue")
+print("rv0", typeof(rv.Value), tostring(rv.Value.Origin), tostring(rv.Value.Direction))
+rv.Changed:Connect(function(v) print("rvch", typeof(v), tostring(v.Direction)) end)
+rv.Value = Ray.new(Vector3.new(1, 2, 3), Vector3.new(0, -10, 0))
+print("rv1", typeof(rv.Value), tostring(rv.Value.Origin), tostring(rv.Value.Direction), rv.Value.Unit.Direction.Y, rv.Value == Ray.new(Vector3.new(1, 2, 3), Vector3.new(0, -10, 0)))
+print("rverr", pcall(function() rv.Value = Vector3.new(1, 1, 1) end))
+local be = Instance.new("BindableEvent") be.Event:Connect(function(r, t) print("rvev", typeof(r), tostring(r.Origin), typeof(t[1]), tostring(t[1].Direction)) end)
+be:Fire(Ray.new(Vector3.new(4, 5, 6), Vector3.xAxis), { Ray.new(Vector3.zero, Vector3.zAxis) })`, 3);
+check(said('rv0')[0] === 'Ray 0, 0, 0 0, 0, 0', `RayValue: a Ray, origin and direction zero (${said('rv0')[0]})`);
+check(said('rv1')[0] === 'Ray 1, 2, 3 0, -10, 0 -1 true' && said('rvch')[0] === 'Ray 0, -10, 0', `set and read back a Ray; Changed passes it (${said('rv1')[0]}; ${said('rvch')[0]})`);
+check(/^false .*Ray expected/.test(said('rverr')[0] || ''), `anything else: "Ray expected" (${said('rverr')[0]})`);
+check(said('rvev')[0] === 'Ray 4, 5, 6 Ray 0, 0, 1', `a BindableEvent carries Rays, in a table too (${said('rvev')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

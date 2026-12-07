@@ -3,7 +3,7 @@
 // changes (at most once a frame). Every edit is a command, so it can be undone.
 // Each Explorer row has Studio's + (Insert Object, under that row: onAdd); double-clicking a row
 // opens it (a script in the script editor: onOpen); a script's Properties offer Edit Script.
-import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, propertiesOf } from '../datamodel.js';
+import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, propertiesOf } from '../datamodel.js';
 
 // Studio shows these services in the Explorer, in this order (others it hides).
 const SHOWN = ['Workspace', 'Players', 'Lighting', 'MaterialService', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'SoundService']; // (each when the place has it)
@@ -155,6 +155,8 @@ const TEXT_TYPES = {
   UDim: { show: u => `{${fmt(u.s)}, ${u.o}}`, parse: s => { const n = nums(s); return n.length === 2 ? new UDim(n[0], n[1]) : null; } },
   UDim2: { show: u => `{${fmt(u.xs)}, ${u.xo}},{${fmt(u.ys)}, ${u.yo}}`, parse: s => { const n = nums(s); return n.length === 4 ? new UDim2(...n) : null; } },
   Rect: { show: r => [r.x0, r.y0, r.x1, r.y1].map(fmt).join(', '), parse: s => { const n = nums(s); return n.length === 4 ? new Rect(...n) : null; } },
+  // A Ray: its Origin's three numbers, then its Direction's.
+  Ray: { show: r => [r.origin.x, r.origin.y, r.origin.z, r.direction.x, r.direction.y, r.direction.z].map(fmt).join(', '), parse: s => { const n = nums(s); return n.length === 6 ? new RayV(new V3(n[0], n[1], n[2]), new V3(n[3], n[4], n[5])) : null; } },
   NumberRange: {
     show: r => r.min === r.max ? fmt(r.min) : `${fmt(r.min)} ${fmt(r.max)}`,
     parse: s => { const n = nums(s); if (n.length === 1) return new NumberRange(n[0]); return n.length === 2 && n[0] <= n[1] ? new NumberRange(n[0], n[1]) : null; },

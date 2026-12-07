@@ -268,6 +268,14 @@ end
 lib.ViewportPointToRay = pointToRay("ViewportPointToRay", 0)
 lib.ScreenPointToRay = pointToRay("ScreenPointToRay", 58) -- the GUI inset (runtime/gui.js)
 
+-- Mouse.UnitRay (classes/Mouse.yaml): "a unit Ray pointing toward the mouse's 3D position", from the camera: its Origin's
+-- position along its LookVector. nil for anything that isn't a Mouse (the binding then looks the name up as usual).
+function lib.UnitRay(self)
+  if not self:IsA("Mouse") then return nil end
+  local o = self.Origin
+  return Ray.new(o.Position, o.LookVector)
+end
+
 lib.Ray = Ray
 lib.RaycastParams = RaycastParams
 return lib

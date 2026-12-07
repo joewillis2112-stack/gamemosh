@@ -21,7 +21,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -53,6 +53,10 @@ EM_JS(int, js_enum_items, (const char* type), { return Module.studio.enumItems(U
 EM_JS(void, js_arg, (int t, double n, const char* s, double x, double y, double z), {
     Module.studio.args.push({ t: t, n: n, s: s ? UTF8ToString(s) : null, v: [x, y, z] });
 });
+// A Ray: its Origin and Direction.
+EM_JS(void, js_arg_ray, (double ox, double oy, double oz, double dx, double dy, double dz), {
+    Module.studio.args.push({ t: 27, v: [ox, oy, oz, dx, dy, dz] });
+});
 // A CFrame: 12 floats at `m` (x, y, z, then the rotation's rows).
 EM_JS(void, js_arg_cf, (const float* m), {
     Module.studio.args.push({ t: 12, v: Array.from(HEAPF32.subarray(m >> 2, (m >> 2) + 12)) });
@@ -76,6 +80,7 @@ static int inst_cache_ref; // registry table: handle -> userdata (weak values)
 static int waitforchild_ref; // Instance:WaitForChild, written in Luau (it yields)
 static int raycast_ref;      // WorldRoot:Raycast, written in Luau (lib_raycast.h)
 static int vp2ray_ref, sp2ray_ref; // Camera:ViewportPointToRay / ScreenPointToRay (lib_raycast.h)
+static int unitray_ref;            // Mouse.UnitRay (lib_raycast.h)
 static int getwaypoints_ref;  // Path:GetWaypoints (lib_raycast.h: PathWaypoints are written in Luau)
 static int raycast_lib_ref;  // lib_raycast.h's table
 // Script runs (BaseScript.Enabled / Disabled / RunContext; Script.yaml: "the thread will be stopped if the script or one of
@@ -234,6 +239,20 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
         luaL_error(L, "can't pass a %s to the engine", luaL_typename(L, idx));
     }
     case LUA_TTABLE: {
+        // A Ray (a table typed by its metatable, lib_raycast.h): its Origin and Direction.
+        if (lua_getmetatable(L, idx)) {
+            lua_getfield(L, -1, "__type");
+            bool ray = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "Ray");
+            lua_pop(L, 2);
+            if (ray) {
+                int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx;
+                lua_getfield(L, t, "Origin"); lua_getfield(L, t, "Direction");
+                const float* o = lua_tovector(L, -2); const float* d = lua_tovector(L, -1);
+                if (o && d) js_arg_ray(o[0], o[1], o[2], d[0], d[1], d[2]); else js_arg(T_NIL, 0, nullptr, 0, 0, 0);
+                lua_pop(L, 2);
+                break;
+            }
+        }
         // A table: {T_DICT, n} then its n key/value pairs, each sent the same way.
         if (depth > 64) luaL_error(L, "table nested too deeply to pass to the engine");
         const void* me = lua_topointer(L, idx);
@@ -300,6 +319,13 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
     case T_RECT: push_rect(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2)); break;
     case T_DATETIME: push_dt(L, js_ret_num(i)); break;
+    case T_RAY: { // Ray.new(Origin, Direction) (lib_raycast.h)
+        lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "Ray"); lua_getfield(L, -1, "new");
+        lua_pushvector(L, (float)js_ret_vec(i, 0), (float)js_ret_vec(i, 1), (float)js_ret_vec(i, 2));
+        lua_pushvector(L, (float)js_ret_vec(i, 3), (float)js_ret_vec(i, 4), (float)js_ret_vec(i, 5));
+        lua_call(L, 2, 1); lua_remove(L, -2); lua_remove(L, -2);
+        break;
+    }
     case T_PHYSPROPS: { // density in n, friction, elasticity and frictionWeight in v, "elasticityWeight,acousticAbsorption" in s
         char* s = js_ret_str(i); double ew = 1, aa = 0;
         if (s) { sscanf(s, "%lf,%lf", &ew, &aa); free(s); }
@@ -350,6 +376,7 @@ static int inst_index(lua_State* L) {
     if (!strcmp(key, "WaitForChild")) { lua_getref(L, waitforchild_ref); return 1; }
     if (!strcmp(key, "Raycast")) { lua_getref(L, raycast_ref); return 1; }
     if (!strcmp(key, "ViewportPointToRay")) { lua_getref(L, vp2ray_ref); return 1; }
+    if (!strcmp(key, "UnitRay")) { lua_getref(L, unitray_ref); lua_pushvalue(L, 1); lua_call(L, 1, 1); if (!lua_isnil(L, -1)) return 1; lua_pop(L, 1); } // (a Mouse's; else the name as usual)
     if (!strcmp(key, "ScreenPointToRay")) { lua_getref(L, sp2ray_ref); return 1; }
     if (!strcmp(key, "GetWaypoints")) { lua_getref(L, getwaypoints_ref); return 1; }
     js_index(h, key);
@@ -1254,6 +1281,7 @@ end)";
         if (lua_pcall(L0, 0, 1, 0) != LUA_OK) { js_print(lua_tostring(L0, -1), 2); lua_pop(L0, 1); lua_newtable(L0); }
         lua_getfield(L0, -1, "Raycast"); raycast_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "ViewportPointToRay"); vp2ray_ref = lua_ref(L0, -1); lua_pop(L0, 1);
+        lua_getfield(L0, -1, "UnitRay"); unitray_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "ScreenPointToRay"); sp2ray_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "Ray"); lua_setglobal(L0, "Ray");
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");

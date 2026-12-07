@@ -1,7 +1,7 @@
 // The orthographic camera and ViewStretch, drawn and picked (runtime/camera.js lens; web/datamodel.js cameraLens;
 // classes/Camera.yaml): two 4-stud parts, one 10 studs out and one 60, side by side. Perspective: the far one is smaller.
 // Orthographic: both are the same size on the screen, the size OrthographicSize gives, where WorldToViewportPoint says;
-// the mouse over the far one hits it (rays parallel to LookVector). ViewStretch 2 (perspective): twice as wide, as tall.
+// the mouse over the far one hits it (rays parallel to LookVector), and Mouse.UnitRay is that ray. ViewStretch 2 (perspective): twice as wide, as tall.
 import { PNG } from 'pngjs';
 export default async function (t) {
   const fail = [];
@@ -44,7 +44,11 @@ export default async function (t) {
   // The mouse over the far part: its ray runs along LookVector from that pixel, so it hits Far (a perspective ray from
   // the camera through the same pixel would miss it).
   await t.eval(([x, y]) => document.querySelector('canvas').dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: x, clientY: y, bubbles: true })), s.Far.at); await t.sim(2); // (as tools.mjs moves it)
-  await run(`local m = game.Players.LocalPlayer:GetMouse() print("target", m.Target and m.Target.Name, math.floor(m.Hit.Position.Z + 0.5))`);
+  await run(`local m = game.Players.LocalPlayer:GetMouse() print("target", m.Target and m.Target.Name, math.floor(m.Hit.Position.Z + 0.5))
+    local r = m.UnitRay print("unitray", typeof(r), string.format("%.2f %.2f %.2f %.3f %.3f %.3f", r.Origin.X, r.Origin.Y, r.Origin.Z, r.Direction.X, r.Direction.Y, r.Direction.Z))`);
+  const ur = (t.logs.filter(l => l.includes('[luau] unitray ')).pop() || '').replace(/^.*\[luau\] unitray /, '').trim();
+  const un = ur.split(' ').slice(1).map(Number), uwant = [5, 60, 20, 0, 0, -1];
+  check(ur.startsWith('Ray ') && un.length === 6 && un.every((v, i) => Math.abs(v - uwant[i]) < 0.02), `Mouse.UnitRay: from the pixel's point on the camera's plane, along LookVector (${ur})`);
   const target = t.logs.filter(l => l.includes('[luau] target ')).pop() || '';
   check(/target Far -40$/.test(target.trim()) || /target Far -39$/.test(target.trim()), `the mouse over the far part hits it, on its face (${target.replace(/^.*\[luau\] /, '')})`);
   if (t.shot) await t.golden('orthographic');

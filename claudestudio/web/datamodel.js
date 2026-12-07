@@ -16,7 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -65,6 +65,13 @@ export class DateTimeV {
   static now() { return new DateTimeV(Date.now()); }
   equals(o) { return o instanceof DateTimeV && o.ms === this.ms; }
   toString() { return String(this.ms); }
+}
+// Ray (datatypes/Ray.yaml; written in Luau, luau/lib_raycast.h): an Origin and a Direction. It crosses to the engine
+// (RayValue.Value, events' rays) and back as Ray.new(Origin, Direction).
+export class RayV {
+  constructor(origin = new V3(0, 0, 0), direction = new V3(0, 0, 0)) { this.origin = origin; this.direction = direction; }
+  equals(o) { return o instanceof RayV && o.origin.x === this.origin.x && o.origin.y === this.origin.y && o.origin.z === this.origin.z && o.direction.x === this.direction.x && o.direction.y === this.direction.y && o.direction.z === this.direction.z; }
+  toString() { const f = v => `${v.x}, ${v.y}, ${v.z}`; return `{${f(this.origin)}}, {${f(this.direction)}}`; }
 }
 // Rect (datatypes/Rect.yaml; the Luau side is luau/more_types.h): Min and Max, normalised so Min <= Max.
 export class Rect {
@@ -3009,6 +3016,7 @@ defineClass('CFrameValue', 'ValueBase', { props: { Value: ['CFrame'] } });
 defineClass('Color3Value', 'ValueBase', { props: { Value: ['Color3', [0, 0, 0]] } });
 defineClass('BrickColorValue', 'ValueBase', { props: { Value: ['BrickColor', 194] } });
 defineClass('BinaryStringValue', 'ValueBase'); // (its BinaryString Value isn't scriptable: only Changed)
+defineClass('RayValue', 'ValueBase', { props: { Value: ['Ray'] } });
 // Configuration: a folder for a model's settings (Value objects), nothing more.
 defineClass('Configuration', 'Instance');
 // Events between scripts (classes/BindableEvent.yaml, BindableFunction.yaml, RemoteEvent.yaml, RemoteFunction.yaml,
@@ -3898,7 +3906,7 @@ export class Instance {
     this.children = [];
     this.props = {};
     for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
-      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = DEFAULT_NAMES[cls] || cls;
@@ -4788,6 +4796,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof BrickColor) o.push({ t: T.BRICKCOLOR, n: v.number });
       else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
       else if (v instanceof DateTimeV) o.push({ t: T.DATETIME, n: v.ms });
+      else if (v instanceof RayV) o.push({ t: T.RAY, v: [v.origin.x, v.origin.y, v.origin.z, v.direction.x, v.direction.y, v.direction.z] });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
@@ -4837,6 +4846,7 @@ export function makeHost(dm, log = console.log) {
         case T.FN: return new LuauFunction();
         case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
         case T.DATETIME: return new DateTimeV(a.n);
+        case T.RAY: return new RayV(new V3(a.v[0], a.v[1], a.v[2]), new V3(a.v[3], a.v[4], a.v[5]));
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
@@ -4913,6 +4923,7 @@ export function makeHost(dm, log = console.log) {
       if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
       if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
       if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected`);
+      if (ty === 'Ray' && !(v instanceof RayV)) return host.err(`Unable to assign property ${key}. Ray expected`);
       for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.
