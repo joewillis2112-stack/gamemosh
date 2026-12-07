@@ -761,7 +761,7 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - TorsionSpringConstraint: the secondary axes turned together, with Stiffness, Damping, MaxTorque and CurrentAngle. Measured against the critically damped curve: 48.8° after 0.25 s, from 60°.
         - Not yet: its limit cone.
         - Scenario: lineforce.
-    - [Studio] **Batch 3 (2026-12-07), written while suite 53 ran; browser checks follow the Luau rebuild:**
+    - [Studio] **Batch 3 (2026-12-07; suite 54 green, on main at `c3b14ad`):**
       - **Ray crosses the binding** (tag 27, both ways): RayValue; Mouse.UnitRay; events can pass rays.
       - **DragDetector** (`runtime/dragdetectors.js`):
         - Dragged with the mouse or a finger; a touch it takes doesn't turn the camera.
