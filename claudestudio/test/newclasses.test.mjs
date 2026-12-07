@@ -200,6 +200,12 @@ check(said('st5')[0] === 'true xy false false' && said('st6')[0] === 'b,c,list',
 check(said('st7')[0] === 'false false false false' && said('st8')[0] === 'true true', `distinct ones never equal; bad keys and values refused; deep and shallow clones (${said('st7')[0]}; ${said('st8')[0]})`);
 check(said('st9')[0] === '3 true' && said('st10')[0] === 'false', `SharedTableRegistry: by name; SetSharedTable(name, nil) unregisters (${said('st9')[0]}; ${said('st10')[0]})`);
 check(out.findIndex(l => l.startsWith('sent ')) < out.findIndex(l => l.startsWith('msg ')) && said('msg')[0] === '1 2 false true 7' && said('msgp').length === 1 && said('sent')[0] === 'RBXScriptConnection false', `SendMessage: later, to every callback on the topic; tables copied, a SharedTable shared; functions refused (${said('sent')[0]}; ${said('msg')[0]})`);
+// Instance.fromExisting (datatypes/Instance.yaml): the class and properties, not the children, whatever Archivable.
+run(`local p = Instance.new("Part") p.Name = "Orig" p.Size = Vector3.new(2, 3, 4) p.Color = Color3.new(1, 0, 0) p.Archivable = false p:SetAttribute("hp", 5)
+Instance.new("Decal", p) p.Parent = workspace
+local q = Instance.fromExisting(p)
+print("fe", q.ClassName, q.Name, tostring(q.Size), q.Color == p.Color, q.Archivable, #q:GetChildren(), q.Parent, q:GetAttribute("hp"), p:Clone(), (pcall(Instance.fromExisting, "x")))`, 1);
+check(said('fe')[0] === 'Part Orig 2, 3, 4 true false 0 nil 5 nil false', `Instance.fromExisting: class, properties, attributes; no children, no parent; Archivable false doesn't stop it (Clone does) (${said('fe')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

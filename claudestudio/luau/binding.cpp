@@ -474,6 +474,16 @@ static int instance_new(lua_State* L) {
     return 1;
 }
 
+// Instance.fromExisting(existing) (datatypes/Instance.yaml): a new object of its class with its property values, none of
+// its descendants, whatever its Archivable (the engine's Instance.__studioFromExisting).
+static int instance_from_existing(lua_State* L) {
+    if (!to_instance(L, 1)) luaL_error(L, "invalid argument #1 to 'fromExisting' (Instance expected, got %s)", luaL_typename(L, 1));
+    lua_getfield(L, 1, "__studioFromExisting");
+    lua_pushvalue(L, 1);
+    lua_call(L, 1, 1);
+    return 1;
+}
+
 // ------------------------------------------------------------------ signals
 static int signal_connect(lua_State* L) {
     Signal* s = (Signal*)luaL_checkudata(L, 1, SIGNAL_MT);
@@ -1162,6 +1172,8 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_newtable(L0);
     lua_pushcfunction(L0, instance_new, "new");
     lua_setfield(L0, -2, "new");
+    lua_pushcfunction(L0, instance_from_existing, "fromExisting");
+    lua_setfield(L0, -2, "fromExisting");
     lua_setglobal(L0, "Instance");
 
     lua_newtable(L0);

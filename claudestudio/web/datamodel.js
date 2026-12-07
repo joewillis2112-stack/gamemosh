@@ -327,6 +327,7 @@ defineClass('Instance', null, {
     },
     Destroy(self) { self.dm.destroy(self); return []; },
     Clone(self) { return [self.dm.clone(self)]; },
+    __studioFromExisting(self) { return [self.dm.fromExisting(self)]; }, // (Instance.fromExisting: luau/binding.cpp)
     ClearAllChildren(self) { for (const c of self.children.slice()) self.dm.destroy(c); return []; },
     GetFullName(self) { const n = []; for (let i = self; i && i.parent; i = i.parent) n.unshift(i.Name); return [n.join('.')]; },
     WaitForChild(self, name) { return [self.children.find(c => c.Name === name) || null]; },
@@ -4584,6 +4585,15 @@ export class DataModel {
   // Instance:Clone(): a copy of inst and its Archivable descendants, parent
   // nil. References inside the copied tree (a Model's PrimaryPart, an
   // ObjectValue's Value) point at the copies; outside ones are kept.
+  // Instance.fromExisting: its class and property values (Instances it points to kept), attributes and tags; no
+  // descendants, no parent; Archivable doesn't matter.
+  fromExisting(inst) {
+    const c = new Instance(this, inst.ClassName);
+    for (const [k, v] of Object.entries(inst.props)) c.props[k] = v instanceof V3 ? new V3(v.x, v.y, v.z) : v instanceof C3 ? new C3(v.r, v.g, v.b) : v;
+    if (inst.attributes) c.attributes = new Map(inst.attributes);
+    if (inst.tags) for (const t of inst.tags) this.addTag(c, t);
+    return c;
+  }
   clone(inst) {
     if (!inst.props.Archivable) return null;
     const map = new Map();
