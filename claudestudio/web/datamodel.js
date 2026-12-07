@@ -2268,7 +2268,10 @@ defineClass('Torque', 'Constraint', { props: { RelativeTo: ['Enum.ActuatorRelati
 defineClass('LinearVelocity', 'Constraint', { props: { ForceLimitMode: ['Enum.ForceLimitMode', 'Magnitude'], ForceLimitsEnabled: ['bool', true], LineDirection: ['Vector3', [1, 0, 0]], LineVelocity: ['number', 0], MaxAxesForce: ['Vector3', [1000, 1000, 1000]], MaxForce: ['number', 1000], MaxPlanarAxesForce: ['Vector2', [1000, 1000]], PlaneVelocity: ['Vector2', [0, 0]], PrimaryTangentAxis: ['Vector3', [1, 0, 0]], ReactionForceEnabled: ['bool', true], RelativeTo: ['Enum.ActuatorRelativeTo', 'World'], SecondaryTangentAxis: ['Vector3', [0, 1, 0]], VectorVelocity: ['Vector3', [0, 0, 0]], VelocityConstraintMode: ['Enum.VelocityConstraintMode', 'Vector'] } });
 defineClass('AngularVelocity', 'Constraint', { props: { AngularVelocity: ['Vector3', [0, 0, 0]], MaxTorque: ['number', 0], ReactionTorqueEnabled: ['bool', false], RelativeTo: ['Enum.ActuatorRelativeTo', 'World'] } });
 defineClass('AlignPosition', 'Constraint', { props: { ApplyAtCenterOfMass: ['bool', false], ForceLimitMode: ['Enum.ForceLimitMode', 'Magnitude'], ForceRelativeTo: ['Enum.ActuatorRelativeTo', 'World'], MaxAxesForce: ['Vector3', [10000, 10000, 10000]], MaxForce: ['number', 10000], MaxVelocity: ['number', Infinity], Mode: ['Enum.PositionAlignmentMode', 'TwoAttachment'], Position: ['Vector3', [0, 0, 0]], ReactionForceEnabled: ['bool', false], Responsiveness: ['number', 10], RigidityEnabled: ['bool', false] } });
-defineClass('AlignOrientation', 'Constraint', { props: { AlignType: ['Enum.AlignType', 'AllAxes'], CFrame: ['CFrame'], MaxAngularVelocity: ['number', Infinity], MaxTorque: ['number', 10000], Mode: ['Enum.OrientationAlignmentMode', 'TwoAttachment'], PrimaryAxisOnly: ['bool', false], ReactionTorqueEnabled: ['bool', false], Responsiveness: ['number', 10], RigidityEnabled: ['bool', false] } });
+// AlignOrientation (classes/AlignOrientation.yaml; runtime/constraints.js): PrimaryAxis, SecondaryAxis and LookAtPosition
+// are views of CFrame (not saved, as the API dump has them: DataModel.set, place, readout; alignViews).
+defineClass('AlignOrientation', 'Constraint', { props: { AlignType: ['Enum.AlignType', 'AllAxes'], CFrame: ['CFrame'],
+  PrimaryAxis: ['Vector3', [1, 0, 0]], SecondaryAxis: ['Vector3', [0, 1, 0]], LookAtPosition: ['Vector3', [0, 0, 0]], MaxAngularVelocity: ['number', Infinity], MaxTorque: ['number', 10000], Mode: ['Enum.OrientationAlignmentMode', 'TwoAttachment'], PrimaryAxisOnly: ['bool', false], ReactionTorqueEnabled: ['bool', false], Responsiveness: ['number', 10], RigidityEnabled: ['bool', false] } });
 defineClass('WeldConstraint', 'Instance', { props: { Part0: ['Instance', null], Part1: ['Instance', null], Enabled: ['bool', true], Active: ['bool', false] } });
 // Local lights: direct children of a BasePart (mashup-research/ROBLOX_LIGHTING_2026-10-09.md
 // section 7). Instance.new defaults from rbx-dom's reflection database; Range is
@@ -2676,6 +2679,17 @@ function dragAxes(P, key, value) {
   const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
   const cf = new CF([0, 0, 0, x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]), o = cf.toOrientation();
   return { Axis: new V3(...x), SecondaryAxis: new V3(...y), Orientation: new V3(o[0], o[1], o[2]) };
+}
+// An AlignOrientation's views of its CFrame: PrimaryAxis its X column and SecondaryAxis its Y (an Attachment's convention;
+// one set keeps PrimaryAxis and squares SecondaryAxis to it, as dragAxes does); LookAtPosition, UNSURE, its position (the
+// docs ignore CFrame's translation otherwise, and only CFrame is saved).
+const ALIGN_VIEWS = new Set(['PrimaryAxis', 'SecondaryAxis', 'LookAtPosition']);
+function alignViews(cf) { const m = cf.m; return { PrimaryAxis: new V3(m[3], m[6], m[9]), SecondaryAxis: new V3(m[4], m[7], m[10]), LookAtPosition: new V3(cf.x, cf.y, cf.z) }; }
+function alignCFrame(cf, key, v) {
+  if (key === 'LookAtPosition') return cf.withPosition(v.x, v.y, v.z);
+  const cur = alignViews(cf), a = dragAxes({ Axis: cur.PrimaryAxis, SecondaryAxis: cur.SecondaryAxis }, key === 'PrimaryAxis' ? 'Axis' : 'SecondaryAxis', v);
+  const x = [a.Axis.x, a.Axis.y, a.Axis.z], y = [a.SecondaryAxis.x, a.SecondaryAxis.y, a.SecondaryAxis.z], z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  return new CF([cf.x, cf.y, cf.z, x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]);
 }
 // Input (classes/UserInputService.yaml, InputObject.yaml; runtime/input.js makes the InputObjects and fires the events;
 // mashup-research/ROBLOX_INPUT_2026-11-28.md). An InputObject lives from its input's start to its end, the same object
@@ -4351,6 +4365,7 @@ export class DataModel {
       const world = key === 'WorldCFrame' ? value : key === 'WorldPosition' ? w.withPosition(value.x, value.y, value.z) : CF.fromOrientation(w.x, w.y, w.z, value.x, value.y, value.z);
       return this.place(inst, 'CFrame', this.attachmentParentCF(inst).inverse().mul(world));
     }
+    if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key)) { if (value instanceof V3) this.place(inst, 'CFrame', alignCFrame(inst.props.CFrame || new CF(), key, value)); return; }
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation' || key === 'Rotation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
     if (key === 'FontSize' && 'TextSize' in inst.props) { const n = +String(enumName(value)).replace('Size', ''); if (n > 0) this.set(inst, 'TextSize', n); }
@@ -4428,6 +4443,7 @@ export class DataModel {
     if (lookup(inst.ClassName, 'props', 'Position')) next.Position = new V3(cf.x, cf.y, cf.z);
     if (lookup(inst.ClassName, 'props', 'Orientation')) { const [ox, oy, oz] = cf.toOrientation(); next.Orientation = new V3(Math.fround(ox), Math.fround(oy), Math.fround(oz)); }
     if (lookup(inst.ClassName, 'props', 'Rotation')) { const [rx, ry, rz] = cf.toEulerXYZ(); next.Rotation = new V3(Math.fround(rx), Math.fround(ry), Math.fround(rz)); }
+    if (inst.ClassName === 'AlignOrientation') Object.assign(next, alignViews(cf));
     const changed = Object.keys(next).filter(k => !sameValue(P[k], next[k]));
     if (!changed.length) return;
     const part = isA(inst.ClassName, 'BasePart');
@@ -4466,6 +4482,7 @@ export class DataModel {
     }
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
+    if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key) && inst.props.CFrame) inst.props[key] = alignViews(inst.props.CFrame)[key];
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }

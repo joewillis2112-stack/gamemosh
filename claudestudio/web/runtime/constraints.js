@@ -550,11 +550,22 @@ export class Constraints {
       this.push(A, f, at, dt);
       if (P.ReactionForceEnabled && B) this.push(B, scale(f, -1), goal, dt);
     } else if (cls === 'AlignOrientation') {
-      const goalCF = en(P.Mode) === 'OneAttachment' ? P.CFrame : w1, G = axes(goalCF), R = Math.max(0, P.Responsiveness);
+      const one = en(P.Mode) === 'OneAttachment', goalCF = one ? P.CFrame : w1, G = axes(goalCF), R = Math.max(0, P.Responsiveness);
+      // AlignType (Enum/AlignType.yaml): all three axes to the goal's, or only the primary (X) axis: parallel to the goal's,
+      // square to it, or towards a point (LookAtPosition with one attachment, else Attachment1). Parallel and Perpendicular
+      // (the old names) are the primary-axis ones; PrimaryAxisOnly with AllAxes is PrimaryAxisParallel. UNSURE: the docs
+      // say PrimaryAxisOnly "enables" AlignType; here AlignType holds either way (OURS).
+      let type = en(P.AlignType);
+      type = type === 'Parallel' ? 'PrimaryAxisParallel' : type === 'Perpendicular' ? 'PrimaryAxisPerpendicular' : type === 'AllAxes' && P.PrimaryAxisOnly ? 'PrimaryAxisParallel' : type;
       // The rotation from Attachment0's frame to the goal, as a world vector (axis x angle).
       let e;
-      if (P.PrimaryAxisOnly || en(P.AlignType) === 'PrimaryAxisParallel') { const cx = cross(X.x, G.x), s = len(cx), cth = dot(X.x, G.x); e = s > 1e-9 ? scale(cx, Math.atan2(s, cth) / s) : [0, 0, 0]; }
-      else {
+      if (type !== 'AllAxes') {
+        let to = G.x;
+        if (type === 'PrimaryAxisPerpendicular') { const k = dot(X.x, G.x), t = sub(X.x, scale(G.x, k)); to = len(t) > 1e-6 ? scale(t, 1 / len(t)) : (() => { const c = cross(G.x, Math.abs(G.x[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); return scale(c, 1 / len(c)); })(); }
+        else if (type === 'PrimaryAxisLookAt') { const d = sub([goalCF.x, goalCF.y, goalCF.z], X.p); to = len(d) > 1e-6 ? scale(d, 1 / len(d)) : X.x; } // (LookAtPosition is CFrame's position: datamodel.js alignViews)
+        const cx = cross(X.x, to), s = len(cx), cth = dot(X.x, to);
+        e = s > 1e-9 ? scale(cx, Math.atan2(s, cth) / s) : cth < 0 ? scale(X.y, Math.PI) : [0, 0, 0]; // (turned right round: about its Y)
+      } else {
         const r = w0.inverse().mul(goalCF), [qx, qy, qz, qw] = r.toQuat(), s = Math.hypot(qx, qy, qz), ang = 2 * Math.atan2(s, qw);
         const loc = s > 1e-9 ? scale([qx, qy, qz], (ang > Math.PI ? ang - 2 * Math.PI : ang) / s) : [0, 0, 0];
         e = this.inFrame(X, loc);

@@ -206,6 +206,21 @@ Instance.new("Decal", p) p.Parent = workspace
 local q = Instance.fromExisting(p)
 print("fe", q.ClassName, q.Name, tostring(q.Size), q.Color == p.Color, q.Archivable, #q:GetChildren(), q.Parent, q:GetAttribute("hp"), p:Clone(), (pcall(Instance.fromExisting, "x")))`, 1);
 check(said('fe')[0] === 'Part Orig 2, 3, 4 true false 0 nil 5 nil false', `Instance.fromExisting: class, properties, attributes; no children, no parent; Archivable false doesn't stop it (Clone does) (${said('fe')[0]})`);
+// AlignOrientation's PrimaryAxis, SecondaryAxis and LookAtPosition: views of its CFrame (classes/AlignOrientation.yaml).
+run(`local ao = Instance.new("AlignOrientation") local seen = {}
+for _, k in { "PrimaryAxis", "SecondaryAxis", "LookAtPosition", "CFrame" } do ao:GetPropertyChangedSignal(k):Connect(function() table.insert(seen, k) end) end
+print("ao1", tostring(ao.PrimaryAxis), tostring(ao.SecondaryAxis), tostring(ao.LookAtPosition))
+ao.PrimaryAxis = Vector3.new(0, 0, -2) local f = function(v) return string.format("%.3f,%.3f,%.3f", v.X, v.Y, v.Z) end
+print("ao2", f(ao.CFrame.RightVector), f(ao.SecondaryAxis), f(ao.CFrame.UpVector))
+ao.SecondaryAxis = Vector3.new(1, 1, -1) print("ao3", f(ao.SecondaryAxis), f(ao.PrimaryAxis), f(ao.CFrame.LookVector))
+ao.LookAtPosition = Vector3.new(1, 2, 3) print("ao4", tostring(ao.CFrame.Position), f(ao.PrimaryAxis))
+ao.CFrame = CFrame.Angles(0, math.rad(90), 0) print("ao5", f(ao.PrimaryAxis), tostring(ao.LookAtPosition))
+task.wait() table.sort(seen) print("ao6", table.concat(seen, ","))`, 2);
+check(said('ao1')[0] === '1, 0, 0 0, 1, 0 0, 0, 0', `AlignOrientation: PrimaryAxis (1, 0, 0), SecondaryAxis (0, 1, 0), LookAtPosition at the origin (${said('ao1')[0]})`);
+check(said('ao2')[0] === '0.000,0.000,-1.000 0.000,1.000,0.000 0.000,1.000,0.000', `PrimaryAxis set: CFrame's X column, unit; SecondaryAxis kept square to it (${said('ao2')[0]})`);
+check((said('ao3')[0] || '').replace(/-0\.000/g, '0.000') === '0.707,0.707,0.000 0.000,0.000,-1.000 -0.707,0.707,0.000', `SecondaryAxis set: squared to PrimaryAxis, which stays; LookVector -(X x Y) (${said('ao3')[0]})`);
+check(said('ao4')[0] === '1, 2, 3 0.000,0.000,-1.000' && said('ao5')[0] === '0.000,0.000,-1.000 0, 0, 0', `LookAtPosition is CFrame's position; a CFrame set moves the views (${said('ao4')[0]}; ${said('ao5')[0]})`);
+check(/^CFrame(,CFrame)*,LookAtPosition(,LookAtPosition)*,PrimaryAxis(,PrimaryAxis)*,SecondaryAxis(,SecondaryAxis)*$/.test(said('ao6')[0] || ''), `each view fires its own changed signal (${said('ao6')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

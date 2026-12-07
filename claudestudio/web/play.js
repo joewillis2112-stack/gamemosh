@@ -305,7 +305,17 @@ async function main() {
   const frameDt = () => fixed ? 1 / 60 : Math.min(engine.getDeltaTime() / 1000, 1 / 20);
   const run = dm.service('RunService');
   const fire = (ev, args) => { dm.fire(run, ev, args); vm.flush(); };
+  // Workspace.Gravity (studs/s², down; classes/Workspace.yaml): the parts' (Havok), the characters' falls and their
+  // JumpHeight's take-off speed, and the constraints' (runtime/constraints.js reads it). Read each frame.
+  let G = GRAVITY;
+  const syncGravity = () => {
+    const g = +dm.workspace.props.Gravity;
+    if (!Number.isFinite(g) || g === G) return;
+    G = g; players.gravity = npcs.gravity = g;
+    scene.getPhysicsEngine().setGravity(new Vector3(0, -g, 0));
+  };
   const beforePhysics = dt => {
+    syncGravity();
     fire('PreAnimation', [dt]);
     dm.stepAnimations(dt); // AnimationTracks advance (their events queue for the scripts)
     fire('PreSimulation', [dt]); fire('Stepped', [t, dt]);
@@ -336,7 +346,7 @@ async function main() {
       if (w) { c.dx = w[0]; c.dz = w[1]; }
       player.setInput(c.dx, c.dz, c.jump || scriptJump, c.touch, w ? w[2] : null);
       player.disabled = hum.stateDisabled; if (hum.forceJump) { player.forceJump = !players.dead; hum.forceJump = false; } // (SetStateEnabled, ChangeState(Jumping))
-      player.step(dt, GRAVITY);
+      player.step(dt, G);
     }
     npcs.update(t, dt);
     checkPaths(dm, t); // Path.Blocked / Unblocked for paths scripts listen to

@@ -63,6 +63,8 @@ run --place places/surfacegui-lab.luau --scenario test/scenarios/surfaceguis.mjs
 run --noshots --phone --place places/surfacegui-lab.luau --scenario test/scenarios/surfaceguis.mjs
 run --place places/constraints-lab.luau --scenario test/scenarios/constraints.mjs
 run --noshots --scenario test/scenarios/lineforce.mjs
+run --noshots --scenario test/scenarios/alignorientation.mjs
+run --noshots --scenario test/scenarios/gravity.mjs
 run --scenario test/scenarios/adornments.mjs
 run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
