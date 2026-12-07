@@ -32,8 +32,11 @@ export default async function (t) {
   await run(`local root = game.Players.LocalPlayer.Character.HumanoidRootPart.Position
     local base = Vector3.new(root.X, 0, root.Z - 14) _G.ddbase = base
     local cam = workspace.CurrentCamera cam.CameraType = Enum.CameraType.Scriptable cam.FieldOfView = 50
-    cam.CFrame = CFrame.lookAt(base + Vector3.new(-12, 40, 0.01), base + Vector3.new(-12, 0, 0)) -- (the blocks right of centre and in the top half: clear of the phone's thumbstick zone and jump button)
-    local function block(name, x, z, anchored) local p = Instance.new("Part") p.Name = name p.Size = Vector3.new(3, 2, 3) p.Anchored = anchored ~= false
+    cam.CFrame = CFrame.lookAt(base + Vector3.new(0, 40, 0.01), base)
+    -- Each block in turn at one spot, above the middle of the screen (on a phone, clear of the thumbstick's zone and the
+    -- jump button, portrait or landscape); the last one goes.
+    local function block(name, x, z, anchored) for _, c in workspace:GetChildren() do if c:FindFirstChildOfClass("DragDetector") or c.Name == "Ref" then c:Destroy() end end x, z = 0, -4
+      local p = Instance.new("Part") p.Name = name p.Size = Vector3.new(3, 2, 3) p.Anchored = anchored ~= false
       p.CFrame = CFrame.new(base + Vector3.new(x, 1, z)) p.Color = Color3.fromRGB(230, 120, 80) p.Parent = workspace
       local d = Instance.new("DragDetector") d.Parent = p return p, d end
     _G.ddblock = block`, 4);
@@ -67,7 +70,7 @@ export default async function (t) {
   await run(`local p, d = _G.ddblock("Limited", -8, 0) local ref = Instance.new("Part") ref.Name = "Ref" ref.Anchored = true ref.Transparency = 1 ref.CanCollide = false ref.CanQuery = false ref.Size = Vector3.one ref.CFrame = p.CFrame ref.Parent = workspace
     d.ReferenceInstance = ref d.MinDragTranslation = Vector3.new(-2, 0, -2) d.MaxDragTranslation = Vector3.new(2, 0, 2)`);
   a = await where('Limited'); p0 = await pos('Limited');
-  await drag(a, [[a[0] + 100, a[1] - 100], [a[0] + 200, a[1] - 160]]);
+  await drag(a, [[a[0] + 80, a[1] - 80], [a[0] + 150, a[1] - 120]]);
   p1 = await pos('Limited');
   check(Math.abs(Math.abs(p1.p[0] - p0.p[0]) - 2) < 0.01 && Math.abs(Math.abs(p1.p[2] - p0.p[2]) - 2) < 0.01, `MinDragTranslation..MaxDragTranslation: held 2 studs out on X and Z (${(p1.p[0] - p0.p[0]).toFixed(3)}, ${(p1.p[2] - p0.p[2]).toFixed(3)})`);
 
@@ -82,16 +85,16 @@ export default async function (t) {
 
   // Scriptable style, and a constraint function.
   await run(`local p, d = _G.ddblock("Scripted", -8, -9) d.DragStyle = Enum.DragDetectorDragStyle.Scriptable
-    d:SetDragStyleFunction(function(ray) return CFrame.new(_G.ddbase + Vector3.new(-8, 6, -9)) * CFrame.Angles(0, math.rad(30), 0) end)
-    local q, e = _G.ddblock("Snapped", 8, -9) _G.ddsnap = e:AddConstraintFunction(1, function(f) return CFrame.new(math.floor(f.X / 4 + 0.5) * 4, f.Y, math.floor(f.Z / 4 + 0.5) * 4) end)
-    print("ddconn", typeof(_G.ddsnap))`);
+    d:SetDragStyleFunction(function(ray) return CFrame.new(_G.ddbase + Vector3.new(0, 6, -4)) * CFrame.Angles(0, math.rad(30), 0) end)
+    _G.ddsnapper = function(f) return CFrame.new(math.floor(f.X / 4 + 0.5) * 4, f.Y, math.floor(f.Z / 4 + 0.5) * 4) end`);
   a = await where('Scripted');
   await drag(a, [[a[0] + 30, a[1] + 10]]);
   p1 = await pos('Scripted');
-  await run(`print("scr", (workspace.Scripted.Position - (_G.ddbase + Vector3.new(-8, 6, -9))).Magnitude < 1e-3, math.floor(workspace.Scripted.Orientation.Y + 0.5))`, 1);
+  await run(`print("scr", (workspace.Scripted.Position - (_G.ddbase + Vector3.new(0, 6, -4))).Magnitude < 1e-3, math.floor(workspace.Scripted.Orientation.Y + 0.5))`, 1);
   check(said('scr')[0] === 'true 30', `Scriptable: the style function's CFrame is where it goes (${said('scr')[0]})`);
+  await run(`local q, e = _G.ddblock("Snapped", 0, 0) _G.ddsnap = e:AddConstraintFunction(1, _G.ddsnapper) print("ddconn", typeof(_G.ddsnap))`);
   a = await where('Snapped'); p0 = await pos('Snapped');
-  await drag(a, [[a[0] + 23, a[1] + 11], [a[0] + 37, a[1] + 19]]);
+  await drag(a, [[a[0] + 40, a[1] + 30], [a[0] + 75, a[1] + 55]]); // (about 3.5 and 2.5 studs: to 4 and 4)
   p1 = await pos('Snapped');
   const snapped = [p1.p[0] - p0.p[0], p1.p[2] - p0.p[2]];
   check(said('ddconn')[0] === 'RBXScriptConnection' && snapped.every(v => Math.abs(v / 4 - Math.round(v / 4)) < 1e-3) && Math.hypot(...snapped) >= 4, `AddConstraintFunction: the move snapped to 4 studs; it returns a connection (${snapped.map(v => v.toFixed(3))})`);
@@ -102,11 +105,10 @@ export default async function (t) {
   check([p1.p[0] - p0.p[0], p1.p[2] - p0.p[2]].some(v => Math.abs(v / 4 - Math.round(v / 4)) > 0.05), `Disconnect: no longer snapped (${(p1.p[0] - p0.p[0]).toFixed(3)}, ${(p1.p[2] - p0.p[2]).toFixed(3)})`);
 
   // Permission.
-  await run(`local p, d = _G.ddblock("Nobody", 16, 0) d.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Nobody
-    local q, e = _G.ddblock("Asked", 16, -9) e.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
-    e:SetPermissionPolicyFunction(function(player, part) print("asked", player.Name, part.Name) return _G.ddallow == true end)`);
   for (const [name, allow] of [['Nobody', null], ['Asked', false], ['Asked', true]]) {
-    if (allow !== null) await run(`_G.ddallow = ${allow}`, 1);
+    if (allow === null) await run(`local p, d = _G.ddblock("Nobody", 0, 0) d.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Nobody`);
+    else await run(`_G.ddallow = ${allow} if not workspace:FindFirstChild("Asked") then local q, e = _G.ddblock("Asked", 0, 0) e.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
+      e:SetPermissionPolicyFunction(function(player, part) print("asked", player.Name, part.Name) return _G.ddallow == true end) end`, 2);
     a = await where(name); p0 = await pos(name);
     await drag(a, [[a[0] + 30, a[1]], [a[0] + 60, a[1]]]);
     p1 = await pos(name);
@@ -126,5 +128,14 @@ export default async function (t) {
   await t.sim(2);
   const goal = (await where('Loose'));
   check(mid.p[0] < p0.p[0] - 0.2 && late.p[0] < mid.p[0] && Math.hypot(goal[0] - (a[0] - 60), goal[1] - a[1]) < 12, `Physical: an unanchored block pulled toward the pointer, getting there (x ${p0.p[0].toFixed(2)} -> ${mid.p[0].toFixed(2)} -> ${late.p[0].toFixed(2)}; on screen ${goal.map(v => v.toFixed(0))} vs ${a[0] - 60}, ${a[1].toFixed(0)})`);
+  // By touch, a finger on a block drags it and doesn't turn the camera; the same drag on empty ground does.
+  if (phone) {
+    await run(`_G.ddblock("Touched", 0, 0)`);
+    a = await where('Touched');
+    const yaw = () => t.eval(() => window.studio.camera.yaw);
+    const y0 = await yaw(); await drag(a, [[a[0] + 60, a[1]]]); const y1 = await yaw();
+    await drag([a[0], a[1] + 150], [[a[0] + 60, a[1] + 150]]); const y2 = await yaw();
+    check(Math.abs(y1 - y0) < 1e-6 && Math.abs(y2 - y1) > 0.1, `a touch on a DragDetector doesn't turn the camera; one on the ground does (yaw ${y0.toFixed(3)} -> ${y1.toFixed(3)} -> ${y2.toFixed(3)})`);
+  }
   if (fail.length) throw new Error(fail.length + ' failed');
 }

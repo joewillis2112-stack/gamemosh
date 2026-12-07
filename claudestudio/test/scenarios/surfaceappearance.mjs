@@ -15,7 +15,10 @@ export default async function (t) {
   await t.frames(3);
   const mats = () => t.eval(() => { const { dm, world } = window.studio, p = dm.workspace.children.find(c => c.props.Name === 'Crate'), e = world.parts.get(p); const ms = [...new Set(e.meshPart.render.map(m => m.material).filter(Boolean))]; return ms.map(m => ({ tex: m.albedoTexture && (m.albedoTexture.url || '').slice(0, 22), alpha: m.useAlphaFromAlbedoTexture, color: m.albedoColor && [m.albedoColor.r, m.albedoColor.g, m.albedoColor.b].map(v => +v.toFixed(3)) })); });
   const centre = async () => { const png = PNG.sync.read(await t.page.screenshot()), i = ((png.height >> 1) * png.width + (png.width >> 1)) * 4; return [png.data[i], png.data[i + 1], png.data[i + 2]]; };
+  for (let i = 0; i < 60 && !(await mats()).length; i++) await t.sim(5); // (the file loads)
+  await t.frames(3);
   const own = await mats(), ownPx = await centre();
+  check(own.length > 0, `the MeshPart's file loaded (${JSON.stringify(own)})`);
   await run(`local sa = Instance.new("SurfaceAppearance") sa.ColorMap = "${green}" sa.Parent = workspace.Crate`, 10);
   await t.frames(3);
   let m = await mats(), px = await centre();
