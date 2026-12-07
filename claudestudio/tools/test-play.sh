@@ -232,6 +232,7 @@ timeout 600 node test/camera.test.mjs | tail -1 | grep -q PASS && echo "camera t
 timeout 600 node test/editor-commands.test.mjs | tail -1 | grep -q PASS && echo "editor commands test PASS" || { echo "FAILED: editor commands test"; fail=1; }
 timeout 600 node test/animation.test.mjs | tail -1 | grep -q PASS && echo "animation test PASS" || { echo "FAILED: animation test"; fail=1; }
 timeout 600 node test/terrain.test.mjs | tail -1 | grep -q PASS && echo "terrain test PASS" || { echo "FAILED: terrain test"; fail=1; }
+timeout 600 node test/terrainvoxels.test.mjs | tail -1 | grep -q PASSED && echo "terrain voxels test PASS" || { echo "FAILED: terrain voxels test"; fail=1; }
 timeout 600 node test/placefile.test.mjs | tail -1 | grep -q PASS && echo "place file test PASS" || { echo "FAILED: place file test"; fail=1; }
 vt=$(timeout 900 npx vitest run web/modeling/kernel test/modeling.test.mjs test/csg.test.mjs 2>&1); echo "$vt" | grep -q "Tests .*passed" && ! echo "$vt" | grep -q "failed" && echo "modeling tests PASS ($(echo "$vt" | grep -o "Tests .*passed[^)]*"))" || { echo "FAILED: modeling tests"; fail=1; }
 timeout 600 node test/paint.test.mjs | tail -1 | grep -q PASS && echo "brush engine test PASS" || { echo "FAILED: brush engine test"; fail=1; }

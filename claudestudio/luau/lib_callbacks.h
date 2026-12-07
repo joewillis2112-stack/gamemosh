@@ -117,6 +117,59 @@ function lib.methods.UnbindFromRenderStep(self, name)
   for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
 end
 
+-- Terrain's voxel methods (classes/Terrain.yaml): the Region3 (or Region3int16) and resolution checked here, then its
+-- corners to the engine (web/datamodel.js Terrain.__studio...). ReadVoxels' arrays carry a Size (their dimensions in
+-- voxels, as Roblox's do).
+local function region3(r, name)
+  if typeof(r) ~= "Region3" then error("Unable to cast " .. typeof(r) .. " to Region3", 3) end
+  local h = r.Size / 2 return r.CFrame.Position - h, r.CFrame.Position + h
+end
+local function res4(res, name) if res ~= 4 then error(name .. ": resolution must be 4", 3) end end
+local function sized(t, n) t.Size = n return t end
+function lib.methods.ReadVoxels(self, region, res)
+  member(self, "Terrain", "ReadVoxels") local lo, hi = region3(region) res4(res, "ReadVoxels")
+  local m, o = self:__studioReadVoxels(lo, hi)
+  local n = (hi - lo) / 4
+  return sized(m, n), sized(o, n)
+end
+function lib.methods.WriteVoxels(self, region, res, materials, occupancy)
+  member(self, "Terrain", "WriteVoxels") local lo, hi = region3(region) res4(res, "WriteVoxels")
+  if type(materials) ~= "table" or type(occupancy) ~= "table" then error("WriteVoxels: materials and occupancy must be arrays", 2) end
+  self:__studioWriteVoxels(lo, hi, materials, occupancy)
+end
+function lib.methods.ReadVoxelChannels(self, region, res, ids)
+  member(self, "Terrain", "ReadVoxelChannels") local lo, hi = region3(region) res4(res, "ReadVoxelChannels")
+  if type(ids) ~= "table" then error("ReadVoxelChannels: channelIds must be an array", 2) end
+  local out, n = self:__studioReadVoxelChannels(lo, hi, ids), (hi - lo) / 4
+  for _, v in pairs(out) do sized(v, n) end
+  return out
+end
+function lib.methods.WriteVoxelChannels(self, region, res, channels)
+  member(self, "Terrain", "WriteVoxelChannels") local lo, hi = region3(region) res4(res, "WriteVoxelChannels")
+  if type(channels) ~= "table" then error("WriteVoxelChannels: channels must be a dictionary", 2) end
+  if channels.SolidMaterial ~= nil and channels.SolidMaterialIndex ~= nil then error("WriteVoxelChannels: SolidMaterial and SolidMaterialIndex can't both be given", 2) end
+  self:__studioWriteVoxelChannels(lo, hi, channels)
+end
+function lib.methods.FillRegion(self, region, res, material)
+  member(self, "Terrain", "FillRegion") local lo, hi = region3(region) res4(res, "FillRegion")
+  self:__studioFillRegion(lo, hi, material)
+end
+function lib.methods.ReplaceMaterial(self, region, res, from, to)
+  member(self, "Terrain", "ReplaceMaterial") local lo, hi = region3(region) res4(res, "ReplaceMaterial")
+  self:__studioReplaceMaterial(lo, hi, from, to)
+end
+local function v3of(v) return Vector3.new(v.X, v.Y, v.Z) end
+function lib.methods.CopyRegion(self, region)
+  member(self, "Terrain", "CopyRegion")
+  if typeof(region) ~= "Region3int16" then error("Unable to cast " .. typeof(region) .. " to Region3int16", 2) end
+  return self:__studioCopyRegion(v3of(region.Min), v3of(region.Max))
+end
+function lib.methods.PasteRegion(self, region, corner, pasteEmpty)
+  member(self, "Terrain", "PasteRegion")
+  if typeof(corner) ~= "Vector3int16" then error("Unable to cast " .. typeof(corner) .. " to Vector3int16", 2) end
+  self:__studioPasteRegion(region, v3of(corner), pasteEmpty == true)
+end
+
 -- DragDetector's functions (classes/DragDetector.yaml). SetDragStyleFunction(fn): with DragStyle Scriptable, fn(cursorRay)
 -- gives the pivot's world CFrame (nil: no move). AddConstraintFunction(priority, fn): fn(proposed DragFrame) gives the
 -- DragFrame to use, in the reference frame, chained in priority order (OURS: lowest first, equal ones in the order

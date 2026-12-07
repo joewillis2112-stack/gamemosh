@@ -7,7 +7,7 @@ import { castRay } from './raycast.js';
 import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid } from './overlap.js';
 import { ease, lerpValue } from './tween.js';
 import { compileSequence, stepTracks, stopTrack, animatedJoints } from './animation.js';
-import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS } from './terrain/voxels.js';
+import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS, MATERIAL_INDEX } from './terrain/voxels.js';
 import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Terrain)
 import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
 import { Font, fontFromEnum, enumFromFont, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
@@ -1754,6 +1754,20 @@ const terrainMaterial = v => {
   return name;
 };
 const terrainChanged = t => t.dm.notify(t, 'Voxels');
+// A grid-aligned box (studs) as cell counts and its lowest cell ([n], [o]); a 3D array (a Luau table or a JS array) as
+// nested JS arrays, checked against the box.
+function voxelBox(lo, hi) {
+  const a = [lo.x, lo.y, lo.z], b = [hi.x, hi.y, hi.z];
+  if (![...a, ...b].every(v => Math.abs(v / CELL - Math.round(v / CELL)) < 1e-6)) throw new Error('Region has to be aligned to the grid (use Region3:ExpandToGrid(4))');
+  const n = a.map((v, i) => Math.max(0, Math.round((b[i] - v) / CELL))), o = a.map(v => Math.round(v / CELL));
+  if (n[0] * n[1] * n[2] > 4194304) throw new Error('Region is larger than 4194304 voxels');
+  return [n, o];
+}
+function grid3(t, n, what) {
+  const list = v => (v instanceof LuaTable ? v.list() : Array.isArray(v) ? v : null), bad = () => { throw new Error(`Bad ${what} array: its size must be the region's in voxels (${n.join('x')})`); };
+  const X = list(t); if (!X || X.length !== n[0]) bad();
+  return X.map(y => { const Y = list(y); if (!Y || Y.length !== n[1]) bad(); return Y.map(z => { const Z = list(z); if (!Z || Z.length !== n[2]) bad(); return Z; }); });
+}
 const v3 = v => { if (!(v instanceof V3)) throw new Error('Unable to cast value to Vector3'); return v; };
 const cframe = v => { if (!(v instanceof CF)) throw new Error('Unable to cast value to CFrame'); return v; };
 defineClass('Terrain', 'BasePart', {
@@ -1771,10 +1785,104 @@ defineClass('Terrain', 'BasePart', {
     WorldToCellPreferEmpty(self, p) { v3(p); return [new V3(Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL))]; },
     CellCenterToWorld(self, x, y, z) { return [new V3((Math.floor(x) + 0.5) * CELL, (Math.floor(y) + 0.5) * CELL, (Math.floor(z) + 0.5) * CELL)]; },
     CellCornerToWorld(self, x, y, z) { return [new V3(Math.floor(x) * CELL, Math.floor(y) * CELL, Math.floor(z) * CELL)]; },
+    // The voxel methods (classes/Terrain.yaml): ReadVoxels, WriteVoxels, ReadVoxelChannels, WriteVoxelChannels,
+    // FillRegion, ReplaceMaterial (a Region3 on the 4-stud grid, resolution 4) and CopyRegion / PasteRegion (a
+    // Region3int16 of cells, OURS: Max included). Their checks and the Region3s are in Luau (luau/lib_callbacks.h);
+    // these get the region's corners in studs (cells for the int16 ones) from it.
+    ReadVoxels() { return []; }, WriteVoxels() { return []; }, ReadVoxelChannels() { return []; }, WriteVoxelChannels() { return []; },
+    FillRegion() { return []; }, ReplaceMaterial() { return []; }, CopyRegion() { return [null]; }, PasteRegion() { return []; },
+    // Each cell of the box, x outermost: [materials, occupancies] as 3D arrays (Luau's [x][y][z]).
+    __studioReadVoxels(self, lo, hi) {
+      const [n, o] = voxelBox(lo, hi), mats = [], occs = [];
+      for (let i = 0; i < n[0]; i++) { const mi = [], oi = []; mats.push(mi); occs.push(oi);
+        for (let j = 0; j < n[1]; j++) { const mj = [], oj = []; mi.push(mj); oi.push(oj);
+          for (let k = 0; k < n[2]; k++) { const c = self.voxels.get(o[0] + i, o[1] + j, o[2] + k); mj.push(enumItem('Material', TERRAIN_MATERIALS[c.mat] || 'Air')); oj.push(c.occ); } } }
+      return [mats, occs];
+    },
+    __studioWriteVoxels(self, lo, hi, mats, occs) {
+      const [n, o] = voxelBox(lo, hi), M = grid3(mats, n, 'materials'), O = grid3(occs, n, 'occupancy');
+      for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) {
+        const m = terrainMaterial(M[i][j][k]), oc = +O[i][j][k] || 0;
+        self.voxels.set(o[0] + i, o[1] + j, o[2] + k, m === 'Air' ? 0 : oc, MATERIAL_INDEX[m]);
+      }
+      terrainChanged(self); return [];
+    },
+    // Channels: SolidMaterial and SolidOccupancy (a cell's own, when it isn't water), LiquidOccupancy (a water cell's).
+    // OURS: a cell holds one material here, so writing both a solid and liquid keeps whichever is fuller.
+    __studioReadVoxelChannels(self, lo, hi, ids) {
+      const want = new Set((ids instanceof LuaTable ? ids.list() : ids || []).map(String)), [mats, occs] = CLASSES.Terrain.methods.__studioReadVoxels(self, lo, hi), out = [];
+      for (const id of want) if (!['SolidMaterial', 'SolidOccupancy', 'LiquidOccupancy'].includes(id)) throw new Error(`ReadVoxelChannels: unknown channel ${id}`);
+      const map = f => mats.map((mi, i) => mi.map((mj, j) => mj.map((m, k) => f(m.name, occs[i][j][k]))));
+      if (want.has('SolidMaterial')) out.push(['SolidMaterial', map((m) => enumItem('Material', m === 'Water' ? 'Air' : m))]);
+      if (want.has('SolidOccupancy')) out.push(['SolidOccupancy', map((m, oc) => m === 'Water' ? 0 : oc)]);
+      if (want.has('LiquidOccupancy')) out.push(['LiquidOccupancy', map((m, oc) => m === 'Water' ? oc : 0)]);
+      return [new LuaTable(out)];
+    },
+    __studioWriteVoxelChannels(self, lo, hi, channels) {
+      const [n, o] = voxelBox(lo, hi), ch = channels instanceof LuaTable ? new Map(channels.entries) : new Map();
+      for (const k of ch.keys()) if (!['SolidMaterial', 'SolidOccupancy', 'LiquidOccupancy'].includes(k)) throw new Error(`WriteVoxelChannels: unknown channel ${k}`);
+      const g = k => (ch.has(k) ? grid3(ch.get(k), n, k) : null), SM = g('SolidMaterial'), SO = g('SolidOccupancy'), LO = g('LiquidOccupancy');
+      for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) {
+        const cur = self.voxels.get(o[0] + i, o[1] + j, o[2] + k), curName = TERRAIN_MATERIALS[cur.mat] || 'Air', water = curName === 'Water';
+        let sm = SM ? terrainMaterial(SM[i][j][k]) : water ? 'Air' : curName, so = SO ? +SO[i][j][k] || 0 : water ? 0 : cur.occ, lq = LO ? +LO[i][j][k] || 0 : water ? cur.occ : 0;
+        if (sm === 'Air' || sm === 'Water') so = sm === 'Water' ? Math.max(so, lq) : 0;
+        if (so >= lq && so > 0) self.voxels.set(o[0] + i, o[1] + j, o[2] + k, so, MATERIAL_INDEX[sm]);
+        else self.voxels.set(o[0] + i, o[1] + j, o[2] + k, lq, MATERIAL_INDEX.Water);
+      }
+      terrainChanged(self); return [];
+    },
+    __studioFillRegion(self, lo, hi, mat) {
+      const [n, o] = voxelBox(lo, hi), m = terrainMaterial(mat);
+      for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) self.voxels.set(o[0] + i, o[1] + j, o[2] + k, m === 'Air' ? 0 : 1, MATERIAL_INDEX[m]);
+      terrainChanged(self); return [];
+    },
+    __studioReplaceMaterial(self, lo, hi, from, to) {
+      const [n, o] = voxelBox(lo, hi), a = MATERIAL_INDEX[terrainMaterial(from)], b = terrainMaterial(to);
+      for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) {
+        const c = self.voxels.get(o[0] + i, o[1] + j, o[2] + k);
+        if (c.occ > 0 && c.mat === a) self.voxels.set(o[0] + i, o[1] + j, o[2] + k, b === 'Air' ? 0 : c.occ, MATERIAL_INDEX[b]);
+      }
+      terrainChanged(self); return [];
+    },
+    // CopyRegion: the filled cells from cell lo to hi (both included), kept by their offset from lo.
+    __studioCopyRegion(self, lo, hi) {
+      const a = [lo.x, lo.y, lo.z].map(Math.floor), b = [hi.x, hi.y, hi.z].map(Math.floor), cells = new Map();
+      for (const [key, c] of self.voxels.chunks) {
+        const [cx, cy, cz] = key.split(',').map(Number);
+        for (let i = 0; i < c.occ.length; i++) {
+          if (!c.occ[i]) continue;
+          const x = cx * 16 + (i % 16), y = cy * 16 + (Math.floor(i / 16) % 16), z = cz * 16 + Math.floor(i / 256);
+          if (x >= a[0] && x <= b[0] && y >= a[1] && y <= b[1] && z >= a[2] && z <= b[2]) cells.set(`${x - a[0]},${y - a[1]},${z - a[2]}`, [c.occ[i] / 255, c.mat[i]]);
+        }
+      }
+      const r = new Instance(self.dm, 'TerrainRegion');
+      r.cells = cells; r.size = b.map((v, i) => Math.max(0, v - a[i] + 1));
+      r.props.SizeInCells = new V3(...r.size);
+      return [r];
+    },
+    // PasteRegion: its cells with their lowest corner at the cell `corner`; pasteEmptyCells: its empty cells empty the
+    // terrain there too (only where there is terrain to empty).
+    __studioPasteRegion(self, r, corner, empty) {
+      if (!(r instanceof Instance) || r.ClassName !== 'TerrainRegion' || !r.cells) throw new Error('Unable to cast value to TerrainRegion');
+      const o = [corner.x, corner.y, corner.z].map(Math.floor), n = r.size;
+      if (empty) for (const [key, c] of [...self.voxels.chunks]) {
+        const [cx, cy, cz] = key.split(',').map(Number);
+        for (let i = 0; i < c.occ.length; i++) {
+          if (!c.occ[i]) continue;
+          const x = cx * 16 + (i % 16), y = cy * 16 + (Math.floor(i / 16) % 16), z = cz * 16 + Math.floor(i / 256), d = [x - o[0], y - o[1], z - o[2]];
+          if (d.every((v, a) => v >= 0 && v < n[a]) && !r.cells.has(d.join())) self.voxels.set(x, y, z, 0, 0);
+        }
+      }
+      for (const [key, [occ, mat]] of r.cells) { const d = key.split(',').map(Number); self.voxels.set(o[0] + d[0], o[1] + d[1], o[2] + d[2], occ, mat); }
+      terrainChanged(self); return [];
+    },
     GetMaterialColor(self, mat) { const c = self.voxels.colors[terrainMaterial(mat)]; if (!c) throw new Error('Material has no colour'); return [new C3(c[0] / 255, c[1] / 255, c[2] / 255)]; },
     SetMaterialColor(self, mat, col) { const name = terrainMaterial(mat); if (!(col instanceof C3)) throw new Error('Unable to cast value to Color3'); self.voxels.colors[name] = [col.r * 255, col.g * 255, col.b * 255].map(Math.round); for (const k of self.voxels.chunks.keys()) self.voxels.dirty.add(k); terrainChanged(self); return []; },
   },
 });
+// TerrainRegion (classes/TerrainRegion.yaml): a copy of Terrain cells (Terrain:CopyRegion), pasted back by PasteRegion.
+// IsSmooth: always (only smooth terrain here). ConvertToSmooth: for plugins (nothing to convert).
+defineClass('TerrainRegion', 'Instance', { props: { IsSmooth: ['bool', true], SizeInCells: ['Vector3', [0, 0, 0]] }, methods: { ConvertToSmooth() { return []; } } });
 defineClass('FormFactorPart', 'BasePart', { creatable: false });
 defineClass('Part', 'FormFactorPart', { props: { Shape: ['Enum.PartType', 'Block'] } });
 // A new instance's Name is its ClassName, but for these (Roblox names a new SpecialMesh "Mesh", as in every
