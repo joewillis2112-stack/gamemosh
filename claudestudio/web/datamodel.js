@@ -197,7 +197,7 @@ export const ENUMS = {
   FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES },
   TextXAlignment: { Left: 0, Right: 1, Center: 2 }, TextYAlignment: { Top: 0, Center: 1, Bottom: 2 },
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
-  FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
+  FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, DragDetectorDragStyle: { TranslateLine: 0, TranslatePlane: 1, TranslatePlaneOrLine: 2, TranslateLineOrPlane: 3, TranslateViewPlane: 4, RotateAxis: 5, RotateTrackball: 6, Scriptable: 7, BestForDevice: 8 }, DragDetectorResponseStyle: { Geometric: 0, Physical: 1, Custom: 2 }, DragDetectorPermissionPolicy: { Nobody: 0, Everybody: 1, Scriptable: 2 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 }, ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 }, UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
   SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 },
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 }, AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 }, DominantAxis: { Width: 0, Height: 1 },
@@ -2488,6 +2488,60 @@ defineClass('PlayerMouse', 'Mouse', { creatable: false });
 function friendsOnline(self, method) { if (self !== localPlayer(self.dm)) throw new Error(`${method} can only be called on the LocalPlayer`); return self.dm.defer(self, [[]]); }
 // ClickDetector: clicks and hovers on its parent part, Model or Folder (runtime/mouse.js).
 defineClass('ClickDetector', 'Instance', { props: { CursorIcon: ['string', ''], MaxActivationDistance: ['number', 32] }, events: ['MouseClick', 'MouseHoverEnter', 'MouseHoverLeave', 'RightMouseClick'] });
+// DragDetector (classes/DragDetector.yaml, ui/3D-drag-detectors.md; a ClickDetector): under a BasePart or Model, a press on
+// it drags it (runtime/dragdetectors.js). Axis is the motion's primary axis and SecondaryAxis its second, as an
+// Attachment's (Orientation the rotation they make; setting one sets the others); in the reference frame
+// (ReferenceInstance's pivot or world CFrame; without one, the dragged pivot's position at the drag's start, world
+// axes). DragFrame: the pivot in that frame. WorldAxis / WorldSecondaryAxis: read out in the world. The functions
+// (SetDragStyleFunction, AddConstraintFunction, SetPermissionPolicyFunction) are written in Luau (luau/lib_callbacks.h)
+// and run on the engine's __DragPropose / __DragPermit; their answers come back through __studioDragAnswer / Permit.
+defineClass('DragDetector', 'ClickDetector', {
+  props: {
+    ActivatedCursorIcon: ['string', ''], ApplyAtCenterOfMass: ['bool', false], Axis: ['Vector3', [0, 1, 0]], DragFrame: ['CFrame'],
+    DragStyle: ['Enum.DragDetectorDragStyle', 'TranslatePlane'], Enabled: ['bool', true], GamepadModeSwitchKeyCode: ['Enum.KeyCode', 'ButtonR1'],
+    KeyboardModeSwitchKeyCode: ['Enum.KeyCode', 'LeftControl'], MaxDragAngle: ['number', 0], MaxDragTranslation: ['Vector3', [0, 0, 0]], MaxForce: ['number', 10000000],
+    MaxTorque: ['number', 10000], MinDragAngle: ['number', 0], MinDragTranslation: ['Vector3', [0, 0, 0]], Orientation: ['Vector3', [0, 180, 90]],
+    PermissionPolicy: ['Enum.DragDetectorPermissionPolicy', 'Everybody'], ReferenceInstance: ['Instance', null], ResponseStyle: ['Enum.DragDetectorResponseStyle', 'Physical'],
+    Responsiveness: ['number', 10], RunLocally: ['bool', false], SecondaryAxis: ['Vector3', [1, 0, 0]], TrackballRadialPullFactor: ['number', 1], TrackballRollFactor: ['number', 1],
+    VRSwitchKeyCode: ['Enum.KeyCode', 'ButtonL2'], WorldAxis: ['Vector3', [0, 1, 0]], WorldSecondaryAxis: ['Vector3', [1, 0, 0]],
+  },
+  methods: {
+    GetReferenceFrame(self) { return [self.dm.hooks.dragReference ? self.dm.hooks.dragReference(self) : dragReference(self)]; },
+    RestartDrag(self) { self.restart = true; return []; },
+    // (Written in Luau, luau/lib_callbacks.h; these stubs are what the VM replaces.)
+    AddConstraintFunction() { return [null]; }, SetDragStyleFunction() { return []; }, SetPermissionPolicyFunction() { return []; },
+    // The Luau half: which functions it holds (so the engine asks it), and its answers.
+    __studioDragFunctions(self, style, constraints, permit) { self.dragFns = { style: !!style, constraints: !!constraints, permit: !!permit }; return []; },
+    __studioDragAnswer(self, cf) { if (self.dm.hooks.dragAnswer) self.dm.hooks.dragAnswer(self, cf instanceof CF ? cf : null); return []; },
+    __studioDragPermit(self, ok) { if (self.dm.hooks.dragPermit) self.dm.hooks.dragPermit(self, !!ok); return []; },
+  },
+  events: ['DragStart', 'DragContinue', 'DragEnd', '__DragPropose', '__DragPermit'],
+});
+// A DragDetector's reference frame when not dragging: ReferenceInstance's pivot (a PVInstance) or world CFrame (an
+// Attachment); else the parent's pivot's position, world axes (OURS: the docs say only "based on the pivot").
+export function dragReference(d) {
+  const R = d.props.ReferenceInstance, dm = d.dm;
+  if (R && !R.destroyed) {
+    if (R.ClassName === 'Attachment') return dm.attachmentWorld(R).WorldCFrame;
+    if (isA(R.ClassName, 'PVInstance')) { const g = lookup(R.ClassName, 'methods', 'GetPivot'); if (g) return g(R)[0]; }
+  }
+  const P = d.parent, g = P && lookup(P.ClassName, 'methods', 'GetPivot'), pv = g ? g(P)[0] : null;
+  return pv ? new CF([pv.x, pv.y, pv.z, 1, 0, 0, 0, 1, 0, 0, 0, 1]) : new CF();
+}
+// A DragDetector's Axis, SecondaryAxis and Orientation, one from another (an Attachment's convention: Axis the X column,
+// SecondaryAxis the Y column of Orientation's rotation).
+function dragAxes(P, key, value) {
+  if (key === 'Orientation') { const R = CF.fromOrientation(0, 0, 0, value.x, value.y, value.z).m; return { Axis: new V3(R[3], R[6], R[9]), SecondaryAxis: new V3(R[4], R[7], R[10]) }; }
+  const a = key === 'Axis' ? value : P.Axis, b = key === 'SecondaryAxis' ? value : P.SecondaryAxis;
+  const n = v => { const l = Math.hypot(...v); return l > 1e-9 ? v.map(c => c / l) : null; };
+  const x = n([a.x, a.y, a.z]) || [1, 0, 0];
+  let y = [b.x, b.y, b.z], d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  y = n(y.map((c, i) => c - x[i] * d));
+  if (!y) { const e = Math.abs(x[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], k = x[0] * e[0] + x[1] * e[1] + x[2] * e[2]; y = n(e.map((c, i) => c - x[i] * k)); } // (along the Axis: any square to it)
+  const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  const cf = new CF([0, 0, 0, x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]), o = cf.toOrientation();
+  return { Axis: new V3(...x), SecondaryAxis: new V3(...y), Orientation: new V3(o[0], o[1], o[2]) };
+}
 // Input (classes/UserInputService.yaml, InputObject.yaml; runtime/input.js makes the InputObjects and fires the events;
 // mashup-research/ROBLOX_INPUT_2026-11-28.md). An InputObject lives from its input's start to its end, the same object
 // updated (Changed fires); the service's methods ask the runtime (dm.hooks.input), or answer as a page with no input
@@ -4122,6 +4176,11 @@ export class DataModel {
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
     if (inst.ClassName === 'BodyColors' && BODY_BRICK.includes(key)) { if (!(value instanceof BrickColor)) return; key = key + '3'; value = value.color; }
     if (key === 'WorldPivot' && isA(inst.ClassName, 'Model')) inst.pivotSet = true;
+    if (inst.ClassName === 'DragDetector' && (key === 'Axis' || key === 'SecondaryAxis' || key === 'Orientation') && value instanceof V3) {
+      const all = dragAxes(inst.props, key, value);
+      for (const [k, v] of Object.entries(all)) if (k !== key) { inst.props[k] = v; this.notify(inst, k); this.fire(inst, 'Changed', [k]); }
+      if (key !== 'Orientation') value = all[key];
+    }
     if (inst.ClassName === 'Attachment' && (key === 'WorldCFrame' || key === 'WorldPosition' || key === 'WorldOrientation')) {
       // A world placement becomes the local one under the part.
       const w = this.attachmentWorld(inst).WorldCFrame;
@@ -4235,6 +4294,10 @@ export class DataModel {
       else if (key === 'CurrentPhysicalProperties') inst.props.CurrentPhysicalProperties = inst.props.CustomPhysicalProperties || PhysicalProperties.of(inst.props.Material) || PhysicalProperties.of('Plastic');
     }
     if (key === 'WorldPivot' && isA(inst.ClassName, 'Model') && !inst.pivotSet) inst.props.WorldPivot = modelPivot(inst);
+    if (inst.ClassName === 'DragDetector' && (key === 'WorldAxis' || key === 'WorldSecondaryAxis')) {
+      const R = (this.hooks.dragReference ? this.hooks.dragReference(inst) : dragReference(inst)).m, v = inst.props[key === 'WorldAxis' ? 'Axis' : 'SecondaryAxis'];
+      inst.props[key] = new V3(R[3] * v.x + R[4] * v.y + R[5] * v.z, R[6] * v.x + R[7] * v.y + R[8] * v.z, R[9] * v.x + R[10] * v.y + R[11] * v.z);
+    }
     if (key === 'ContentText' && 'Text' in inst.props) inst.props.ContentText = contentText(inst.props.Text, inst.props.RichText);
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
     if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }

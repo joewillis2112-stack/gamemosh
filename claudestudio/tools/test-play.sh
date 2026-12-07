@@ -70,6 +70,8 @@ run --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/tools.mjs
 run --noshots --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
 run --noshots --phone --place places/tools-lab.luau --scenario test/scenarios/clickdetectors.mjs
+run --noshots --scenario test/scenarios/dragdetectors.mjs
+run --noshots --phone --scenario test/scenarios/dragdetectors.mjs
 run --noshots --scenario test/scenarios/input.mjs
 run --noshots --phone --scenario test/scenarios/input.mjs
 run --noshots --scenario test/scenarios/sounds.mjs

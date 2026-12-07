@@ -117,6 +117,66 @@ function lib.methods.UnbindFromRenderStep(self, name)
   for i = #bound, 1, -1 do if bound[i][1] == name then table.remove(bound, i) end end
 end
 
+-- DragDetector's functions (classes/DragDetector.yaml). SetDragStyleFunction(fn): with DragStyle Scriptable, fn(cursorRay)
+-- gives the pivot's world CFrame (nil: no move). AddConstraintFunction(priority, fn): fn(proposed DragFrame) gives the
+-- DragFrame to use, in the reference frame, chained in priority order (OURS: lowest first, equal ones in the order
+-- added; a nil answer keeps the proposal); it returns a connection whose Disconnect removes it. SetPermissionPolicyFunction
+-- (fn): with PermissionPolicy Scriptable, fn(player, part) says whether that player may drag (no function: nobody).
+-- The engine asks through __DragPropose(cursorRay, proposal or nil) and __DragPermit(player, part); the answers go back
+-- through __studioDragAnswer and __studioDragPermit.
+local dragFns = setmetatable({}, { __mode = "k" })
+local function dragOf(self)
+  local st = dragFns[self]
+  if st then return st end
+  st = { constraints = {}, seq = 0 }
+  dragFns[self] = st
+  self.__DragPropose:Connect(function(ray, proposal)
+    if proposal == nil then
+      local ok, world = pcall(st.style or function() return nil end, ray)
+      if not ok then task.spawn(error, world, 0) world = nil end
+      if typeof(world) ~= "CFrame" then self:__studioDragAnswer(nil) return end
+      proposal = self:GetReferenceFrame():Inverse() * world
+    end
+    local live = {}
+    for _, c in ipairs(st.constraints) do if c.conn.Connected then table.insert(live, c) end end
+    st.constraints = live
+    for _, c in ipairs(table.clone(live)) do
+      local ok, out = pcall(c.fn, proposal)
+      if not ok then task.spawn(error, out, 0) elseif typeof(out) == "CFrame" then proposal = out end
+    end
+    self:__studioDragAnswer(proposal)
+  end)
+  self.__DragPermit:Connect(function(player, part)
+    local ok, yes = false, false
+    if st.permit then ok, yes = pcall(st.permit, player, part) if not ok then task.spawn(error, yes, 0) end end
+    self:__studioDragPermit(ok and yes == true)
+  end)
+  return st
+end
+local function dragTell(self, st) self:__studioDragFunctions(st.style ~= nil, #st.constraints > 0, st.permit ~= nil) end
+function lib.methods.SetDragStyleFunction(self, fn)
+  member(self, "DragDetector", "SetDragStyleFunction")
+  if fn ~= nil and type(fn) ~= "function" then error("SetDragStyleFunction: function expected", 2) end
+  local st = dragOf(self) st.style = fn dragTell(self, st)
+end
+function lib.methods.SetPermissionPolicyFunction(self, fn)
+  member(self, "DragDetector", "SetPermissionPolicyFunction")
+  if fn ~= nil and type(fn) ~= "function" then error("SetPermissionPolicyFunction: function expected", 2) end
+  local st = dragOf(self) st.permit = fn dragTell(self, st)
+end
+function lib.methods.AddConstraintFunction(self, priority, fn)
+  member(self, "DragDetector", "AddConstraintFunction")
+  if type(fn) ~= "function" then error("AddConstraintFunction: function expected", 2) end
+  local st = dragOf(self)
+  st.seq += 1
+  local token = Instance.new("BindableEvent") -- (its connection is the one returned: Disconnect removes the function)
+  local conn = token.Event:Connect(function() end)
+  table.insert(st.constraints, { priority = tonumber(priority) or 0, fn = fn, seq = st.seq, conn = conn })
+  table.sort(st.constraints, function(a, b) if a.priority ~= b.priority then return a.priority < b.priority end return a.seq < b.seq end)
+  dragTell(self, st)
+  return conn
+end
+
 -- GuiObject:TweenPosition / TweenSize / TweenSizeAndPosition(goal(s), easingDirection = Out, easingStyle = Quad, time = 1,
 -- override = false, callback) (classes/GuiObject.yaml, deprecated for TweenService but still used): a TweenService tween
 -- of Position and/or Size. Returns whether it plays: not while another of these acts on the object, unless override.

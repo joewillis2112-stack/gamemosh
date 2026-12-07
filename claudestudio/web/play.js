@@ -31,6 +31,7 @@ import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Adornments } from './runtime/adornments.js';
 import { Dialogs } from './runtime/dialogs.js';
 import { Viewports } from './runtime/viewports.js';
+import { DragDetectors } from './runtime/dragdetectors.js';
 import { Tools } from './runtime/tools.js';
 import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
@@ -226,6 +227,7 @@ async function main() {
   const tools = new Tools(dm, world, players); // Tools held, picked up, dropped and used (runtime/tools.js)
   const accessories = new Accessories(dm, world); // Accessories worn (runtime/accessories.js)
   const mouse = new PlayerMouse(dm, canvas, players); // Player:GetMouse()
+  const dragDetectors = new DragDetectors(dm, players, controls, canvas); // DragDetectors dragged by mouse or finger (runtime/dragdetectors.js)
   tools.mouseFor = model => (players.hasCharacter && model === players.model && players.player ? dm.mouseOf(players.player) : null); // (Tool.Equipped's argument: the player's Mouse; an NPC's tool gets nil)
   controls.onActivate = (down, x, y, touch) => { if (touch) mouse.touch(down, x, y); tools.activate(null, down); }; controls.onDrop = () => tools.drop();
   dm.hooks.toolPose = (model, joints) => tools.withPose(model, joints); // the hold pose and toolanim under scripts' tracks
@@ -311,6 +313,7 @@ async function main() {
     dm.stepTweens(dt); vm.flush(); // tweens move parts before physics sees them
     world.trackMotion(dt); // how anchored parts moved this frame, so moving floors carry
     world.prePhysics(); // the joint graph current, welded assemblies' bodies built
+    dragDetectors.update(dt); vm.flush(); // (a drag's motion, and the scripts' answers to it, before physics)
   };
   let lastBeat = 0; // (the last tick's work, in seconds: Stats.HeartbeatTime)
   const tick = dt => {
@@ -399,7 +402,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

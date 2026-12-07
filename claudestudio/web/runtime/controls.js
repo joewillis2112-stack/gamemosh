@@ -52,6 +52,7 @@ export class Controls {
     // Tools (runtime/tools.js): a left click on the view activates the held tool (not with Ctrl), its release
     // deactivates; a touch on the view does the same (OURS for touch: at its start and end).
     this.onActivate = null; this.onDrop = null;
+    this.onGrab = this.onGrabMove = this.onGrabEnd = null; // (a touch a DragDetector takes: runtime/dragdetectors.js)
     let clicking = false;
     canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0 && !e.ctrlKey && this.onActivate) { clicking = true; this.onActivate(true); } });
     addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0 && clicking) { clicking = false; if (this.onActivate) this.onActivate(false); } });
@@ -110,7 +111,8 @@ export class Controls {
         if (!this.touchOff && inStickZone(t.clientX, t.clientY) && !stickTaken) {
           this.touches.set(t.identifier, { kind: 'stick', ox: t.clientX, oy: t.clientY });
           this.placeStick(t.clientX, t.clientY, t.clientX, t.clientY);
-        } else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true, t.clientX, t.clientY, true); }
+        } else if (this.onGrab && this.onGrab(t.clientX, t.clientY)) this.touches.set(t.identifier, { kind: 'drag' }); // (a DragDetector took it: runtime/dragdetectors.js)
+        else { this.touches.set(t.identifier, { kind: 'look', x: t.clientX, y: t.clientY }); if (this.onActivate) this.onActivate(true, t.clientX, t.clientY, true); }
       }
       this.pinch = this.lookTouches().length === 2 ? this.pinchDist() : 0;
       e.preventDefault();
@@ -125,7 +127,8 @@ export class Controls {
           const m = d <= this.dead ? 0 : Math.min(1, d / this.full);
           this.move = d > 0 ? { x: (dx / d) * m, y: (-dy / d) * m } : { x: 0, y: 0 };
           this.placeStick(s.ox, s.oy, t.clientX, t.clientY);
-        } else if (s.kind === 'look') {
+        } else if (s.kind === 'drag') { if (this.onGrabMove) this.onGrabMove(t.clientX, t.clientY); }
+        else if (s.kind === 'look') {
           if (this.lookTouches().length === 1) {
             // Vertical eases toward 25% as the pitch nears ±90° (Roblox's curve).
             const dy = (t.clientY - s.y), p = camera.pitch, toward = Math.sign(dy) === Math.sign(p);
@@ -150,6 +153,7 @@ export class Controls {
         if (s.kind === 'stick') { this.hideStick(); this.move = { x: 0, y: 0 }; }
         if (s.kind === 'jump') this.jumpBtn.classList.remove('down');
         if (s.kind === 'look' && this.onActivate) this.onActivate(false, t.clientX, t.clientY, true);
+        if (s.kind === 'drag' && this.onGrabEnd) this.onGrabEnd();
         this.touches.delete(t.identifier);
       }
       this.pinch = 0;
