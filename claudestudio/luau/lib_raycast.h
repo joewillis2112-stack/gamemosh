@@ -268,6 +268,38 @@ end
 lib.ViewportPointToRay = pointToRay("ViewportPointToRay", 0)
 lib.ScreenPointToRay = pointToRay("ScreenPointToRay", 58) -- the GUI inset (runtime/gui.js)
 
+-- Content (datatypes/Content.yaml): a reference to an asset by URI (fromUri; fromAssetId makes "rbxassetid://<id>"), to an
+-- object (fromObject), or none (Content.none). SourceType, Uri (nil unless a Uri), Object (nil unless an Object);
+-- immutable; equal when they hold the same. It crosses to the engine (binding.cpp T_CONTENT): the ...Content properties.
+local ContentData = setmetatable({}, { __mode = "k" })
+local ContentMT = locked({ __type = "Content" })
+local Content = {}
+local function newContent(kind, uri, obj) local c = setmetatable({}, ContentMT) ContentData[c] = { kind, uri, obj } return c end
+function Content.fromUri(uri)
+  if type(uri) ~= "string" then error("invalid argument #1 to 'fromUri' (string expected, got " .. typeof(uri) .. ")", 2) end
+  return newContent("Uri", uri)
+end
+function Content.fromAssetId(id)
+  if type(id) ~= "number" then error("invalid argument #1 to 'fromAssetId' (number expected, got " .. typeof(id) .. ")", 2) end
+  return newContent("Uri", "rbxassetid://" .. string.format("%d", id))
+end
+function Content.fromObject(obj)
+  if typeof(obj) ~= "Instance" then error("invalid argument #1 to 'fromObject' (Object expected, got " .. typeof(obj) .. ")", 2) end
+  return newContent("Object", nil, obj)
+end
+Content.none = newContent("None")
+ContentMT.__index = function(self, k)
+  local d = ContentData[self]
+  if k == "SourceType" then return Enum.ContentSourceType[d[1]]
+  elseif k == "Uri" then return d[2]
+  elseif k == "Object" then return d[3] end
+  error(tostring(k) .. " is not a valid member of Content", 2)
+end
+ContentMT.__newindex = function(_, k) error(tostring(k) .. " cannot be assigned to", 2) end
+ContentMT.__tostring = function(self) local d = ContentData[self] return d[1] == "Uri" and d[2] or d[1] == "Object" and tostring(d[3]) or "None" end
+ContentMT.__eq = function(a, b) local x, y = ContentData[a], ContentData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
+lib.Content = Content
+
 -- Mouse.UnitRay (classes/Mouse.yaml): "a unit Ray pointing toward the mouse's 3D position", from the camera: its Origin's
 -- position along its LookVector. nil for anything that isn't a Mouse (the binding then looks the name up as usual).
 function lib.UnitRay(self)

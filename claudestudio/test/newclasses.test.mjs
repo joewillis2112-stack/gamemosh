@@ -158,6 +158,25 @@ check(said('rv0')[0] === 'Ray 0, 0, 0 0, 0, 0', `RayValue: a Ray, origin and dir
 check(said('rv1')[0] === 'Ray 1, 2, 3 0, -10, 0 -1 true' && said('rvch')[0] === 'Ray 0, -10, 0', `set and read back a Ray; Changed passes it (${said('rv1')[0]}; ${said('rvch')[0]})`);
 check(/^false .*Ray expected/.test(said('rverr')[0] || ''), `anything else: "Ray expected" (${said('rverr')[0]})`);
 check(said('rvev')[0] === 'Ray 4, 5, 6 Ray 0, 0, 1', `a BindableEvent carries Rays, in a table too (${said('rvev')[0]})`);
+// Content (datatypes/Content.yaml) and the ...Content properties, views of their string ones.
+run(`local il = Instance.new("ImageLabel")
+print("ct0", typeof(il.ImageContent), il.ImageContent.SourceType.Name, il.ImageContent.Uri)
+il.ImageContent = Content.fromUri("https://x/y.png")
+print("ct1", il.Image, il.ImageContent.Uri, il.ImageContent.SourceType.Name, il.ImageContent == Content.fromUri("https://x/y.png"))
+il.Image = "rbxassetid://5" print("ct2", il.ImageContent.Uri, Content.fromAssetId(5) == il.ImageContent)
+print("ct3", (pcall(function() il.ImageContent = "x" end)))
+il.ImageContent = Content.none print("ct4", il.Image == "", il.ImageContent.SourceType.Name)
+local mp = Instance.new("MeshPart") mp.TextureContent = Content.fromUri("tex.png") print("ct5", mp.TextureID, mp.MeshContent.SourceType.Name)
+local fo = Content.fromObject(workspace) print("ct6", fo.SourceType.Name, fo.Object == workspace, fo.Uri)
+il.ImageContent = Content.fromObject(workspace) print("ct7", il.Image == "", il.ImageContent.SourceType.Name, il.ImageContent.Object == workspace)
+print("ct8", tostring(Content.fromUri("a")), typeof(Content.none), (pcall(Content.fromUri, 5)))`, 2);
+check(said('ct0')[0] === 'Content None nil', `a ...Content property reads Content.none for an empty string (${said('ct0')[0]})`);
+check(said('ct1')[0] === 'https://x/y.png https://x/y.png Uri true', `setting a Uri sets the string; equal Contents are equal (${said('ct1')[0]})`);
+check(said('ct2')[0] === 'rbxassetid://5 true', `setting the string shows in the Content; fromAssetId (${said('ct2')[0]})`);
+check(said('ct3')[0] === 'false' && said('ct4')[0] === 'true None', `a string isn't a Content; Content.none empties it (${said('ct3')[0]}; ${said('ct4')[0]})`);
+check(said('ct5')[0] === 'tex.png None', `MeshPart.TextureContent is TextureID (${said('ct5')[0]})`);
+check(said('ct6')[0] === 'Object true nil' && said('ct7')[0] === 'true Object true', `fromObject: SourceType Object; kept on the property, its string empty (${said('ct6')[0]}; ${said('ct7')[0]})`);
+check(said('ct8')[0] === 'a Content false', `tostring, typeof, argument checks (${said('ct8')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

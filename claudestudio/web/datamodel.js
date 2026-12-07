@@ -16,7 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -72,6 +72,14 @@ export class RayV {
   constructor(origin = new V3(0, 0, 0), direction = new V3(0, 0, 0)) { this.origin = origin; this.direction = direction; }
   equals(o) { return o instanceof RayV && o.origin.x === this.origin.x && o.origin.y === this.origin.y && o.origin.z === this.origin.z && o.direction.x === this.direction.x && o.direction.y === this.direction.y && o.direction.z === this.direction.z; }
   toString() { const f = v => `${v.x}, ${v.y}, ${v.z}`; return `{${f(this.origin)}}, {${f(this.direction)}}`; }
+}
+// Content (datatypes/Content.yaml; written in Luau, luau/lib_raycast.h): a reference to an asset, by URI, or to an object
+// (fromObject), or none. The ...Content properties are views of their string properties (CONTENT_VIEWS, below).
+export class ContentV {
+  constructor(kind = 'None', uri = null, object = null) { this.kind = kind; this.uri = uri; this.object = object; }
+  static fromString(s) { return s ? new ContentV('Uri', s) : new ContentV(); }
+  equals(o) { return o instanceof ContentV && o.kind === this.kind && o.uri === this.uri && o.object === this.object; }
+  toString() { return this.kind === 'Uri' ? this.uri : this.kind; }
 }
 // Rect (datatypes/Rect.yaml; the Luau side is luau/more_types.h): Min and Max, normalised so Min <= Max.
 export class Rect {
@@ -172,7 +180,7 @@ export const ENUMS = {
   ParticleEmitterShape: { Box: 0, Sphere: 1, Cylinder: 2, Disc: 3 },
   ParticleEmitterShapeInOut: { Outward: 0, Inward: 1, InAndOut: 2 },
   ParticleEmitterShapeStyle: { Volume: 0, Surface: 1 },
-  ParticleFlipbookLayout: { None: 0, Grid2x2: 1, Grid4x4: 2, Grid8x8: 3, Custom: 4 },
+  ParticleContentSourceType: { None: 0, Uri: 1, Object: 2, Opaque: 3 }, FlipbookLayout: { None: 0, Grid2x2: 1, Grid4x4: 2, Grid8x8: 3, Custom: 4 },
   ParticleFlipbookMode: { Loop: 0, OneShot: 1, PingPong: 2, Random: 3 },
   HighlightDepthMode: { AlwaysOnTop: 0, Occluded: 1 },
   HumanoidRigType: { R6: 0, R15: 1 },
@@ -3972,6 +3980,21 @@ export class Instance {
   get Name() { return this.props.Name; }
 }
 
+// The ...Content properties (Content, datatypes/Content.yaml) as views of their string properties: reading gives
+// Content.fromUri of the string (Content.none when empty); setting a Uri sets the string; an Object (fromObject) is kept
+// beside an empty string (OURS: nothing draws an object's content yet).
+const CONTENT_VIEWS = {
+  Beam: { TextureContent: 'Texture' }, Trail: { TextureContent: 'Texture' }, ParticleEmitter: { TextureContent: 'Texture' },
+  Pants: { PantsTemplateContent: 'PantsTemplate' }, Shirt: { ShirtTemplateContent: 'ShirtTemplate' }, ShirtGraphic: { TextureContent: 'Graphic' },
+  ClickDetector: { CursorIconContent: 'CursorIcon' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' },
+  FileMesh: { MeshContent: 'MeshId', TextureContent: 'TextureId' }, MeshPart: { MeshContent: 'MeshId', TextureContent: 'TextureID' },
+  Decal: { TextureContent: 'Texture' }, ImageLabel: { ImageContent: 'Image' }, ImageButton: { ImageContent: 'Image', HoverImageContent: 'HoverImage', PressedImageContent: 'PressedImage' },
+  ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
+  Mouse: { IconContent: 'Icon' }, BackpackItem: { TextureContent: 'TextureId' }, Sound: { AudioContent: 'SoundId' }, UserInputService: { MouseIconContent: 'MouseIcon' },
+  Animation: { AnimationContent: 'AnimationId' },
+};
+for (const [cls, views] of Object.entries(CONTENT_VIEWS)) for (const k of Object.keys(views)) if (CLASSES[cls]) CLASSES[cls].props[k] = ['Content', null];
+export function contentView(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const v = CONTENT_VIEWS[c.name]; if (v && v[key]) return v[key]; } return null; }
 export class DataModel {
   constructor() {
     this.byHandle = [null];
@@ -4176,6 +4199,15 @@ export class DataModel {
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
     if (inst.ClassName === 'BodyColors' && BODY_BRICK.includes(key)) { if (!(value instanceof BrickColor)) return; key = key + '3'; value = value.color; }
     if (key === 'WorldPivot' && isA(inst.ClassName, 'Model')) inst.pivotSet = true;
+    if (value instanceof ContentV && key.endsWith('Content')) { // (a view of its string property)
+      const cv = contentView(inst.ClassName, key);
+      if (cv) {
+        if (value.kind === 'Object') (inst.contentObj || (inst.contentObj = {}))[key] = value.object; else if (inst.contentObj) delete inst.contentObj[key];
+        this.set(inst, cv, value.kind === 'Uri' ? value.uri : '');
+        this.fire(inst, 'Changed', [key]);
+        return;
+      }
+    }
     if (inst.ClassName === 'DragDetector' && (key === 'Axis' || key === 'SecondaryAxis' || key === 'Orientation') && value instanceof V3) {
       const all = dragAxes(inst.props, key, value);
       for (const [k, v] of Object.entries(all)) if (k !== key) { inst.props[k] = v; this.notify(inst, k); this.fire(inst, 'Changed', [k]); }
@@ -4281,6 +4313,8 @@ export class DataModel {
    *  first), AssemblyMass, an attachment's World ones (its part may have moved). Scripts' reads and the Properties
    *  panel both go through it. */
   readout(inst, key) {
+    const cv = typeof key === 'string' && key.endsWith('Content') ? contentView(inst.ClassName, key) : null;
+    if (cv) { const o = inst.contentObj && inst.contentObj[key]; inst.props[key] = o && !inst.props[cv] && !o.destroyed ? new ContentV('Object', null, o) : ContentV.fromString(inst.props[cv]); }
     if (inst.ClassName === 'PlayerMouse' && (key === 'Hit' || key === 'Target' || key === 'TargetSurface' || key === 'Origin')) { if (this.hooks.mouseRead) this.hooks.mouseRead(inst); return; }
     if (ASSEMBLY_READS.has(key)) this.assemblies.flush();
     if (inst.ClassName === 'Attachment' && key.startsWith('World')) this.attachmentWorld(inst);
@@ -4860,6 +4894,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
       else if (v instanceof DateTimeV) o.push({ t: T.DATETIME, n: v.ms });
       else if (v instanceof RayV) o.push({ t: T.RAY, v: [v.origin.x, v.origin.y, v.origin.z, v.direction.x, v.direction.y, v.direction.z] });
+      else if (v instanceof ContentV) o.push({ t: T.CONTENT, s: v.uri || '', n: v.object instanceof Instance && !v.object.destroyed ? v.object.handle : 0, v: [v.kind === 'Uri' ? 1 : v.kind === 'Object' && v.object ? 2 : 0, 0, 0] });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
       else if (v instanceof Font) o.push({ t: T.FONT, s: v.family, n: FONT_WEIGHTS[v.weight] ?? 400, v: [FONT_STYLES[v.style] ?? 0, 0, 0] });
       else if (v instanceof SignalRef) o.push({ t: T.SIGNAL, n: v.inst.handle, s: v.ev });
@@ -4910,6 +4945,7 @@ export function makeHost(dm, log = console.log) {
         case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
         case T.DATETIME: return new DateTimeV(a.n);
         case T.RAY: return new RayV(new V3(a.v[0], a.v[1], a.v[2]), new V3(a.v[3], a.v[4], a.v[5]));
+        case T.CONTENT: return a.v[0] === 1 ? new ContentV('Uri', a.s || '') : a.v[0] === 2 && dm.byHandle[a.n] ? new ContentV('Object', null, dm.byHandle[a.n]) : new ContentV();
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
         case T.FONT: return new Font(a.s, Object.keys(FONT_WEIGHTS).find(k => FONT_WEIGHTS[k] === a.n) || 'Regular', a.v[0] ? 'Italic' : 'Normal');
       }
@@ -4987,6 +5023,7 @@ export function makeHost(dm, log = console.log) {
       if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
       if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected`);
       if (ty === 'Ray' && !(v instanceof RayV)) return host.err(`Unable to assign property ${key}. Ray expected`);
+      if (ty === 'Content' && !(v instanceof ContentV)) return host.err(`Unable to assign property ${key}. Content expected, got ${v === null ? 'nil' : typeof v}`);
       for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.

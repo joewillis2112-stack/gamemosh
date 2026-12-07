@@ -21,7 +21,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -243,7 +243,18 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
         if (lua_getmetatable(L, idx)) {
             lua_getfield(L, -1, "__type");
             bool ray = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "Ray");
+            bool content = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "Content");
             lua_pop(L, 2);
+            if (content) { // its Uri (kind 1) or Object (kind 2), or none (0)
+                int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx;
+                lua_getfield(L, t, "Uri"); lua_getfield(L, t, "Object");
+                int h = lua_isnil(L, -1) ? 0 : to_instance(L, -1);
+                if (lua_isstring(L, -2)) js_arg(T_CONTENT, 0, lua_tostring(L, -2), 1, 0, 0);
+                else if (h) js_arg(T_CONTENT, h, nullptr, 2, 0, 0);
+                else js_arg(T_CONTENT, 0, nullptr, 0, 0, 0);
+                lua_pop(L, 2);
+                break;
+            }
             if (ray) {
                 int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx;
                 lua_getfield(L, t, "Origin"); lua_getfield(L, t, "Direction");
@@ -319,6 +330,15 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
     case T_RECT: push_rect(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2)); break;
     case T_DATETIME: push_dt(L, js_ret_num(i)); break;
+    case T_CONTENT: { // Content.fromUri / fromObject / none (lib_raycast.h)
+        int kind = (int)js_ret_vec(i, 0);
+        lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "Content");
+        if (kind == 1) { lua_getfield(L, -1, "fromUri"); char* q = js_ret_str(i); lua_pushstring(L, q ? q : ""); free(q); lua_call(L, 1, 1); }
+        else if (kind == 2) { lua_getfield(L, -1, "fromObject"); push_instance(L, (int)js_ret_num(i)); lua_call(L, 1, 1); }
+        else lua_getfield(L, -1, "none");
+        lua_remove(L, -2); lua_remove(L, -2);
+        break;
+    }
     case T_RAY: { // Ray.new(Origin, Direction) (lib_raycast.h)
         lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "Ray"); lua_getfield(L, -1, "new");
         lua_pushvector(L, (float)js_ret_vec(i, 0), (float)js_ret_vec(i, 1), (float)js_ret_vec(i, 2));
@@ -1285,6 +1305,7 @@ end)";
         lua_getfield(L0, -1, "ScreenPointToRay"); sp2ray_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "Ray"); lua_setglobal(L0, "Ray");
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");
+        lua_getfield(L0, -1, "Content"); lua_setglobal(L0, "Content");
         lua_getfield(L0, -1, "GetWaypoints"); getwaypoints_ref = lua_ref(L0, -1); lua_pop(L0, 1);
         lua_getfield(L0, -1, "PathWaypoint"); lua_setglobal(L0, "PathWaypoint");
         lua_getfield(L0, -1, "OverlapParams"); lua_setglobal(L0, "OverlapParams");
