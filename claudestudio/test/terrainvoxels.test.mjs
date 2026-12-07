@@ -29,9 +29,9 @@ print("back", m2[1][1][1].Name, m2[2][1][1].Name, o2[1][1][1], string.format("%.
 -- The same arrays, read and written back unchanged (their Size along).
 T:WriteVoxels(R, 4, m2, o2) print("again", T:CountCells())
 print("bad", (pcall(T.ReadVoxels, T, Region3.new(Vector3.new(1, 0, 0), Vector3.new(8, 4, 8)), 4)), (pcall(T.ReadVoxels, T, R, 2)), (pcall(T.WriteVoxels, T, R, 4, { {} }, occ)), (pcall(T.ReadVoxels, T, "x", 4)))`);
-check(said('empty')[0] === 'empty 2 1 2 Air 0 2, 1, 2 2, 1, 2', `ReadVoxels on nothing: 2 x 1 x 2 of Air, occupancy 0, with Size (${said('empty')[0]})`);
-check(said('back')[0] === 'back Rock Grass 1 0.502 4' && said('again')[0] === 'again 4', `WriteVoxels then ReadVoxels: materials, occupancies (0.5 kept to 1/255), 4 cells; written back unchanged (${said('back')[0]}; ${said('again')[0]})`);
-check(said('bad')[0] === 'bad false false false false', `off the grid, resolution 2, an array of the wrong size, not a Region3: errors (${said('bad')[0]})`);
+check(said('empty')[0] === '2 1 2 Air 0 2, 1, 2 2, 1, 2', `ReadVoxels on nothing: 2 x 1 x 2 of Air, occupancy 0, with Size (${said('empty')[0]})`);
+check(said('back')[0] === 'Rock Grass 1 0.502 4' && said('again')[0] === '4', `WriteVoxels then ReadVoxels: materials, occupancies (0.5 kept to 1/255), 4 cells; written back unchanged (${said('back')[0]}; ${said('again')[0]})`);
+check(said('bad')[0] === 'false false false false', `off the grid, resolution 2, an array of the wrong size, not a Region3: errors (${said('bad')[0]})`);
 
 run(`local T = workspace.Terrain T:Clear()
 T:FillRegion(Region3.new(Vector3.new(0, 0, 0), Vector3.new(12, 4, 12)), 4, Enum.Material.Sand)
@@ -64,10 +64,10 @@ local m = T:ReadVoxels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(52, 4, 8))
 print("paste", m[1][1][1].Name, m[2][1][2].Name, m[3][1][1].Name, T:CountCells())
 T:FillRegion(Region3.new(Vector3.new(48, 0, 0), Vector3.new(52, 4, 8)), 4, Enum.Material.Rock)
 T:PasteRegion(tr, Vector3int16.new(10, 0, 0), false) print("keep", T:CountCells())
-T:PasteRegion(tr, Vector3int16.new(10, 0, 0), true) print("empty", T:CountCells())`);
+T:PasteRegion(tr, Vector3int16.new(10, 0, 0), true) print("emptied", T:CountCells())`);
 check(said('copy')[0] === 'TerrainRegion 3, 1, 2 true', `CopyRegion: a TerrainRegion of 3 x 1 x 2 cells (Max included) (${said('copy')[0]})`);
 check(said('paste')[0] === 'Grass Grass Air 8', `PasteRegion at cell (10, 0, 0): the copied cells there, the copy's empty ones not written (${said('paste')[0]})`);
-check(said('keep')[0] === '10' && said('empty')[0] === '8', `pasteEmptyCells false keeps what's under its empty cells; true empties them (${said('keep')[0]}; ${said('empty')[0]})`);
+check(said('keep')[0] === '10' && said('emptied')[0] === '8', `pasteEmptyCells false keeps what's under its empty cells; true empties them (${said('keep')[0]}; ${said('emptied')[0]})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

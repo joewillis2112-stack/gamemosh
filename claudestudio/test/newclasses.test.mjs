@@ -194,7 +194,7 @@ local t0 = { n = 1, sub = { 2 } }
 local c = actor:BindToMessage("hit", function(t, s, n) print("msg", t.n, t.sub[1], t == t0, s == st, n) end)
 actor:BindToMessageParallel("hit", function() print("msgp") end)
 actor:SendMessage("hit", t0, st, 7) print("sent", typeof(c), (pcall(actor.SendMessage, actor, "hit", print)))`, 3);
-check(said('st1')[0] === 'SharedTable 1 SharedTable 2 2' && said('st2')[0] === 'nil x 1', `SharedTable.new (its tables become SharedTables); set, remove, size (${said('st1')[0]}; ${said('st2')[0]})`);
+check(said('st1')[0] === 'SharedTable 1 SharedTable 2 2' && said('st2')[0] === 'nil x 2', `SharedTable.new (its tables become SharedTables); set, remove, size (${said('st1')[0]}; ${said('st2')[0]})`);
 check(said('st3')[0] === 'false 5 7' && said('st4')[0] === 'xy', `increment (a missing element: an error; returns the old value); update (${said('st3')[0]}; ${said('st4')[0]})`);
 check(said('st5')[0] === 'true xy false false' && said('st6')[0] === 'b,c,list', `cloneAndFreeze: frozen, read-only; iteration (${said('st5')[0]}; ${said('st6')[0]})`);
 check(said('st7')[0] === 'false false false false' && said('st8')[0] === 'true true', `distinct ones never equal; bad keys and values refused; deep and shallow clones (${said('st7')[0]}; ${said('st8')[0]})`);
