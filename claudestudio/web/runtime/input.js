@@ -25,8 +25,13 @@
 //   TouchTapInWorld(position, false) for one in the 3D view. PointerAction(wheel, pan, pinch, processed) on the wheel.
 // - LastInputTypeChanged when the kind of input changes; WindowFocused / WindowFocusReleased with the window's focus
 //   (keys and buttons held end then: OURS).
-// Not here: gamepads, the accelerometer and gyro, TouchLongPress/Pan/Pinch/Rotate/Swipe/Drag, keyboard layouts.
+// - Gamepads (runtime/gamepad.js, read each frame): GamepadConnected / GamepadDisconnected; a button Begins and Ends (one
+//   InputObject per pad and button, UserInputType Gamepad1..8, a trigger's travel its Position.Z), a stick or a trigger
+//   moved is InputChanged (Position, Delta); PreferredInput Gamepad; ButtonA fires JumpRequest. The default controls
+//   (runtime/controls.js; mashup-research/ROBLOX_GAMEPAD_2026-12-07.md) follow the active pad, the lowest connected.
+// Not here: the accelerometer and gyro, TouchLongPress/Pan/Pinch/Rotate/Swipe/Drag, keyboard layouts.
 import { V2, V3, Instance, EnumItem, ENUMS } from '../datamodel.js';
+import { Gamepads, PAD_BUTTONS, PAD_STICKS, moveStick } from './gamepad.js';
 
 const INSET = 58, TAP_TIME = 0.5, TAP_SLOP = 10, ROT = 0.5 * Math.PI / 180, ROT_Y = 0.77;
 // KeyboardEvent.code -> Enum.KeyCode.
@@ -61,6 +66,8 @@ export class Input {
     this.frameMove = [0, 0]; this.lastMove = [0, 0]; // locked movement this frame, and the last frame's (GetMouseDelta)
     this.last = 'None'; this.current = null; this.override = null; this.saved = 'Default'; this.lockAt = null;
     dm.hooks.input = this;
+    this.pads = new Gamepads(); this.padObjs = new Map(); this.navPads = new Map(); // ('Gamepad1|ButtonA' -> InputObject; type -> navigation on)
+    controls.pad = dt => this.padControl(dt);
     const cap = { capture: true };
     addEventListener('keydown', e => this.key(e, true), cap);
     addEventListener('keyup', e => this.key(e, false), cap);
@@ -84,12 +91,13 @@ export class Input {
   // (its Luau side runs the actions, then fires the service's event: datamodel.js UserInputService.__FireInput).
   fireInput(ev, o, processed) {
     const cas = this.dm.services.ContextActionService, b = cas && cas.bound, P = o.props, type = en(P.UserInputType);
-    if (b && b.size && b.has(type === 'Keyboard' ? 'K:' + en(P.KeyCode) : 'T:' + type)) this.dm.fire(cas, '__Input', [ev, o, processed]);
+    const bound = b && b.size && (type === 'Keyboard' ? b.has('K:' + en(P.KeyCode)) : b.has('T:' + type) || (/^Gamepad/.test(type) && b.has('K:' + en(P.KeyCode)))); // (a gamepad's input: by its KeyCode or its pad)
+    if (bound) this.dm.fire(cas, '__Input', [ev, o, processed]);
     else this.fireSvc(ev, [o, processed]);
   }
   // A key an action sank doesn't move the character (as Roblox's own control scripts, themselves bound actions, don't
   // hear it): runtime/controls.js asks casSunk.
-  casSink(kc, ev, sunk) { if (ev === 'InputBegan' && sunk) this.casSunk.add(kc); else if (ev === 'InputEnded') this.casSunk.delete(kc); }
+  casSink(kc, ev, sunk) { if ((ev === 'InputBegan' || ev === 'InputChanged') && sunk) this.casSunk.add(kc); else if (ev === 'InputEnded' || ev === 'InputChanged') this.casSunk.delete(kc); } // (a stick: only InputChanged, sunk or not)
   behavior() { return en(this.service().props.MouseBehavior) || 'Default'; }
   sensitivity() { return Math.min(10, Math.max(0, +this.service().props.MouseDeltaSensitivity || 0)); }
   obj(type, key = 'None') { const o = new Instance(this.dm, 'InputObject'); Object.assign(o.props, { UserInputType: type, KeyCode: key, UserInputState: 'Begin' }); return o; }
@@ -98,7 +106,10 @@ export class Input {
   // The input being handled now: a TextBox it makes let go hears it (TextBox.FocusLost's second argument).
   get focusInput() { return this.current; }
   began(o, processed) { this.current = o; queueMicrotask(() => { if (this.current === o) this.current = null; }); this.lastType(o.props.UserInputType); }
-  lastType(t) { if (t === this.last) return; this.last = t; const p = this.service().props; if (!this.controls.isTouch && en(p.PreferredInput) !== 'KeyboardAndMouse' && t !== 'Touch') p.PreferredInput = 'KeyboardAndMouse'; this.fireSvc('LastInputTypeChanged', [new EnumItem('UserInputType', t, ENUMS.UserInputType[t])]); }
+  lastType(t) {
+    if (t === this.last) return; this.last = t; const p = this.service().props;
+    const want = /^Gamepad/.test(t) ? 'Gamepad' : !this.controls.isTouch && t !== 'Touch' ? 'KeyboardAndMouse' : null;
+    if (want && en(p.PreferredInput) !== want) { p.PreferredInput = want; this.fireSvc('Changed', ['PreferredInput']); } this.fireSvc('LastInputTypeChanged', [new EnumItem('UserInputType', t, ENUMS.UserInputType[t])]); }
   // The page's own UI took this event: anything but the 3D view under it.
   overUi(e) { const t = e.target; return !!t && t !== this.canvas && t !== document.body && t !== document.documentElement && t !== window; }
   // The GuiObjects under a window point (runtime/gui.js hitTest) hear the input too (GuiObject.InputBegan/Changed/Ended).
@@ -270,7 +281,68 @@ export class Input {
     this.lastMove = this.frameMove; this.frameMove = [0, 0];
     if (this.mouse) this.mouse.pin = this.behavior() === 'Default' ? null : this.mouseAt();
     if (!this.out && this.hovered) this.hoverAt(...this.mouseAt(), false); // (the GUI changed under a still mouse)
+    this.pollPads();
   }
+
+  // ---- gamepads (runtime/gamepad.js)
+  padType(t) { return new EnumItem('UserInputType', t, ENUMS.UserInputType[t]); }
+  // A pad's one InputObject for a button or stick (GetGamepadState's, InputBegan's and the rest).
+  padObj(t, kc) {
+    const k = t + '|' + kc;
+    let o = this.padObjs.get(k);
+    if (!o) { o = this.obj(t, kc); Object.assign(o.props, { UserInputState: 'None', Position: new V3(0, 0, 0), Delta: new V3(0, 0, 0) }); this.padObjs.set(k, o); }
+    return o;
+  }
+  // The pad the default controls follow: the lowest connected (Roblox's GetHighestPriorityGamepad).
+  activePad() { return this.pads.types()[0] || null; }
+  pollPads() {
+    const r = this.pads.poll();
+    if (!r.connected.length && !r.disconnected.length && !r.began.length && !r.ended.length && !r.changed.length) return;
+    const processed = this.typing();
+    for (const t of r.connected) { if (!this.navPads.has(t)) this.navPads.set(t, true); this.fireSvc('GamepadConnected', [this.padType(t)]); }
+    for (const [t, kc, z] of r.began) {
+      const o = this.padObj(t, kc);
+      this.set(o, { UserInputState: 'Begin', Position: new V3(0, 0, z), Delta: new V3(0, 0, z) });
+      this.began(o, processed);
+      this.fireInput('InputBegan', o, processed);
+      if (kc === 'ButtonA' && !processed && t === this.activePad()) this.fireSvc('JumpRequest', []);
+      if (this.onPadButton && t === this.activePad()) this.onPadButton(kc, true, processed || (this.casSunk && this.casSunk.has(kc)));
+    }
+    for (const [t, kc, pos, d] of r.changed) {
+      const o = this.padObj(t, kc);
+      this.set(o, { UserInputState: 'Change', Position: new V3(...pos), Delta: new V3(...d) });
+      this.lastType(t);
+      this.fireInput('InputChanged', o, processed);
+    }
+    for (const [t, kc] of r.ended) {
+      const o = this.padObj(t, kc);
+      this.current = o;
+      this.set(o, { UserInputState: 'End', Position: new V3(0, 0, 0), Delta: new V3(0, 0, 0) });
+      this.fireInput('InputEnded', o, processed);
+      if (this.onPadButton && (t === this.activePad() || r.disconnected.includes(t))) this.onPadButton(kc, false, processed);
+    }
+    for (const t of r.disconnected) {
+      for (const k of [...this.padObjs.keys()]) if (k.startsWith(t + '|')) this.padObjs.delete(k);
+      this.navPads.delete(t);
+      this.fireSvc('GamepadDisconnected', [this.padType(t)]);
+    }
+    this.service().props.GamepadEnabled = this.pads.types().length > 0;
+  }
+  // For runtime/controls.js each frame: the active pad's move (Thumbstick1 past its dead zone), jump (ButtonA held) and
+  // camera stick, unless an action sank them or the page's UI has the input.
+  padControl() {
+    const t = this.activePad();
+    if (!t || this.typing()) return null;
+    const sunk = kc => this.casSunk && this.casSunk.has(kc);
+    return { move: sunk('Thumbstick1') ? [0, 0] : moveStick(this.pads.stick(t, 'Thumbstick1')), jump: !sunk('ButtonA') && this.pads.isDown(t, 'ButtonA'), look: sunk('Thumbstick2') ? [0, 0] : this.pads.stick(t, 'Thumbstick2') };
+  }
+  // What the service's gamepad methods ask (datamodel.js UserInputService).
+  connectedPads() { return this.pads.types(); }
+  padState(t) { return this.pads.types().includes(t) ? [...PAD_BUTTONS, ...PAD_STICKS].map(kc => this.padObj(t, kc)) : []; }
+  padDown(t, kc) { return this.pads.isDown(t, kc); }
+  padKeyCodes(t) { return this.pads.types().includes(t) ? [...PAD_BUTTONS, ...PAD_STICKS] : []; }
+  navigationPads() { return this.pads.types().filter(t => this.navPads.get(t) !== false); }
+  setNavigationPad(t, on) { if (this.pads.types().includes(t)) this.navPads.set(t, !!on); }
 
   // ---- what the service's methods ask (datamodel.js)
   isKeyDown(kc) { return this.keys.has(kc === 'Unknown' ? 'None' : kc); }

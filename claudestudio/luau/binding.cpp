@@ -1028,7 +1028,7 @@ static int l_require(lua_State* L) {
     char* src = js_ret_str(0);
     js_index(h, "Name");
     char* name = js_ret_str(0);
-    static const char* mutableGlobals[] = { "typeof", nullptr };
+    static const char* mutableGlobals[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
     lua_CompileOptions opts = {}; opts.optimizationLevel = 1; opts.debugLevel = 1; opts.mutableGlobals = mutableGlobals;
     size_t blen;
     char* bc = luau_compile(src ? src : "", src ? strlen(src) : 0, &opts, &blen);
@@ -1304,7 +1304,7 @@ end)";
     // Ray, RaycastParams, RaycastResult and WorldRoot:Raycast (lib_raycast.h).
     {
         size_t rlen;
-        static const char* libMutable[] = { "typeof", nullptr }; // typeof is overridden: don't inline the builtin
+        static const char* libMutable[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr }; // typeof is overridden: don't inline the builtin
         lua_CompileOptions lopts = {};
         lopts.optimizationLevel = 1; lopts.debugLevel = 1; lopts.mutableGlobals = libMutable;
         char* rbc = luau_compile(RAYCAST_LIB, strlen(RAYCAST_LIB), &lopts, &rlen);
@@ -1329,7 +1329,7 @@ end)";
     // Callback members and their callers (lib_callbacks.h).
     {
         size_t clen;
-        static const char* libMutable[] = { "typeof", nullptr };
+        static const char* libMutable[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
         lua_CompileOptions copts = {};
         copts.optimizationLevel = 1; copts.debugLevel = 1; copts.mutableGlobals = libMutable;
         std::string cbsrc = std::string(CALLBACK_LIB) + CHAT_LIB + "\nreturn lib\n"; // (the chat, lib_chat.h, shares its callbacks)
@@ -1385,8 +1385,10 @@ EMSCRIPTEN_KEEPALIVE void cs_forget(int h) {
 // so the script can stop itself); 0: a run nothing stops. Returns 0, or -1 when it doesn't compile (the error printed).
 EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int script_handle, int run) {
     size_t blen;
-    // typeof is overridden (Vector3), so the compiler mustn't inline it as a builtin.
-    static const char* mutableGlobals[] = { "typeof", nullptr };
+    // typeof is overridden (Vector3), so the compiler mustn't inline it as a builtin. game, workspace, script and the
+    // shared tables are mutable to it too: otherwise Luau folds `workspace.CurrentCamera.CFrame` in a function into a
+    // constant read once at load (an import chain resolved through __index), and the function never sees it change.
+    static const char* mutableGlobals[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
     lua_CompileOptions opts = {};
     opts.optimizationLevel = 1;
     opts.debugLevel = 1;
@@ -1423,7 +1425,7 @@ EMSCRIPTEN_KEEPALIVE int cs_run(const char* chunkname, const char* source, int s
 EMSCRIPTEN_KEEPALIVE const char* cs_check(const char* source) {
     static std::string err;
     size_t blen;
-    static const char* mutableGlobals[] = { "typeof", nullptr };
+    static const char* mutableGlobals[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
     lua_CompileOptions opts = {};
     opts.optimizationLevel = 1;
     opts.debugLevel = 1;

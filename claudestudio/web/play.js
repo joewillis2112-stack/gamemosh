@@ -22,6 +22,7 @@ import { Character } from './runtime/character.js';
 import { FollowCamera, CameraSync, viewHalfHeight } from './runtime/camera.js';
 import { Controls } from './runtime/controls.js';
 import { Players } from './runtime/players.js';
+import { characterOf } from './runtime/charforces.js';
 import { BODY_PRESETS, describedBody, bodyColors, bodyFile as makeBodyFile } from './runtime/bodygen.js';
 import { Rigs } from './runtime/rigs.js';
 import { animatedJoints } from './animation.js';
@@ -46,6 +47,8 @@ import { Overhead } from './runtime/overhead.js';
 import { ChatUI } from './runtime/chat.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
+import { VehicleHud } from './runtime/vehiclehud.js';
+import { PartTouches } from './runtime/touches.js';
 import { Purchases } from './runtime/purchases.js';
 import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
@@ -160,6 +163,12 @@ async function main() {
     syncing = true;
     try { for (const [n, k] of Object.entries(BODY_SCALES)) { const v = scaleValue(hum, n); if (v && v.props.Value !== desc.props[k]) dm.set(v, 'Value', desc.props[k]); } } finally { syncing = false; }
   }
+  // A script setting a character part's AssemblyLinearVelocity (or Velocity) sets the character's (runtime/charforces.js).
+  dm.watch((inst, key) => {
+    if (key !== 'AssemblyLinearVelocity' && key !== 'AssemblyAngularVelocity') return;
+    const ch = characterOf(inst);
+    if (ch) { if (key === 'AssemblyLinearVelocity') ch.setVelocity(inst.props[key]); else ch.setAngular(inst.props[key]); }
+  });
   dm.watch((inst, key) => {
     const hum = players.humanoid;
     if (syncing || rescale || key !== 'Value' || !hum || inst.parent !== hum || inst.ClassName !== 'NumberValue' || !(inst.props.Name in BODY_SCALES)) return;
@@ -259,6 +268,16 @@ async function main() {
   gui.onFocus = () => controls.keys.clear(); // a TextBox took the keyboard: held movement keys let go
   gui.small = controls.isTouch;
   const input = new Input(dm, { canvas, controls, camera, camSync, gui, menu, mouse }); // UserInputService's events and InputObjects (runtime/input.js)
+  // The active gamepad's buttons the default scripts use (mashup-research/ROBLOX_GAMEPAD_2026-12-07.md): ButtonR2 activates
+  // the held tool (Roblox's BindActivate), L1 / R1 move along the hotbar; ButtonStart opens and closes the menu (OURS:
+  // the button Roblox uses isn't in the scripts read). Not while the page's UI or an action took the press.
+  input.onPadButton = (kc, down, taken) => {
+    if (down && kc === 'ButtonStart') { if (!input.casSunk.has('ButtonStart')) menu.toggle(); return; } // (closes it too)
+    if (taken && down) return;
+    if (kc === 'ButtonR2') tools.activate(null, down);
+    else if (down && gui.hotbar) gui.hotbar.padButton(kc); // (L1, R1)
+  };
+  controls.padSensitivity = () => Math.max(0, +dm.userGameSettings().props.GamepadCameraSensitivity || 0);
   controls.lockTurning = () => input.turnsCamera();
   players.onSpawn = () => camera.snapBehind();
   camSync.pre(); camera.update(0); camSync.write(); // the Camera's properties before the first frame
@@ -275,6 +294,8 @@ async function main() {
   const overhead = new Overhead(dm, players, gui); // each Humanoid's name and health over its Head (runtime/overhead.js)
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
+  const partTouches = new PartTouches(dm, world); // Touched / TouchEnded between parts (runtime/touches.js; the character's are humevents')
+  const vehicleHud = new VehicleHud(dm, players, gui.root); // VehicleSeat.HeadsUpDisplay's speed bar (runtime/vehiclehud.js)
   const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
   const disconnect = new Disconnect(dm, gui.root); // Player:Kick's notice; the game stops (runtime/disconnect.js)
   // Input marks the player active (Player.Idled, runtime/players.js); the page going away ends the session (BindToClose).
@@ -356,6 +377,7 @@ async function main() {
     t += dt;
     framePhysics = false;
     input.update(); // the camera's mouse lock, GetMouseDelta's frame
+    if (gui.hotbar) gui.hotbar.padTick(); // (a gamepad's L1 / R1, 0.06 s on)
     const c = controls.read(dt);
     players.driveInput = [c.x, c.y]; // (a VehicleSeat's Steer and Throttle: runtime/players.js)
     const scriptJump = players.preStep();
@@ -379,6 +401,7 @@ async function main() {
     accessories.update(); // worn accessories where their welds hold them
     mouse.update();
     world.syncFromPhysics();
+    partTouches.update();
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now
     vm.step(t);
@@ -393,6 +416,7 @@ async function main() {
     overhead.update(dt);
     chat.update(dt);
     notifications.update(dt);
+    vehicleHud.update();
     surfaces.update();
     constraintDrawing.update();
     adornments.update();
@@ -435,7 +459,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

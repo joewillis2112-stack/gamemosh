@@ -66,6 +66,11 @@ run --noshots --scenario test/scenarios/lineforce.mjs
 run --noshots --scenario test/scenarios/alignorientation.mjs
 run --noshots --scenario test/scenarios/gravity.mjs
 run --noshots --scenario test/scenarios/neck.mjs
+run --noshots --place places/npc-lab.luau --scenario test/scenarios/charforces.mjs
+run --noshots --scenario test/scenarios/doppler.mjs
+run --scenario test/scenarios/decalpbr.mjs
+run --noshots --place places/npc-lab.luau --scenario test/scenarios/touches.mjs
+run --noshots --scenario test/scenarios/gamepads.mjs
 run --scenario test/scenarios/adornments.mjs
 run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
@@ -211,6 +216,7 @@ timeout 600 node test/text.test.mjs | tail -1 | grep -q PASS && echo "text outli
 timeout 600 node test/quality.test.mjs | tail -1 | grep -q PASS && echo "graphics quality test PASS" || { echo "FAILED: graphics quality test"; fail=1; }
 timeout 600 node test/bodygen.test.mjs | tail -1 | grep -q PASS && echo "generated bodies test PASS" || { echo "FAILED: generated bodies test"; fail=1; }
 timeout 600 node test/pathfinding.test.mjs | tail -1 | grep -q PASS && echo "pathfinding test PASS" || { echo "FAILED: pathfinding test"; fail=1; }
+timeout 600 node test/gamepad.test.mjs | tail -1 | grep -q PASS && echo "gamepad test PASS" || { echo "FAILED: gamepad test"; fail=1; }
 timeout 600 node test/constraintdraw.test.mjs | tail -1 | grep -q PASS && echo "drawn constraints test PASS" || { echo "FAILED: drawn constraints test"; fail=1; }
 timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events and remotes test PASS" || { echo "FAILED: events and remotes test"; fail=1; }
 timeout 600 node test/tags.test.mjs | tail -1 | grep -q PASS && echo "attributes, tags, Debris and Teams test PASS" || { echo "FAILED: attributes, tags, Debris and Teams test"; fail=1; }

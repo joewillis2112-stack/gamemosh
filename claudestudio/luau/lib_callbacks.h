@@ -456,9 +456,11 @@ local function casKeys(entry)
   if t == "PlayerActions" then local out = {} for _, k in ipairs(PLAYER_ACTION_KEYS[entry.Name] or {}) do table.insert(out, "K:" .. k) end return out end
   return {}
 end
-local function casInputKey(io)
-  if io.UserInputType == Enum.UserInputType.Keyboard then return "K:" .. io.KeyCode.Name end
-  return "T:" .. io.UserInputType.Name
+-- An input's names: a key's KeyCode; a gamepad's KeyCode, then its pad (an action bound to either hears it); else its type.
+local function casInputKeys(io)
+  if io.UserInputType == Enum.UserInputType.Keyboard then return { "K:" .. io.KeyCode.Name } end
+  if string.sub(io.UserInputType.Name, 1, 7) == "Gamepad" then return { "K:" .. io.KeyCode.Name, "T:" .. io.UserInputType.Name } end
+  return { "T:" .. io.UserInputType.Name }
 end
 local function casPublish(svc)
   local set, list = {}, {}
@@ -466,10 +468,11 @@ local function casPublish(svc)
   for k in pairs(set) do table.insert(list, k) end
   svc:__SetBound(list)
 end
-local function casStack(key)
-  local out, seen = {}, {}
+local function casStack(keys)
+  local out, seen, want = {}, {}, {}
+  for _, k in ipairs(keys) do want[k] = true end
   for _, a in pairs(cas.actions) do
-    for _, e in ipairs(a.inputs) do for _, k in ipairs(casKeys(e)) do if k == key and not seen[a] then seen[a] = true table.insert(out, a) end end end
+    for _, e in ipairs(a.inputs) do for _, k in ipairs(casKeys(e)) do if want[k] and not seen[a] then seen[a] = true table.insert(out, a) end end end
   end
   table.sort(out, function(x, y) if x.priority ~= y.priority then return x.priority > y.priority end return x.seq > y.seq end)
   return out
@@ -490,7 +493,8 @@ local function casCancelInputs(svc, name)
   end
 end
 local function casDispatch(svc, ev, io, processed)
-  local key, sunk = casInputKey(io), false
+  local keys, sunk = casInputKeys(io), false
+  local key = keys[1] -- (what an action that took it is held under)
   if not processed then
     local state, owner = io.UserInputState, cas.active[key] and cas.actions[cas.active[key]]
     if owner then
@@ -498,7 +502,7 @@ local function casDispatch(svc, ev, io, processed)
       casCall(owner, state, io)
       if state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then cas.active[key] = nil end
     elseif state == Enum.UserInputState.Begin or state == Enum.UserInputState.Change then
-      for _, a in ipairs(casStack(key)) do
+      for _, a in ipairs(casStack(keys)) do
         if casCall(a, state, io) then sunk = true if state == Enum.UserInputState.Begin then cas.active[key] = a.name end break end
       end
     end

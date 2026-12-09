@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { DataModel, V3, C3, methodOf, LuaTable } from '../web/datamodel.js';
 import { CF } from '../web/cframe.js';
 import { operate, negate, separate, partSolid, faceColors } from '../web/modeling/csg.js';
-import { loadMesh, extent, renderArrays } from '../web/modeling/editable.js';
+import { loadMesh, extent, renderArrays, smoothNormals } from '../web/modeling/editable.js';
 import { savePlace, loadPlace } from '../web/placefile.js';
 
 function volume(mesh) {
@@ -143,5 +143,30 @@ describe('the script API', () => {
     expect(got[0].ClassName).toBe('UnionOperation'); expect(got[0].props.CollisionFidelity).toBe('Box'); expect(got[0].props.RenderFidelity).toBe('Performance');
     await methodOf('Part', 'IntersectAsync')(a, new LuaTable([[1, b]]));
     expect(got[0].ClassName).toBe('IntersectOperation');
+  });
+});
+
+// PartOperation.SmoothingAngle (web/modeling/editable.js smoothNormals): two triangles folded 20 degrees along a shared
+// edge, equal in area.
+describe('SmoothingAngle', () => {
+  const s20 = Math.sin(20 * Math.PI / 180), c20 = Math.cos(20 * Math.PI / 180);
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, /* B */ 0, 0, 0, 0, -1, 0, 1, 0, 0]);
+  const nrm = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, -s20, c20, 0, -s20, c20, 0, -s20, c20]);
+  const at = (a, i) => [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]];
+  const close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-5);
+  it('at 30 degrees the shared corners take the mean (10 degrees between), the others keep their own', () => {
+    const out = smoothNormals(pos, nrm, 30);
+    const mid = [0, -Math.sin(10 * Math.PI / 180), Math.cos(10 * Math.PI / 180)];
+    expect(close(at(out, 0), mid) && close(at(out, 1), mid) && close(at(out, 3), mid) && close(at(out, 5), mid)).toBe(true);
+    expect(close(at(out, 2), [0, 0, 1]) && close(at(out, 4), [0, -s20, c20])).toBe(true);
+  });
+  it('at 10 degrees (the fold is sharper) and at 0 nothing changes', () => {
+    const out = smoothNormals(pos, nrm, 10);
+    for (let i = 0; i < 6; i++) expect(close(at(out, i), at(nrm, i))).toBe(true);
+    expect(smoothNormals(pos, nrm, 0)).toBe(nrm);
+  });
+  it('not between colours', () => {
+    const out = smoothNormals(pos, nrm, 30, ['red', 'blue']);
+    for (let i = 0; i < 6; i++) expect(close(at(out, i), at(nrm, i))).toBe(true);
   });
 });

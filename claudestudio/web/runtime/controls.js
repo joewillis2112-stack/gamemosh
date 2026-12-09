@@ -9,8 +9,12 @@
 //    40%, bottom 2/3; portrait: bottom 40%), dead zone 2 px, full speed at
 //    20 px (both x2 when the screen's short side > 500 px); a jump button
 //    bottom right; drag elsewhere to turn 1°/px (vertical x0.66), pinch to zoom.
+//  - Gamepad (the active pad, runtime/input.js padControl): Thumbstick1 moves past a 0.2 dead zone, ButtonA jumps,
+//    Thumbstick2 turns the camera through Roblox's curve at up to 240°/s (vertical x0.77) times
+//    UserGameSettings.GamepadCameraSensitivity (mashup-research/ROBLOX_GAMEPAD_2026-12-07.md).
 
 import { KEYCODES } from './input.js';
+import { cameraTurn } from './gamepad.js';
 import { UI } from './uikit.js';
 const DEG = Math.PI / 180;
 // The look is Claude Studio's own (runtime/uikit.js; not Roblox's TouchGui art): a warm paper ring with a coral
@@ -214,6 +218,13 @@ export class Controls {
       const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
       if (this.move.x || this.move.y) { x = this.move.x; y = this.move.y; touch = true; }
       jump = k('Space') || [...this.touches.values()].some(v => v.kind === 'jump');
+      const pad = this.pad && this.pad(dt);
+      if (pad) {
+        if (!x && !y && (pad.move[0] || pad.move[1])) { [x, y] = pad.move; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } }
+        jump = jump || pad.jump;
+        const [yaw, pitch] = cameraTurn(pad.look, dt, this.padSensitivity ? this.padSensitivity() : 1);
+        if (yaw || pitch) this.camera.turn(-yaw, pitch);
+      }
     }
     const { forward, right } = this.camera.basis();
     return { dx: right.x * x + forward.x * y, dz: right.z * x + forward.z * y, jump, touch, x, y }; // (x, y: the input itself, right and forward: a VehicleSeat's Steer and Throttle)

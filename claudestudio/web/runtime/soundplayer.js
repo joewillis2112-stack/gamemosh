@@ -8,7 +8,10 @@
 //   looping over its LoopRegion when Looped, restarted when a script moves TimePosition or changes the speed or region.
 // - Its gain: Volume (0 to 10) times its SoundGroup's Volume; under a BasePart or an Attachment, times the roll-off at its
 //   distance from the listener (datamodel.js soundGain; SoundService.RolloffScale), and panned left or right by where it
-//   is from the listener (OURS: a stereo balance, no HRTF, no Doppler). The listener: SoundService:SetListener's (a
+//   is from the listener (OURS: a stereo balance, no HRTF). Doppler (SoundService.DopplerScale, DistanceFactor): the rate
+//   times FMOD's (c - s vL.u) / (c - s vS.u), c 340 m/s, velocities in studs/s over DistanceFactor studs a metre, u
+//   from the sound to the listener; the sound's from its part's AssemblyLinearVelocity (none for an anchored part), the listener's from how it moved
+//   since the last frame (OURS, UNSURE: which velocities Roblox gives FMOD). The listener: SoundService:SetListener's (a
 //   CFrame, an object's position or CFrame), else the current Camera.
 // - PlaybackLoudness: the source's RMS level times 1000 (OURS: Roblox doesn't say how it measures, only 0 to 1000).
 // - Its SoundEffects (and its SoundGroup's) between the source and the volume (runtime/soundfx.js). A change to an
@@ -102,6 +105,17 @@ export class SoundPlayer {
     }
     return [gain, pan];
   }
+  // The Doppler factor on a Sound's rate now (1 for one not in the world, or with DopplerScale 0).
+  doppler(s, L) {
+    const svc = this.dm.services.SoundService, k = svc ? Math.max(0, svc.props.DopplerScale) : 1, at = this.where(s.parent);
+    if (!k || !at || !L.v) return 1;
+    const part = s.parent.ClassName === 'Attachment' ? s.parent.parent : s.parent, V = part && part.props && !part.props.Anchored ? part.props.AssemblyLinearVelocity : null; // (OURS: an anchored part, a conveyor's velocity and all, doesn't move)
+    const d = [L.p[0] - at[0], L.p[1] - at[1], L.p[2] - at[2]], dist = Math.hypot(...d);
+    if (dist < 1e-3) return 1;
+    const u = d.map(x => x / dist), per = Math.max(1e-3, svc ? svc.props.DistanceFactor : 3.33), c = 340;
+    const vs = V ? (V.x * u[0] + V.y * u[1] + V.z * u[2]) / per : 0, vl = (L.v[0] * u[0] + L.v[1] * u[1] + L.v[2] * u[2]) / per;
+    return Math.max(0.1, Math.min(10, Math.max(0.1 * c, c - k * vl) / Math.max(0.1 * c, c - k * vs))); // (OURS: kept short of the sound barrier)
+  }
   stop(s) {
     const e = this.live.get(s); if (!e) return;
     try { e.src.stop(); } catch { /* not started */ }
@@ -113,7 +127,8 @@ export class SoundPlayer {
     const P = s.props, b = s.buf, len = b.duration, R = P.PlaybackRegionsEnabled ? P.PlaybackRegion : null, LR = P.LoopRegion;
     const start = R ? Math.max(0, R.min) : 0, end = R ? Math.min(len, R.max) : len;
     const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(), pan = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain(), an = this.ctx.createAnalyser();
-    src.buffer = b; src.playbackRate.value = Math.max(0.01, P.PlaybackSpeed);
+    const dop = this.doppler(s, L);
+    src.buffer = b; src.playbackRate.value = Math.max(0.01, P.PlaybackSpeed) * dop;
     if (P.Looped) { src.loop = true; src.loopStart = R ? Math.max(start, LR.min) : start; src.loopEnd = R ? Math.min(end, LR.max) : end; }
     an.fftSize = 256;
     const fx = effectsOf(s), chain = fx.length ? buildChain(this.ctx, fx) : null;
@@ -123,7 +138,7 @@ export class SoundPlayer {
     if (P.Looped) src.start(0, from); else src.start(0, from, Math.max(0, end - from));
     const [g, p] = this.mix(s, L);
     gain.gain.value = g; if (pan.pan) pan.pan.value = p;
-    this.live.set(s, { src, gain, pan, an, chain, data: new Float32Array(an.fftSize), g, p });
+    this.live.set(s, { src, gain, pan, an, chain, data: new Float32Array(an.fftSize), g, p, dop, rate: src.playbackRate.value });
     this.audio.log.push('sound:' + P.SoundId + (chain ? ' fx:' + chain.kinds.join(',') : ''));
   }
   // Where every Sound goes: SoundService.AmbientReverb's reverb (runtime/soundfx.js ambientReverb), or straight to the mix.
@@ -140,7 +155,10 @@ export class SoundPlayer {
   // Each frame, after the DataModel's clocks moved.
   update() {
     this.ambientSync();
-    const L = this.listener();
+    const L = this.listener(), now = this.dm.clock || 0;
+    // The listener's velocity, from where it was a frame ago (a teleport of the camera: none that frame).
+    if (this.lastL && now > this.lastL.t) { const dt = now - this.lastL.t, v = L.p.map((x, i) => (x - this.lastL.p[i]) / dt); L.v = Math.hypot(...v) < 2000 ? v : [0, 0, 0]; } else L.v = this.lastL ? this.lastL.v : [0, 0, 0];
+    this.lastL = { p: L.p, t: now, v: L.v };
     for (const [s] of this.live) if (s.destroyed || !s.props.Playing || !this.dm.inGame(s)) this.stop(s);
     for (const s of this.dm.playingSounds) {
       if (!s.buf || !s.props.IsLoaded || s.destroyed || !this.dm.inGame(s)) continue;
@@ -150,6 +168,8 @@ export class SoundPlayer {
       const [g, p] = this.mix(s, L);
       if (Math.abs(g - e.g) > 1e-4) { e.gain.gain.setTargetAtTime(g, this.ctx.currentTime, 0.02); e.g = g; }
       if (e.pan.pan && Math.abs(p - e.p) > 1e-3) { e.pan.pan.setTargetAtTime(p, this.ctx.currentTime, 0.02); e.p = p; }
+      const rate = Math.max(0.01, s.props.PlaybackSpeed) * this.doppler(s, L);
+      if (Math.abs(rate - e.rate) > 1e-4) { e.src.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.02); e.rate = rate; }
       e.an.getFloatTimeDomainData(e.data);
       let sum = 0; for (const v of e.data) sum += v * v;
       s.props.PlaybackLoudness = Math.min(1000, Math.sqrt(sum / e.data.length) * 1000);

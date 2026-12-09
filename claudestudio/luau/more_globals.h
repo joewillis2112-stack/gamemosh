@@ -104,7 +104,7 @@ static int l_studio_compile(lua_State* L) {
     size_t n; const char* src = luaL_checklstring(L, 1, &n);
     const char* name = luaL_optstring(L, 2, src);
     luaL_checktype(L, 3, LUA_TTABLE);
-    static const char* mutableGlobals[] = { "typeof", nullptr };
+    static const char* mutableGlobals[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
     lua_CompileOptions opts = {}; opts.optimizationLevel = 1; opts.debugLevel = 1; opts.mutableGlobals = mutableGlobals;
     size_t blen; char* bc = luau_compile(src, n, &opts, &blen);
     int r = luau_load(L, name, bc, blen, 3);

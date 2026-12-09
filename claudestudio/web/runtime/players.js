@@ -10,6 +10,7 @@ import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES } fro
 import { capsuleHits } from './shapes.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
+import { CharacterAssembly } from './charforces.js';
 
 const DEG = Math.PI / 180;
 
@@ -111,6 +112,8 @@ export class Players {
     model.props.PrimaryPart = root;
     // R6's body parts and Motor6Ds, following the drawn rig (runtime/charbody.js).
     this.body = new CharacterBody(this.dm, this.char, model, root);
+    if (this.asm) this.asm.dispose();
+    this.asm = new CharacterAssembly(this.dm, this.world.scene, this.char, model, root); // (what pushes its parts moves it: runtime/charforces.js)
     hum.props.RigType = this.char.rig ? 'R15' : 'R6';
     // Its description (Humanoid:GetAppliedDescription): the place's (StarterPlayer's), else none.
     const sd = this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'HumanoidDescription');
@@ -237,6 +240,7 @@ export class Players {
     p.AutoJumpEnabled = h.AutoJumpEnabled && (this.player ? this.player.props.AutoJumpEnabled : true);
     p.MaxSlopeAngle = Math.min(89, Math.max(0, h.MaxSlopeAngle));
     p.AutoRotate = h.AutoRotate !== false; // (runtime/character.js: turning to face the way it walks)
+    p.Free = !!h.PlatformStand || h.EvaluateStateMachine === false; // (the Humanoid moves nothing: runtime/character.js)
   }
 
   // Before the character steps: input-side state (a script setting Humanoid.Jump).
@@ -272,6 +276,7 @@ export class Players {
     const c = this.char;
     this.syncRoot();
     const dt = this.lastPost === undefined ? 0 : Math.max(0, t - this.lastPost); this.lastPost = t;
+    if (this.asm) this.asm.sync(dt); // (its parts' AssemblyLinearVelocity)
     this.body.update(dt);
     this.events.step(c, this.humanoid); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
     if (!this.dead) this.events.touches(c, this.humanoid, this.root, this.others());

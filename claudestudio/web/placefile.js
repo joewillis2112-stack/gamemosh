@@ -21,10 +21,11 @@ const SAVED = ['Workspace', 'Players', 'Lighting', 'ReplicatedFirst', 'Replicate
 const DERIVED = new Set(['Position', 'Orientation', 'Rotation', 'BrickColor', 'Font']);
 // A Model's WorldPivot is its bounding box's centre until a script sets it: saved only once set. BodyColors' BrickColor
 // views are their Color3s; a script's Disabled is its Enabled turned over; a text object's FontSize is a view of its TextSize, a UICorner's CornerRadius of its corners; an AlignOrientation's axes and LookAtPosition of its CFrame.
-const derived = (inst, k) => (k === 'Disabled' && 'RunContext' in inst.props) || (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (inst.ClassName === 'AlignOrientation' && (k === 'PrimaryAxis' || k === 'SecondaryAxis' || k === 'LookAtPosition')) || (/^Attachment(Pos|Right|Up|Forward)$/.test(k) && 'AttachmentPoint' in inst.props) || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
+const derived = (inst, k) => (k === 'Disabled' && 'RunContext' in inst.props) || (k === 'ColorMap' && 'Shiny' in inst.props) || (k === 'FontSize' && 'TextSize' in inst.props) || (k === 'CornerRadius' && inst.ClassName === 'UICorner') || (inst.ClassName === 'AlignOrientation' && (k === 'PrimaryAxis' || k === 'SecondaryAxis' || k === 'LookAtPosition')) || (/^Attachment(Pos|Right|Up|Forward)$/.test(k) && 'AttachmentPoint' in inst.props) || (k === 'WorldPivot' && inst.ClassName === 'Model' && !inst.pivotSet) || (inst.ClassName === 'BodyColors' && /^(Head|Torso|LeftArm|RightArm|LeftLeg|RightLeg)Color$/.test(k))
   || (DERIVED.has(k) && (k === 'BrickColor' ? 'Color' in inst.props : k === 'Font' ? 'FontFace' in inst.props : !!inst.props.CFrame));
 function fontsAfterLoad(inst, props) {
   if ('RunContext' in inst.props) inst.props.Disabled = !inst.props.Enabled; // (a script's Disabled: Enabled turned over)
+  if ('Shiny' in inst.props && 'ColorMap' in inst.props) inst.props.ColorMap = inst.props.Texture; // (a Decal's ColorMap: its Texture)
   if ('ContentText' in inst.props) inst.dm.syncContentText(inst); // (worked out from Text and RichText, not saved)
   if (inst.ClassName === 'Model' && props && 'WorldPivot' in props) inst.pivotSet = true;
   if (!('FontFace' in inst.props) || !props) return;

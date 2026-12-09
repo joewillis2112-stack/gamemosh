@@ -11,6 +11,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { V3, CF, C3 } from '../datamodel.js';
 import { Character } from './character.js';
 import { CharacterBody } from './charbody.js';
+import { CharacterAssembly } from './charforces.js';
 import { describedBody, bodyFile, bodyColors } from './bodygen.js';
 import { walkStep } from './walk.js';
 import { HumanoidEvents } from './humevents.js';
@@ -56,6 +57,7 @@ export class Npcs {
       const look = [-cf.m[5], -cf.m[11]];
       char.teleport(new Vector3(cf.x, cf.y - char.rootHeight, cf.z), Math.atan2(look[0], look[1]));
       e.body = new CharacterBody(this.dm, char, model, root);
+      e.asm = new CharacterAssembly(this.dm, this.scene, char, model, root); // (what pushes its parts moves it: runtime/charforces.js)
       hum.props.RigType = char.rig ? 'R15' : 'R6';
       char.joints = () => { const a = hum.children.find(c => c.ClassName === 'Animator'), j = a ? animatedJoints(a) : new Map(); return this.dm.hooks.toolPose ? this.dm.hooks.toolPose(model, j) : j; }; // (a held tool's pose under its tracks)
       this.sync(e);
@@ -87,6 +89,7 @@ export class Npcs {
     const e = this.npcs.get(model);
     this.npcs.delete(model);
     if (e && e.char) { e.events.endTouches(e.root); e.char.holder.dispose(false, true); e.char.ctrl.dispose(); }
+    if (e && e.asm) e.asm.dispose();
   }
 
   // A script moving the root part teleports the NPC (and ends its MoveTo); Health 0 kills it.
@@ -116,12 +119,14 @@ export class Npcs {
       const h = e.hum.props, p = e.char.p;
       p.WalkSpeed = h.WalkSpeed; p.JumpPower = h.UseJumpPower ? h.JumpPower : Math.sqrt(2 * this.gravity * Math.max(0, h.JumpHeight));
       p.AutoJumpEnabled = false; p.MaxSlopeAngle = Math.min(89, Math.max(0, h.MaxSlopeAngle));
+      p.Free = !!h.PlatformStand || h.EvaluateStateMachine === false;
       const w = e.dead ? null : walkStep(e.hum, e.char.holder.position, t, fwd), jump = !e.dead && h.Jump;
       if (h.Jump) h.Jump = false; // taken, as for the player
       e.char.setInput(w ? w[0] : 0, w ? w[1] : 0, jump, false, w && w.length > 2 ? w[2] : null);
       e.char.disabled = e.hum.stateDisabled; if (e.hum.forceJump) { e.char.forceJump = !e.dead; e.hum.forceJump = false; } // (SetStateEnabled, ChangeState(Jumping))
       e.char.step(dt, this.gravity);
       this.sync(e);
+      if (e.asm) e.asm.sync(dt);
       e.body.update(dt);
       e.events.step(e.char, e.hum); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
       if (!e.dead) e.events.touches(e.char, e.hum, e.root, others);

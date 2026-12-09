@@ -32,11 +32,15 @@ export class HumanoidEvents {
 
   /** After the character `c` stepped: the Humanoid's movement properties and events. */
   step(c, hum) {
-    const st = this.robloxState(c, hum), old = hum.humState || 'None';
+    // EvaluateStateMachine false: no state machine and no floor sensing. The state changes only when a script calls
+    // ChangeState (its events still fire); MoveDirection still follows Move (classes/Humanoid.yaml).
+    const manual = hum.props.EvaluateStateMachine === false && !c.dead;
+    const old = hum.humState || 'None', st = manual ? old : this.robloxState(c, hum);
     if (st !== old) { hum.humState = st; this.dm.fire(hum, 'StateChanged', [new EnumItem('HumanoidStateType', old, ENUMS.HumanoidStateType[old]), new EnumItem('HumanoidStateType', st, ENUMS.HumanoidStateType[st])]); }
     if ((old === 'PlatformStanding') !== (st === 'PlatformStanding')) this.dm.fire(hum, 'PlatformStanding', [st === 'PlatformStanding']);
     const md = c.moveDir, H = hum.props;
     H.MoveDirection = new V3(md.x, 0, md.z);
+    if (manual) return;
     H.FloorMaterial = c.swimming ? 'Water' : c.grounded && c.floorPart ? c.floorPart.props.Material : 'Air';
     if (c.state !== this.lastState) {
       if (c.state === 'jump' && this.lastState !== 'jump') this.dm.fire(hum, 'Jumping', [true]);
@@ -61,8 +65,9 @@ export class HumanoidEvents {
   /** What the body touches now: World parts, and other characters' roots (others: [{ root, char }]). */
   touches(c, hum, root, others = []) {
     const [ax, ay, az, by, R] = HumanoidEvents.capsule(c), now = new Set();
+    const own = root && root.parent, mine = p => { for (let a = p.parent; a; a = a.parent) if (a === own) return true; return false; }; // (its held tool, its accessories)
     for (const [inst, e] of this.world.parts) {
-      if (inst.isCharacter || inst.props.CanTouch === false) continue;
+      if (inst.isCharacter || inst.props.CanTouch === false || mine(inst)) continue;
       if (capsuleHits(ax, ay, az, ax, by, az, R, e.shape)) now.add(inst);
     }
     for (const o of others) {

@@ -1,0 +1,141 @@
+// Touched and TouchEnded between parts (classes/BasePart.yaml Touched: "fires when a part comes in contact with another
+// part ... only as a result of physical movement ... at least one of the parts involved must not be Anchored"; CanTouch:
+// "other touching parts must also have CanTouch set to true"). A character's body against the world is
+// runtime/humevents.js's (its HumanoidRootPart's, from its capsule); this is the rest: a thrown part hitting a wall, a
+// block landing on a pad, a held tool's part meeting another character's body (a sword's hit) or any part.
+// Each frame after physics, every part a script listens on (a Touched or TouchEnded connection) finds what overlaps it,
+// grown by a contact skin (OURS: 0.05 studs), and what Havok says its body is in contact with: from a contact's start
+// (a fast part that struck and bounced away between frames counts that frame; a welded body's part nearest the contact
+// point) to its end (a part resting on another stays touching); a pair begins touching once and ends when neither says
+// so (or one leaves the Workspace).
+// Pairs left out: both anchored (unless one is a held tool's), parts of one assembly, a character's body against its own
+// tool, and a character's body against anything but another character's tool (humevents' pair). With
+// Workspace.TouchesUseCollisionGroups, groups that don't collide don't touch. OURS: Terrain isn't touched yet.
+import { isA } from '../datamodel.js';
+import { solid, solidsOverlap } from '../overlap.js';
+import { characterOf } from './charforces.js';
+
+const SKIN = 0.05;
+const shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
+// A part's world box (lo, hi), grown by the skin.
+function box(p) {
+  const m = p.props.CFrame.m, S = p.props.Size, lo = [0, 0, 0], hi = [0, 0, 0];
+  for (let r = 0; r < 3; r++) { const e = (Math.abs(m[3 + r * 3]) * S.x + Math.abs(m[4 + r * 3]) * S.y + Math.abs(m[5 + r * 3]) * S.z) / 2 + SKIN; lo[r] = m[r] - e; hi[r] = m[r] + e; }
+  return { lo, hi };
+}
+const meets = (a, b) => a.lo[0] <= b.hi[0] && b.lo[0] <= a.hi[0] && a.lo[1] <= b.hi[1] && b.lo[1] <= a.hi[1] && a.lo[2] <= b.hi[2] && b.lo[2] <= a.hi[2];
+
+export class PartTouches {
+  constructor(dm, world) {
+    this.dm = dm; this.world = world; this.touching = new Map(); // listening part -> Set of parts it touches
+    this.watched = new Set(); this.hits = []; this.ends = []; this.contacts = new Map(); this.ids = new WeakMap(); this.nextId = 1;
+    const plugin = world && world.scene.getPhysicsEngine() && world.scene.getPhysicsEngine().getPhysicsPlugin();
+    const ours = ev => this.watched.has(ev.collider) || this.watched.has(ev.collidedAgainst);
+    if (plugin && plugin.onCollisionObservable) plugin.onCollisionObservable.add(ev => {
+      if (ev.type === 'COLLISION_STARTED' && ours(ev)) this.hits.push({ a: ev.collider, b: ev.collidedAgainst, p: ev.point ? [ev.point.x, ev.point.y, ev.point.z] : null });
+    });
+    if (plugin && plugin.onCollisionEndedObservable) plugin.onCollisionEndedObservable.add(ev => { if (ours(ev)) this.ends.push([ev.collider, ev.collidedAgainst]); });
+  }
+  id(b) { let i = this.ids.get(b); if (!i) this.ids.set(b, i = this.nextId++); return i; }
+  pairKey(a, b) { const x = this.id(a), y = this.id(b); return x < y ? x + '|' + y : y + '|' + x; }
+  // The Havok body a part is simulated with (its welded assembly's, or its own), or null.
+  bodyOf(p) {
+    const W = this.world, e = W && W.parts.get(p);
+    if (!e) return null;
+    const c = e.asm && W.compounds.get(e.asm.root);
+    return c ? c.body : e.agg ? e.agg.body : null;
+  }
+  // Which parts a body moves (built once per frame that needs it).
+  partsOfBody(body) {
+    if (!this.bodyParts) {
+      const m = this.bodyParts = new Map(), W = this.world;
+      for (const [root, c] of W.compounds) { const a = this.dm.assemblies && this.dm.assemblies.assemblyOf(root); m.set(c.body, a ? a.parts : [root]); }
+      for (const [inst, e] of W.parts) if (e.agg && !m.has(e.agg.body)) m.set(e.agg.body, [inst]);
+    }
+    return this.bodyParts.get(body) || [];
+  }
+  // Of some parts, the one nearest a point (on or in its box).
+  nearest(parts, pt) {
+    let best = null, bd = Infinity;
+    for (const p of parts) {
+      if (!p.props || !p.props.CFrame || !p.props.Size) continue;
+      const m = p.props.CFrame.m, S = p.props.Size, d = [pt[0] - m[0], pt[1] - m[1], pt[2] - m[2]], h = [S.x / 2, S.y / 2, S.z / 2];
+      let q = 0; for (let k = 0; k < 3; k++) { const x = Math.abs(d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k]) - h[k]; if (x > 0) q += x * x; }
+      if (q < bd) { bd = q; best = p; }
+    }
+    return best;
+  }
+
+  // Parts with a Touched or TouchEnded connection, in the Workspace.
+  listeners() {
+    const out = [];
+    for (const [inst, evs] of this.dm.connsOf) {
+      if (inst.destroyed || !inst.props || !isA(inst.ClassName, 'BasePart') || inst.ClassName === 'Terrain' || inst.props.CanTouch === false) continue;
+      if ((evs.get('Touched')?.size || 0) + (evs.get('TouchEnded')?.size || 0) === 0) continue;
+      if (this.inWorld(inst)) out.push(inst);
+    }
+    return out;
+  }
+  inWorld(p) { for (let a = p.parent; a; a = a.parent) if (a === this.dm.workspace) return true; return false; }
+
+  // What a part is to touching: a character's body part, a character's held tool part, or neither (and its character).
+  role(p) {
+    const ch = characterOf(p);
+    if (!ch) return { ch: null, tool: false };
+    for (let a = p.parent; a && a !== ch.model; a = a.parent) if (a.ClassName === 'Tool') return { ch, tool: true };
+    return { ch, tool: false };
+  }
+
+  update() {
+    const L = this.listeners(), hits = this.hits, ends = this.ends;
+    this.hits = []; this.ends = []; this.bodyParts = null;
+    this.last = { hits: hits.length, ends: ends.length }; // (for tests)
+    for (const [p] of this.touching) if (!L.includes(p)) this.touching.delete(p);
+    for (const b of this.watched) if (b._isDisposed) this.watched.delete(b);
+    if (!L.length) return;
+    // Havok's hits this step, as listening part -> parts it struck.
+    const struck = new Map(), isL = new Set(L);
+    for (const A of L) { const b = this.bodyOf(A); if (b && !this.watched.has(b)) { b.setCollisionCallbackEnabled(true); this.watched.add(b); } }
+    const strike = (A, B) => { let s = struck.get(A); if (!s) struck.set(A, s = new Set()); s.add(B); };
+    // Contacts begun this step are kept (body pair -> part pairs) until Havok ends them; those ended this step still count once.
+    for (const h of hits) {
+      if (!h.p) continue;
+      const key = this.pairKey(h.a, h.b);
+      for (const [x, y] of [[h.a, h.b], [h.b, h.a]]) {
+        const A = this.nearest(this.partsOfBody(x), h.p), B = this.nearest(this.partsOfBody(y), h.p);
+        if (A && B) { let c = this.contacts.get(key); if (!c) { this.contacts.set(key, c = []); c.bodies = [h.a, h.b]; } if (!c.some(([p, q]) => p === A && q === B)) c.push([A, B]); if (isL.has(A)) strike(A, B); }
+      }
+    }
+    for (const [, c] of this.contacts) for (const [A, B] of c) if (isL.has(A) && !A.destroyed && !B.destroyed) strike(A, B);
+    for (const [a, b] of ends) this.contacts.delete(this.pairKey(a, b));
+    // (and those a rebuilt body, a part gone, or both parts now anchored can't end: Havok won't say)
+    for (const [k, c] of this.contacts) if (c.bodies.some(b => b._isDisposed) || c.some(([A, B]) => A.destroyed || B.destroyed || (A.props.Anchored && B.props.Anchored))) this.contacts.delete(k);
+    // Every touchable part this frame, its box and role.
+    const all = [];
+    const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.Size && c.props.CanTouch !== false) all.push({ p: c, box: box(c), role: this.role(c) }); walk(c); } };
+    walk(this.dm.workspace);
+    const byPart = new Map(all.map(x => [x.p, x]));
+    const W = this.dm.workspace.props, groups = W.TouchesUseCollisionGroups && this.dm.groups;
+    const asm = p => this.dm.assemblies ? this.dm.assemblies.assemblyOf(p) : null;
+    for (const A of L) {
+      const a = byPart.get(A);
+      if (!a) continue;
+      const now = new Set(), S = solid(shapeOf(A), A.props.CFrame.m, [A.props.Size.x, A.props.Size.y, A.props.Size.z]), aAsm = asm(A), hit = struck.get(A);
+      for (const b of all) {
+        const B = b.p, struckB = !!(hit && hit.has(B));
+        if (B === A || (!struckB && !meets(a.box, b.box))) continue;
+        const ra = a.role, rb = b.role;
+        if (ra.ch && ra.ch === rb.ch) continue; // (its own character)
+        if ((ra.ch && !ra.tool && !(rb.ch && rb.tool)) || (rb.ch && !rb.tool && !(ra.ch && ra.tool))) continue; // (a body against the world: humevents')
+        if (A.props.Anchored && B.props.Anchored && !ra.tool && !rb.tool) continue; // (no physical movement)
+        if (!ra.ch && !rb.ch && aAsm && aAsm === asm(B)) continue; // (one rigid assembly)
+        if (groups && !groups.collides(A.props.CollisionGroup || 'Default', B.props.CollisionGroup || 'Default')) continue;
+        if (struckB || solidsOverlap(S, solid(shapeOf(B), B.props.CFrame.m, [B.props.Size.x, B.props.Size.y, B.props.Size.z]), -SKIN)) now.add(B);
+      }
+      const was = this.touching.get(A) || new Set();
+      this.touching.set(A, now);
+      for (const B of now) if (!was.has(B)) this.dm.fire(A, 'Touched', [B]);
+      for (const B of was) if (!now.has(B) && !A.destroyed) this.dm.fire(A, 'TouchEnded', [B]);
+    }
+  }
+}

@@ -623,6 +623,12 @@ export class Character {
   step(dt, gravity) {
     if (this.seat && !this.dead) return this.stepSeated(dt);
     const H = this.p;
+    // What pushed it since the last step (runtime/charforces.js: a script's AssemblyLinearVelocity, impulses, movers).
+    const ext = !this.dead && this.external ? this.external() : null;
+    // Free (Humanoid.PlatformStand, or EvaluateStateMachine false): the Humanoid moves nothing. No walking, jumping,
+    // climbing or swimming; only gravity, the floor and what pushes it (OURS: it slides to a stop on the floor at
+    // friction 0.3, and keeps its speed in the air).
+    const free = !!H.Free && !this.dead;
     const g = new Vector3(0, -gravity, 0);
     this.justJumped = Math.max(0, (this.justJumped || 0) - dt);
     const v = this.ctrl.getVelocity();
@@ -652,10 +658,14 @@ export class Character {
     if (spin) this.yaw += spin * dt;
     const base = grounded ? fv : this.carried || Vector3.Zero();
 
-    const want = this.moveDir.scale(H.WalkSpeed).addInPlace(new Vector3(base.x, 0, base.z));
+    const want = (free ? Vector3.Zero() : this.moveDir.scale(H.WalkSpeed)).addInPlace(new Vector3(base.x, 0, base.z));
     const k = 1 - Math.exp(-(grounded ? H.Accel : H.AirAccel) * dt);
     let horiz = new Vector3(v.x, 0, v.z);
-    horiz.addInPlace(want.subtract(horiz).scale(k));
+    // The change toward what it wants, capped at what turning round at full speed takes in one easing (as before for
+    // walking; a push far past WalkSpeed, a knockback or a launch, fades over a fraction of a second, not a frame. OURS).
+    const steer = want.subtract(horiz).scale(free ? 1 : k), cap = free ? (grounded ? 0.3 * gravity * dt : 0) : (grounded ? H.Accel : H.AirAccel) * dt * (2 * Math.max(H.WalkSpeed, 16) + Math.hypot(base.x, base.z));
+    if (steer.length() > cap) steer.scaleInPlace(cap / steer.length());
+    horiz.addInPlace(steer);
     let outY;
     // Climbing (Roblox: TrussParts, at 70% of WalkSpeed; Humanoid.Climbing's page). OURS where Roblox doesn't say:
     // walking into a truss takes hold of it; on it, input toward it climbs, away from it climbs down (and walks off
@@ -670,9 +680,9 @@ export class Character {
     // (JumpPower); swimming never lifts the chest out of the water on its own.
     const pos0 = this.ctrl.getPosition(), wet = h => this.water && !this.dead ? this.water(pos0.x, foot + h, pos0.z) : 0;
     // A Humanoid's disabled states (SetStateEnabled) the controller leaves out: no swimming (water is air), climbing or jumping.
-    const off = this.disabled || NONE, canJump = !off.has('Jumping');
-    const swimming = !off.has('Swimming') && wet(H.Height * 0.5) >= 0.5;
-    const climb = this.dead || swimming || off.has('Climbing') ? null : this.climbProbe();
+    const off = this.disabled || NONE, canJump = !free && !off.has('Jumping');
+    const swimming = !free && !off.has('Swimming') && wet(H.Height * 0.5) >= 0.5;
+    const climb = this.dead || free || swimming || off.has('Climbing') ? null : this.climbProbe();
     this.climbOff = Math.max(0, (this.climbOff || 0) - dt);
     let climbing = false, toward = 0;
     if (climb) {
@@ -726,7 +736,7 @@ export class Character {
     }
     this.swimming = swimming;
     if (climbing || swimming) { /* (set above) */ }
-    else if (grounded && (this.forceJump || (canJump && (this.jumpHeld || this.wantsAutoJump(dt, new Vector3(v.x - fv.x, 0, v.z - fv.z), gravity))))) {
+    else if (grounded && ((this.forceJump && !free) || (canJump && (this.jumpHeld || this.wantsAutoJump(dt, new Vector3(v.x - fv.x, 0, v.z - fv.z), gravity))))) {
       this.forceJump = false; // (Humanoid:ChangeState(Jumping))
       // Jump: vertical speed is tracked here and the body moves by the step's
       // mean velocity, so the arc is exact: JumpPower²/2g = 6.37 studs.
@@ -751,6 +761,7 @@ export class Character {
       const vy0 = this.vy, vy1 = vy0 - gravity * dt;
       outY = (vy0 + vy1) / 2; this.vy = vy1;
     }
+    if (ext) ({ horiz, outY, grounded } = this.pushed(ext, horiz, outY, grounded, gravity, dt));
     const out = new Vector3(horiz.x, outY, horiz.z);
     this.ctrl.setVelocity(out);
     const support = this.ctrl.checkSupport(dt, new Vector3(0, -1, 0));
@@ -775,6 +786,14 @@ export class Character {
       let d = target - this.yaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       this.yaw += d * (1 - Math.exp(-H.TurnRate * dt));
+    }
+    // Turned from outside (an AlignOrientation or BodyGyro on its parts, an angular impulse): about the vertical only,
+    // the Humanoid keeping it upright; the turn fades as walking does (OURS).
+    if (ext && ext.dyaw) this.yawRate = (this.yawRate || 0) + ext.dyaw;
+    if (this.yawRate) {
+      this.yaw += this.yawRate * dt;
+      if (!free || grounded) this.yawRate *= Math.exp(-(grounded ? H.Accel : H.AirAccel) * dt);
+      if (Math.abs(this.yawRate) < 1e-4) this.yawRate = 0;
     }
 
     // Animation state, with Roblox's Animate timings: jump fades in over 0.1 s
@@ -857,6 +876,20 @@ export class Character {
       if (this.contacts[lead.clip].some(crossed)) this.on.step && this.on.step();
     }
     this.place();
+  }
+
+  // Velocity from outside the controller (runtime/charforces.js) on top of what it chose this step: a script's
+  // AssemblyLinearVelocity (set, replacing it), impulses and forces (dv). On the floor an upward change lifts it off
+  // only past what gravity takes in the step: a push smaller than its weight leaves it standing (the floor takes it,
+  // and any push down).
+  pushed({ set, dv }, horiz, outY, grounded, gravity, dt) {
+    horiz = set ? new Vector3(set.x + dv.x, 0, set.z + dv.z) : horiz.add(new Vector3(dv.x, 0, dv.z));
+    if (grounded) {
+      const up = (set ? set.y - this.vy : 0) + dv.y; // (over the floor's own motion)
+      if (up - gravity * dt > 0.05) { grounded = false; const v0 = this.vy + up; outY = v0 - gravity * dt / 2; this.vy = v0 - gravity * dt; }
+    } else if (set) { const v0 = set.y + dv.y; outY = v0 - gravity * dt / 2; this.vy = v0 - gravity * dt; }
+    else { outY += dv.y; this.vy += dv.y; }
+    return { horiz, outY, grounded };
   }
 
   place() {

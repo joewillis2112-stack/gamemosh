@@ -1629,6 +1629,7 @@ defineClass('Workspace', 'WorldRoot', {
   creatable: false, service: true, props: {
     Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]],
     DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
+    TouchesUseCollisionGroups: ['bool', false], // (Studio's: groups that don't collide don't touch; runtime/touches.js)
   },
   methods: {
     // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
@@ -1977,7 +1978,7 @@ defineClass('SpawnLocation', 'Part', { props: { AllowTeamChangeOnTouch: ['bool',
 // right), back to 0 when no one sits; it drives the HingeConstraints between its assembly and parts outside it
 // (AreHingesDetected counts them): a Motor's AngularVelocity rolls its wheel at ThrottleFloat x MaxSpeed studs/s
 // along the seat's front, with torque to reach it at Torque x 2 studs/s/s (OURS); a Servo's TargetAngle turns
-// SteerFloat x 30 degrees x TurnSpeed (at most 45; OURS). HeadsUpDisplay: not drawn.
+// SteerFloat x 30 degrees x TurnSpeed (at most 45; OURS). HeadsUpDisplay: the speed bar (runtime/vehiclehud.js).
 const sitMethod = { Sit(self, hum) { if (hum instanceof Instance && hum.ClassName === 'Humanoid' && self.dm.hooks.sit) self.dm.hooks.sit(self, hum); return []; } };
 defineClass('Seat', 'Part', { props: { Disabled: ['bool', false], Occupant: ['Instance', null] }, methods: sitMethod });
 defineClass('VehicleSeat', 'BasePart', {
@@ -2049,8 +2050,14 @@ defineClass('AssetService', 'Instance', {
 // images: "studio://grid" (the baseplate grid). Roblox asset ids aren't available.
 // UVOffset, UVScale, Rotation (classes/Decal.yaml): the image's UVs scaled, moved and turned clockwise; ZIndex: higher
 // drawn over lower on the same face; ResampleMode Pixelated keeps texels sharp (defaults: rbx-dom; runtime/world.js).
+// A Decal's PBR maps (classes/Decal.yaml; runtime/world.js decals): NormalMap, RoughnessMap, MetalnessMap and
+// EmissiveMaskContent ("assigning a normal, roughness, metalness, or emissive map makes the Decal a PBR surface"), a glow
+// of EmissiveTint x EmissiveStrength where the mask is white. ColorMap is Texture's newer name (not saved: setting one
+// sets both). Shiny and Specular: deprecated, "non-functional", kept.
 defineClass('Decal', 'FaceInstance', { props: { Texture: ['string', ''], Face: ['Enum.NormalId', 'Front'], Transparency: ['number', 0], Color3: ['Color3', [1, 1, 1]],
-  UVOffset: ['Vector2', [0, 0]], UVScale: ['Vector2', [1, 1]], Rotation: ['number', 0], ZIndex: ['number', 1], ResampleMode: ['Enum.ResamplerMode', 'Default'] } });
+  UVOffset: ['Vector2', [0, 0]], UVScale: ['Vector2', [1, 1]], Rotation: ['number', 0], ZIndex: ['number', 1], ResampleMode: ['Enum.ResamplerMode', 'Default'],
+  ColorMap: ['string', ''], NormalMap: ['string', ''], RoughnessMap: ['string', ''], MetalnessMap: ['string', ''], EmissiveMaskContent: ['Content', null],
+  EmissiveStrength: ['number', 1], EmissiveTint: ['Color3', [1, 1, 1]], AutoLocalize: ['bool', true], Shiny: ['number', 20], Specular: ['number', 0] } });
 defineClass('Texture', 'Decal', { props: { StudsPerTileU: ['number', 2], StudsPerTileV: ['number', 2], OffsetStudsU: ['number', 0], OffsetStudsV: ['number', 0] } });
 // Scripts (Roblox's API dump: LuaSourceContainer > BaseScript > Script > LocalScript; ModuleScript beside BaseScript).
 // BaseScript.Disabled is Enabled turned over (DataModel.set keeps the two together; place files keep Enabled). RunContext
@@ -2546,7 +2553,10 @@ defineClass('UserSettings', 'GenericSettings', {
 });
 defineClass('UserGameSettings', 'Instance', {
   creatable: false,
-  props: { SavedQualityLevel: ['Enum.SavedQualitySetting', 'Automatic'] },
+  // GamepadCameraSensitivity: times the gamepad camera's turn (runtime/controls.js; UNSURE: Roblox's default isn't given,
+  // OURS 1). MouseSensitivity: kept. GetCameraYInvertValue: 1 (OURS: no inverted setting yet).
+  props: { SavedQualityLevel: ['Enum.SavedQualitySetting', 'Automatic'], GamepadCameraSensitivity: ['number', 1], MouseSensitivity: ['number', 1] },
+  methods: { GetCameraYInvertValue() { return [1]; }, SetCameraYInvertVisible() { return []; }, SetGamepadCameraSensitivityVisible() { return []; } },
 });
 
 // Players and characters. Single-player for now: one Player joins after the
@@ -2778,13 +2788,24 @@ defineClass('UserInputService', 'Instance', {
     GetLastInputType(self) { return [enumItem('UserInputType', uis(self, 'lastInputType') || 'None')]; },
     GetFocusedTextBox(self) { return [self.dm.focusedTextBox || null]; },
     GetStringForKeyCode(self, kc, format) { return [keyString(enumName(kc), enumName(format) === 'Abbreviated')]; },
-    GetImageForKeyCode() { return ['']; }, // (Roblox: an image for gamepad buttons; there are no gamepads here)
-    GetConnectedGamepads() { return [[]]; }, GetNavigationGamepads() { return [[]]; }, GetSupportedGamepadKeyCodes() { return [[]]; }, GetGamepadState() { return [[]]; },
-    GetGamepadConnected() { return [false]; }, IsGamepadButtonDown() { return [false]; }, GamepadSupports() { return [false]; }, IsNavigationGamepad() { return [false]; },
-    SetNavigationGamepad() { return []; }, RecenterUserHeadCFrame() { return []; },
+    GetImageForKeyCode() { return ['']; }, // (Roblox: an image for gamepad buttons; OURS: none)
+    // Gamepads (runtime/gamepad.js, input.js): the connected pads (Gamepad1..8 in order), a pad's InputObjects (each
+    // button and stick as last seen), its buttons held, the KeyCodes a standard pad has (its 16 buttons and two sticks);
+    // navigation pads: every connected one unless SetNavigationGamepad(pad, false) (OURS: GuiObject navigation isn't
+    // driven by them yet).
+    GetConnectedGamepads(self) { return [(uis(self, 'connectedPads') || []).map(t => enumItem('UserInputType', t))]; },
+    GetGamepadConnected(self, t) { return [(uis(self, 'connectedPads') || []).includes(enumName(t))]; },
+    GetGamepadState(self, t) { return [uis(self, 'padState', enumName(t)) || []]; },
+    IsGamepadButtonDown(self, t, kc) { return [!!uis(self, 'padDown', enumName(t), enumName(kc))]; },
+    GetSupportedGamepadKeyCodes(self, t) { return [(uis(self, 'padKeyCodes', enumName(t)) || []).map(k => enumItem('KeyCode', k))]; },
+    GamepadSupports(self, t, kc) { return [(uis(self, 'padKeyCodes', enumName(t)) || []).includes(enumName(kc))]; },
+    GetNavigationGamepads(self) { return [(uis(self, 'navigationPads') || []).map(t => enumItem('UserInputType', t))]; },
+    IsNavigationGamepad(self, t) { return [(uis(self, 'navigationPads') || []).includes(enumName(t))]; },
+    SetNavigationGamepad(self, t, on) { uis(self, 'setNavigationPad', enumName(t), on !== false); return []; },
+    RecenterUserHeadCFrame() { return []; },
     // ContextActionService's (luau/lib_callbacks.h): an input it was handed, after its actions; sunk, a key it took.
     __FireInput(self, ev, io, processed, sunk) {
-      if (io instanceof Instance && self.dm.hooks.input && enumName(io.props.UserInputType) === 'Keyboard') self.dm.hooks.input.casSink(enumName(io.props.KeyCode), ev, !!sunk);
+      if (io instanceof Instance && self.dm.hooks.input && /^(Keyboard|Gamepad)/.test(enumName(io.props.UserInputType))) self.dm.hooks.input.casSink(enumName(io.props.KeyCode), ev, !!sunk);
       self.dm.fire(self, ev, [io, !!processed]); return [];
     },
   },
@@ -4222,7 +4243,7 @@ const CONTENT_VIEWS = {
   Pants: { PantsTemplateContent: 'PantsTemplate' }, Shirt: { ShirtTemplateContent: 'ShirtTemplate' }, ShirtGraphic: { TextureContent: 'Graphic' },
   ClickDetector: { CursorIconContent: 'CursorIcon' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' },
   FileMesh: { MeshContent: 'MeshId', TextureContent: 'TextureId' }, MeshPart: { MeshContent: 'MeshId', TextureContent: 'TextureID' },
-  Decal: { TextureContent: 'Texture' }, ImageLabel: { ImageContent: 'Image' }, ImageButton: { ImageContent: 'Image', HoverImageContent: 'HoverImage', PressedImageContent: 'PressedImage' },
+  Decal: { TextureContent: 'Texture', ColorMapContent: 'Texture', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' }, ImageLabel: { ImageContent: 'Image' }, ImageButton: { ImageContent: 'Image', HoverImageContent: 'HoverImage', PressedImageContent: 'PressedImage' },
   ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
   Mouse: { IconContent: 'Icon' }, BackpackItem: { TextureContent: 'TextureId' }, Sound: { AudioContent: 'SoundId' }, UserInputService: { MouseIconContent: 'MouseIcon' },
   Animation: { AnimationContent: 'AnimationId' },
@@ -4498,6 +4519,16 @@ export class DataModel {
     }
     // A script's Enabled and Disabled (BaseScript.yaml: "similar but opposite"): setting either sets both; each fires its
     // Changed (OURS: Enabled first). Watchers hear 'Enabled' (web/luau.js starts or stops the script).
+    // A Decal's ColorMap is its Texture (the newer name): setting either sets both, each firing its Changed.
+    if ((key === 'ColorMap' || key === 'Texture') && isA(inst.ClassName, 'Decal')) {
+      const v = String(value ?? '');
+      if (inst.props.Texture === v && inst.props.ColorMap === v) return;
+      inst.props.Texture = inst.props.ColorMap = v;
+      this.notify(inst, 'Texture');
+      this.fire(inst, 'Changed', ['Texture']); this.fire(inst, 'Changed', ['ColorMap']);
+      for (const k of ['TextureContent', 'ColorMapContent']) this.fire(inst, 'Changed', [k]);
+      return;
+    }
     if ((key === 'Enabled' || key === 'Disabled') && 'RunContext' in inst.props) {
       const on = key === 'Enabled' ? !!value : !value;
       if (inst.props.Enabled === on) return;
@@ -5111,7 +5142,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 // one gets Roblox's kind of error (UNSURE: its exact words).
 // (Workspace's kill plane: "can be read by scripts, but can only be set by plugins, the command bar, or the properties
 // window in Studio": classes/Workspace.yaml.)
-const STUDIO_ONLY = new Set(['MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
+const STUDIO_ONLY = new Set(['Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }

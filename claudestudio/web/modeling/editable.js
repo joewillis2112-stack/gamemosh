@@ -49,6 +49,46 @@ export function renderArrays(mesh) {
 }
 
 /**
+ * PartOperation.SmoothingAngle (classes/PartOperation.yaml): "if the normal difference is less than the value, normals
+ * will be adjusted to smooth the difference", but "not between different materials or different colors". Each corner
+ * of a flat-shaded triangle list (positions, normals: 3 floats a corner) takes the area-weighted mean of the normals of
+ * the triangles meeting at its point whose normals are within `angle` degrees of its own triangle's. `groups[t]`
+ * (optional): a key per triangle (its colour); only triangles of one key smooth together. Returns new normals (the
+ * same array when angle is 0 or less).
+ */
+export function smoothNormals(positions, normals, angle, groups = null) {
+  if (!(angle > 0)) return normals;
+  const n = positions.length / 9, cos = Math.cos(Math.min(180, angle) * Math.PI / 180), q = v => Math.round(v * 1e4);
+  const tn = new Float64Array(n * 3), area = new Float64Array(n), at = new Map();
+  for (let t = 0; t < n; t++) {
+    const o = t * 9, e1 = [0, 1, 2].map(i => positions[o + 3 + i] - positions[o + i]), e2 = [0, 1, 2].map(i => positions[o + 6 + i] - positions[o + i]);
+    const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    area[t] = Math.hypot(...c) / 2;
+    const m = [normals[o], normals[o + 1], normals[o + 2]], l = Math.hypot(...m) || 1; // (the triangle's own, flat normal)
+    tn.set([m[0] / l, m[1] / l, m[2] / l], t * 3);
+    for (let k = 0; k < 3; k++) {
+      const key = (groups ? groups[t] + '|' : '') + q(positions[o + k * 3]) + ',' + q(positions[o + k * 3 + 1]) + ',' + q(positions[o + k * 3 + 2]);
+      let list = at.get(key); if (!list) at.set(key, list = []); list.push(t);
+    }
+  }
+  const out = new Float32Array(normals.length);
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    for (let k = 0; k < 3; k++) {
+      const key = (groups ? groups[t] + '|' : '') + q(positions[o + k * 3]) + ',' + q(positions[o + k * 3 + 1]) + ',' + q(positions[o + k * 3 + 2]);
+      let x = 0, y = 0, z = 0;
+      for (const u of at.get(key)) {
+        if (tn[t * 3] * tn[u * 3] + tn[t * 3 + 1] * tn[u * 3 + 1] + tn[t * 3 + 2] * tn[u * 3 + 2] < cos - 1e-9) continue;
+        x += tn[u * 3] * area[u]; y += tn[u * 3 + 1] * area[u]; z += tn[u * 3 + 2] * area[u];
+      }
+      const l = Math.hypot(x, y, z);
+      if (l > 1e-12) out.set([x / l, y / l, z / l], o + k * 3); else out.set([tn[t * 3], tn[t * 3 + 1], tn[t * 3 + 2]], o + k * 3);
+    }
+  }
+  return out;
+}
+
+/**
  * Write a mesh into a MeshPart through a history Transaction (tx.set), keeping
  * untouched geometry fixed in the world. `before` is the mesh the part had.
  */

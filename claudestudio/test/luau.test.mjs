@@ -450,6 +450,16 @@ const patient = out.includes('patient done'), alive = out.includes('alive after 
 console.log(`script timeout: runaway stopped after ${runawayMs} ms (${timedOut}), patient ${patient}, alive ${alive}`);
 if (!timedOut || !patient || !alive) { console.log('FAIL script timeout'); process.exit(1); }
 
+// A property chain from a global, written in a function, is read each time the function runs: Luau folds such chains
+// (workspace.A.B) into constants at load unless the root global is mutable to the compiler (luau/binding.cpp). (The
+// part exists before the function's chunk loads: a chain that can't be resolved then stays live anyway.)
+vm.run('chain0', `local p = Instance.new("Part") p.Name = "Chained" p.Position = Vector3.new(1, 2, 3) p.Parent = workspace`);
+vm.run('chain', `_G.chainRead = function() return workspace.Chained.Position.X, game.Workspace.Chained.Name end`);
+const chained = dm.workspace.children.find(c => c.props.Name === 'Chained');
+dm.set(chained, 'Position', new V3(7, 2, 3)); dm.set(chained, 'Name', 'Chained');
+vm.run('chain2', `print("chain", _G.chainRead())`);
+const chainOk = out.some(l => l === 'chain 7 Chained');
+if (!chainOk) { console.log('FAIL a chain from a global read in a function is stale', out.filter(l => /chain/.test(l))); process.exit(1); }
 if (dtBad.length || missing.length || !udimRO || !scriptOnce || !moduleOnce || !reqErrs || !cfType || !badprop || !badtype || !broken || !t1 || !colorType || !colorRO || !enumErrs || !mtLocked || vm.waiting() !== 0) {
   console.log('FAIL', { dtBad, missing, badprop: !!badprop, badtype: !!badtype, broken: !!broken, t1, colorType: !!colorType, colorRO: !!colorRO, enumErrs, mtLocked: !!mtLocked, cfType: !!cfType, scriptOnce, moduleOnce, reqErrs: !!reqErrs, waiting: vm.waiting() });
   process.exit(1);

@@ -7,7 +7,10 @@
 // - the look (OURS): 64 px paper tiles 8 apart, 12 px over the bottom edge; the tool's TextureId as its picture or its
 //   Name in Lexend; its number in a small coral disc at the tile's foot corner; the held one lifted 6 px and ringed in
 //   coral; its ToolTip in an ink pill over it while hovered.
-// Not here (OURS): the inventory, dragging slots, search, gamepad and VR. Tools beyond the hotbar's slots have none.
+// - a gamepad's ButtonL1 / ButtonR1 (Roblox's BackpackScript, "RBXHotbarEquip": -1 and +1, acted on 0.06 s later, and
+//   both inside that time unequip every tool): the filled slot left or right of the held one (OURS: round the ends; with
+//   none held, R1 the first and L1 the last).
+// Not here (OURS): the inventory, dragging slots, search, the gamepad's other inventory buttons, and VR. Tools beyond the hotbar's slots have none.
 import { UI, injectKit } from './uikit.js';
 
 const ICON = 64, BUF = 8, FOOT = 12, LIFT = 6, FULL = 10, MINI = 3, WIDTH_CUTOFF = 1024;
@@ -43,6 +46,22 @@ export class BackpackHotbar {
     const ch = this.character(), pack = this.backpack();
     return [...(pack ? pack.children : []), ...(ch ? ch.children : [])].filter(c => c.ClassName === 'Tool');
   }
+  // ButtonL1 / ButtonR1 pressed on the active pad (runtime/input.js onPadButton); acted on in update, 0.06 s on.
+  padButton(kc) {
+    if (kc !== 'ButtonL1' && kc !== 'ButtonR1') return false;
+    const now = this.dm.clock || 0, other = kc === 'ButtonL1' ? 'ButtonR1' : 'ButtonL1';
+    if (this.pending && this.pending.kc === other && now - this.pending.t <= 0.06) { this.pending = null; this.unequipAll(); return true; }
+    this.pending = { kc, t: now };
+    return true;
+  }
+  unequipAll() { const ch = this.character(); if (ch) for (const t of ch.children.slice()) if (t.ClassName === 'Tool') this.dm.setParent(t, this.backpack()); }
+  cycle(dir) {
+    const filled = [...this.slots.keys()].filter(i => this.slots[i]);
+    if (!filled.length) return;
+    const ch = this.character(), cur = filled.findIndex(i => this.slots[i].parent === ch);
+    const next = cur < 0 ? (dir > 0 ? 0 : filled.length - 1) : (cur + dir + filled.length) % filled.length;
+    if (next !== cur) this.select(filled[next]);
+  }
   select(i) {
     const tool = this.slots[i], ch = this.character();
     if (!tool || !ch) return;
@@ -50,6 +69,8 @@ export class BackpackHotbar {
     if (tool.parent === ch) { for (const t of ch.children.slice()) if (t.ClassName === 'Tool') this.dm.setParent(t, this.backpack()); } // (UnequipTools)
     else if (tool.parent === this.backpack() && hum) { for (const t of ch.children.slice()) if (t.ClassName === 'Tool') this.dm.setParent(t, this.backpack()); this.dm.setParent(tool, ch); }
   }
+  // Each frame (play.js): a pending L1 / R1 acted on once 0.06 s has passed.
+  padTick() { if (this.pending && (this.dm.clock || 0) - this.pending.t >= 0.06 - 1e-9) { const kc = this.pending.kc; this.pending = null; if (this.enabled) this.cycle(kc === 'ButtonL1' ? -1 : 1); } }
   update(W, H, touch, enabled) {
     this.enabled = enabled;
     this.count = touch && W < WIDTH_CUTOFF ? MINI : FULL;

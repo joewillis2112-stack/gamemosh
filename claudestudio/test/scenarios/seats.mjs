@@ -3,7 +3,8 @@
 // seat's centre, facing its front; a moving seat carries it; a jump gets it up (all undone, Seated(false, nil)) and
 // the seat won't take it again for 3 s; destroying the SeatWeld gets it up; a Disabled seat doesn't seat it; Seat:Sit
 // does. A VehicleSeat driven with W: Throttle 1, its four motor hinges counted (AreHingesDetected) and turning, the
-// car rolling forward along the seat's front; let go, Throttle 0.
+// car rolling forward along the seat's front; let go, Throttle 0. HeadsUpDisplay (runtime/vehiclehud.js): its speed bar
+// shows while seated (the seat's speed, gear D), not with HeadsUpDisplay false, and not once out of the seat.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -62,13 +63,21 @@ export default async function (t) {
   await t.sim(60);
   await run(`workspace.Car.Drive:Sit(game.Players.LocalPlayer.Character.Humanoid)`); await t.sim(5);
   const car0 = await t.eval(() => { const s = window.studio.dm.workspace.children.find(c => c.props.Name === 'Car').children.find(c => c.ClassName === 'VehicleSeat'); return [s.props.CFrame.x, s.props.CFrame.z]; });
+  const hud = () => t.eval(() => { const e = document.getElementById('cs-vehicle-hud'); return e ? { on: e.style.display !== 'none', speed: e.querySelector('[data-k=speed]').textContent, gear: e.querySelector('[data-k=gear]').textContent } : null; });
   await t.page.keyboard.down('KeyW'); await t.sim(90, 'live');
+  const h1 = await hud(); // (while W is held: other frames the harness holds the controls still)
   await run(`local s = workspace.Car.Drive print("car", s.Throttle, s.ThrottleFloat, s.AreHingesDetected, string.format("%.1f", s.AssemblyLinearVelocity.Magnitude))`);
   const [thr, thrF, hinges, speed] = said('car').split(' ');
+  await run(`workspace.Car.Drive.HeadsUpDisplay = false`); await t.sim(2, 'live'); const h2 = await hud();
+  await run(`workspace.Car.Drive.HeadsUpDisplay = true`); await t.sim(2, 'live'); const h3 = await hud();
   await t.page.keyboard.up('KeyW'); await t.sim(5, 'live');
   const car1 = await t.eval(() => { const s = window.studio.dm.workspace.children.find(c => c.props.Name === 'Car').children.find(c => c.ClassName === 'VehicleSeat'); return [s.props.CFrame.x, s.props.CFrame.z, s.props.Throttle]; });
   check(+thr === 1 && +thrF === 1 && +hinges === 4, `W in the VehicleSeat: Throttle 1, ThrottleFloat 1; 4 hinges detected (${said('car')})`);
   check(car1[1] - car0[1] < -5 && Math.abs(car1[0] - car0[0]) < 2 && +speed > 5, `the car rolls forward along the seat's front (-Z): ${(car1[1] - car0[1]).toFixed(1)} studs, ${speed} studs/s`);
   check(car1[2] === 0, 'let go: Throttle 0');
+  check(h1 && h1.on && Math.abs(+h1.speed - +speed) <= 1 && h1.gear === 'D' && !h2.on && h3.on, `HeadsUpDisplay: the speed bar while driving (${h1 && h1.speed} studs/s, gear ${h1 && h1.gear}); off with HeadsUpDisplay false (${h2.on}), back with true (${h3.on})`);
+  await run(`game.Players.LocalPlayer.Character.Humanoid.Sit = false`); await t.sim(10, 'live');
+  const h4 = await hud();
+  check(!h4.on, `out of the seat: no speed bar (${h4.on})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }

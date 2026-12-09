@@ -18,13 +18,14 @@ import { partShape } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
 import { isA, CF, V3, physicalOf, variantOf } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
-import { loadMesh, renderArrays, extent } from '../modeling/editable.js';
+import { loadMesh, renderArrays, extent, smoothNormals } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
 import { TEXTURED } from './materialtiles.js';
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
+import { characterOf } from './charforces.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
 // A DataModelMesh's look (World.special): BlockMesh a Brick, CylinderMesh a cylinder along Y, else by MeshType.
@@ -303,7 +304,7 @@ export class World {
     return null;
   }
   /** MaterialService or a MaterialVariant changed: parts that draw (or drew) a variant are drawn again. */
-  revariant() { for (const [inst, e] of this.parts) if (e.variant || variantOf(this.dm, inst)) this.updateMaterial(inst, e); }
+  revariant() { for (const [inst, e] of this.parts) { if (e.variant || variantOf(this.dm, inst)) this.updateMaterial(inst, e); if (e.pbrDecals) this.decals(inst, e); } }
   materialTextures(name) {
     const cache = this.matTex || (this.matTex = {});
     if (!cache[name]) {
@@ -358,7 +359,7 @@ export class World {
   // offset, tiled in studs for Texture.
   decals(inst, e) {
     for (const d of e.decals || []) { d.material && d.material.dispose(true, true); d.dispose(); }
-    e.decals = [];
+    e.decals = []; e.pbrDecals = false;
     const opMesh = e.meshPart && e.meshPart.editable && isA(inst.ClassName, 'PartOperation'); // a union's faces: its triangles, projected
     if (e.meshPart && !opMesh) return; // faces of a box; a MeshPart's mesh has none (it is painted through its UVs)
     for (const c of inst.children) {
@@ -405,11 +406,33 @@ export class World {
       m.alpha = 1 - D.Transparency;
       m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND;
       m.roughness = 0.9; m.metallic = 0;
+      this.decalMaps(m, t, D, e);
       m.zOffset = -2; // drawn over the face it lies on
       plane.alphaIndex = +D.ZIndex || 0; // (ZIndex: higher drawn later, over lower, on the same face)
       plane.material = m;
       e.decals.push(plane);
     }
+  }
+
+  // A PBR decal's maps (web/datamodel.js Decal): NormalMap, RoughnessMap and MetalnessMap (packed as a
+  // MaterialVariant's), EmissiveMaskContent's mask glowing EmissiveTint x EmissiveStrength; each laid out as its colour
+  // map `t` is (tiling, offset, rotation). OURS: the glow isn't multiplied by the colour map, as Roblox's is ("the sum
+  // is multiplied by the albedo"), only by the decal's Color3.
+  decalMaps(m, t, D, e) {
+    const ok = u => typeof u === 'string' && u && !/^rbx/i.test(u) ? this.resolveUrl(u) : null;
+    const em = D.EmissiveMaskContent && D.EmissiveMaskContent.kind === 'Uri' ? ok(D.EmissiveMaskContent.uri) : null;
+    const normal = ok(D.NormalMap), rough = ok(D.RoughnessMap), metal = ok(D.MetalnessMap);
+    if (!normal && !rough && !metal && !em) return;
+    e.pbrDecals = true;
+    const like = u => { const x = new Texture(u, this.scene, false, true, t.samplingMode); for (const k of ['uScale', 'vScale', 'uOffset', 'vOffset', 'wAng', 'wrapU', 'wrapV']) x[k] = t[k]; x.anisotropicFilteringLevel = 8; return x; };
+    if (normal) m.bumpTexture = like(normal);
+    if (rough || metal) {
+      if (!this.urlTex) this.urlTex = new Map(); // (packedRM's cache: made by variantTextures when a MaterialVariant came first)
+      const rm = this.packedRM(rough, metal); // (null while two maps are being packed: drawn again once they are, revariant)
+      if (rm) { m.metallicTexture = like(rm.url); m.useAmbientOcclusionFromMetallicTextureRed = false; m.useRoughnessFromMetallicTextureGreen = !!rough; m.useMetallnessFromMetallicTextureBlue = !!metal; if (rough) m.roughness = 1; if (metal) m.metallic = 1; }
+    }
+    const k = Math.max(0, +D.EmissiveStrength || 0), tint = D.EmissiveTint;
+    if (em && k > 0) { m.emissiveTexture = like(em); m.emissiveColor = new Color3(tint.r * D.Color3.r, tint.g * D.Color3.g, tint.b * D.Color3.b).toLinearSpace().scale(k); }
   }
 
   // The part mesh's triangles on `face` (triangleFace), as a mesh in the part's unit space, UV'd as
@@ -658,6 +681,8 @@ export class World {
     vd.uvs = a.uvs.some(v => v !== 0) ? a.uvs : cubeProjectUVs(a.positions, a.normals); // no UVs: Cube Projection, so it can be painted
     // A union's parts' own colours, per triangle (unless UsePartColor), as vertex colours (linear).
     const fc = faceColors(inst, mesh, Array.from(a.faceIds));
+    // SmoothingAngle: normals smoothed across edges gentler than it, not between the union's colours.
+    if (isA(inst.ClassName, 'PartOperation') && inst.props.SmoothingAngle > 0) vd.normals = smoothNormals(a.positions, a.normals, inst.props.SmoothingAngle, fc ? fc.map(c => c.r + ',' + c.g + ',' + c.b) : null);
     if (fc) { const col = new Float32Array(a.positions.length / 3 * 4); fc.forEach((c3, t) => { const l = new Color3(c3.r, c3.g, c3.b).toLinearSpace(); for (let k = 0; k < 3; k++) col.set([l.r, l.g, l.b, 1], (t * 3 + k) * 4); }); vd.colors = col; }
     vd.applyToMesh(r);
     const mp = e.meshPart;
@@ -979,7 +1004,7 @@ export class World {
           return;
         }
         return this.body(inst, e); // teleporting an unanchored part
-      case 'MeshId': case 'MeshData': case 'UsePartColor': case 'PartColors': return this.build(inst);
+      case 'MeshId': case 'MeshData': case 'UsePartColor': case 'PartColors': case 'SmoothingAngle': return this.build(inst);
       case 'DoubleSided': case 'TextureID': return e.meshPart && e.meshPart.editable ? this.updateMaterial(inst, e) : this.meshLook(inst, e);
       case 'CollisionFidelity': return this.body(inst, e);
       case 'Size':
@@ -1052,6 +1077,8 @@ export class World {
     const e = this.parts.get(inst); return e && e.agg ? e.agg.body : null;
   }
   impulse(inst, j, at, angular) {
+    const ch = characterOf(inst); // (a character's part, a held tool's, a worn accessory's: runtime/charforces.js)
+    if (ch) { if (angular) ch.angularImpulse(j); else ch.impulse(j, at); return; }
     const b = this.bodyOfPart(inst);
     if (!b) return;
     const J = new Vector3(j.x, j.y, j.z);

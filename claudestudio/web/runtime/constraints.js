@@ -31,6 +31,7 @@ import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeSphere } from '@babylonjs/core/Physics/v2/physicsShape.js';
 import { PhysicsConstraintAxis as AX, PhysicsConstraintMotorType as MOTOR, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { isA, partMass, physicalOf } from '../datamodel.js';
+import { characterOf } from './charforces.js';
 
 const WATER_DRAG = 1.5; // per second, fully under (OURS)
 // A part's own mass (World's, density x volume), and the volume it displaces (that mass over its density).
@@ -68,9 +69,11 @@ export class Constraints {
   }
 
   // The body a part moves with: its loose assembly's compound, or its own; an anchored part without one (it doesn't
-  // collide) gets a static one here. { body, cf (the body's frame now), dynamic } or null (a character's part).
+  // collide) gets a static one here; a character's part (or a held tool's, a worn accessory's) its character's stand-in
+  // (runtime/charforces.js). { body, cf (the body's frame now), dynamic, node, character } or null.
   bodyOf(part) {
-    const W = this.world, e = W.parts.get(part);
+    const W = this.world, e = W.parts.get(part), ch = characterOf(part);
+    if (ch) return { ...ch.proxy(), character: true };
     if (!e || part.isCharacter) return null;
     if (e.asm && !e.fixed) { const c = W.compounds.get(e.asm.root); return c ? { body: c.body, cf: e.asm.root.props.CFrame, dynamic: true, node: c.node } : null; }
     if (e.agg) return { body: e.agg.body, cf: part.props.CFrame, dynamic: !e.fixed, node: e.mesh };
@@ -237,7 +240,7 @@ export class Constraints {
     if (c.ClassName === 'NoCollisionConstraint') return this.noCollision(c);
     if (c.ClassName === 'RigidConstraint') return false; // (web/assembly.js: its parts are one assembly)
     const P = c.props, a0 = P.Attachment0, a1 = P.Attachment1, two = !['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName) && !((c.ClassName === 'AlignPosition' || c.ClassName === 'AlignOrientation') && en(P.Mode) === 'OneAttachment');
-    const part = a => a && !a.destroyed && a.ClassName === 'Attachment' && a.parent && isA(a.parent.ClassName, 'BasePart') && this.world.parts.has(a.parent) ? a.parent : null;
+    const part = a => a && !a.destroyed && a.ClassName === 'Attachment' && a.parent && isA(a.parent.ClassName, 'BasePart') && (this.world.parts.has(a.parent) || characterOf(a.parent)) ? a.parent : null;
     const p0 = part(a0), p1 = two ? part(a1) : null;
     const relTo = en(P.RelativeTo);
     const needs1 = two || (relTo === 'Attachment1' && ['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName));
@@ -245,6 +248,7 @@ export class Constraints {
     const q1 = part(a1), A = this.bodyOf(p0), B = two ? this.bodyOf(p1) : q1 ? this.bodyOf(q1) : null; // (a one-attachment mover's Attachment1: its RelativeTo frame, and a reaction)
     if (!A || (two && !B)) { this.drop(c); return false; }
     if (two && A.body === B.body) { this.drop(c); return false; } // one rigid body: nothing to do
+    if (MECHANICAL.has(c.ClassName) && (A.character || B.character)) { this.drop(c); return false; } // (a joint needs a Havok body: not yet on a character)
     const w0 = this.dm.attachmentWorld(a0).WorldCFrame, w1 = q1 ? this.dm.attachmentWorld(a1).WorldCFrame : null;
     if (MECHANICAL.has(c.ClassName)) {
       if (!A.dynamic && !B.dynamic) { this.drop(c); return false; }
@@ -310,7 +314,7 @@ export class Constraints {
   legacy(dt) {
     for (const b of this.movers()) {
       const part = b.parent;
-      if (b.destroyed || !part || !isA(part.ClassName, 'BasePart') || !this.world.parts.has(part)) continue;
+      if (b.destroyed || !part || !isA(part.ClassName, 'BasePart') || !(this.world.parts.has(part) || characterOf(part))) continue;
       const A = this.bodyOf(part);
       if (!A || !A.dynamic) continue;
       try { this.legacyStep(b, b.props, part, A, dt); } catch (err) { console.warn('body mover', b.props.Name, err); }
