@@ -7,6 +7,7 @@
 // FID_* environment variables below (they are not production settings).
 // Writes <out>/<scenario>.png: ours | Babylon golden | Sample Viewer golden | |ours - Babylon| x4.
 import { chromium } from '../../node_modules/playwright-core/index.mjs';
+import { GL_ENV } from './glenv.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
@@ -56,7 +57,7 @@ function sheet(file, imgs, W, H) {
 }
 
 const srv = serve();
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], env: GL_ENV });
 const results = [];
 for (const s of scenarios) {
   const page = await browser.newPage({ viewport: { width: s.dimensions.width, height: s.dimensions.height }, deviceScaleFactor: 1 });

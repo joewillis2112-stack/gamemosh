@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from '../../node_modules/playwright-core/index.mjs';
+import { GL_ENV } from './glenv.mjs';
 import { checkGolden, LIMIT } from './golden.mjs';
 
 const args = process.argv.slice(2);
@@ -24,7 +25,7 @@ const server = http.createServer((req, res) => {
 }).listen(0);
 const port = server.address().port;
 
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], env: GL_ENV });
 const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
 const logs = [];
 page.on('console', m => logs.push(m.text()));

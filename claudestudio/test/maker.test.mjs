@@ -6,13 +6,14 @@
 // character" opens the game as it. Screenshots go to build/maker/.
 import fs from 'node:fs';
 import { chromium } from '../../node_modules/playwright-core/index.mjs';
+import { GL_ENV } from '../tools/glenv.mjs';
 import { serve } from '../tools/serve.mjs';
 
 const fail = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
 fs.mkdirSync('build/maker', { recursive: true });
 const srv = serve();
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], env: GL_ENV });
 
 for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]]) {
   const ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [];

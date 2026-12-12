@@ -105,7 +105,7 @@ async function fetchCandidates() {
 // The gate: web/turntable.html at real size (?meters) with a three-quarter view (?thumb), one
 // browser for all; metrics, the contact sheet and a 160 px thumbnail per item.
 async function gate() {
-  const { chromium } = await import('../../node_modules/playwright-core/index.mjs');
+  const { chromium } = await import('../../node_modules/playwright-core/index.mjs'), { GL_ENV } = await import('./glenv.mjs');
   const cands = readJson(candPath, {}), gateDir = path.join(CACHE, 'gate');
   fs.mkdirSync(gateDir, { recursive: true });
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.png': 'image/png', '.jpg': 'image/jpeg', '.hdr': 'application/octet-stream', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -120,7 +120,7 @@ async function gate() {
   let browser = null, page = null, missing = [];
   const launch = async () => {
     if (browser) await browser.close().catch(() => {});
-    browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+    browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], env: GL_ENV });
     page = await browser.newPage({ viewport: { width: 256, height: 256 } });
     // A file the asset needs that didn't load (a missing texture renders as untextured, not as an error).
     page.on('response', r => { if (r.status() >= 400) missing.push(r.status() + ' ' + decodeURIComponent(new URL(r.url()).pathname)); });
