@@ -276,6 +276,10 @@ async function main() {
   // the button Roblox uses isn't in the scripts read). Not while the page's UI or an action took the press.
   const guiNav = new GuiNavigator(dm, gui.root); // gamepad GUI selection (runtime/guinav.js)
   const orientation = new ScreenOrientationSync(dm); // PlayerGui.ScreenOrientation / CurrentScreenOrientation
+  // GuiService.ReducedMotionEnabled: the device's reduced-motion setting (the browser's prefers-reduced-motion).
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const syncMotion = () => dm.set(dm.service('GuiService'), 'ReducedMotionEnabled', reducedMotion.matches);
+  syncMotion(); reducedMotion.addEventListener('change', syncMotion);
   input.navActive = () => !!guiNav.selected();
   input.onPadStick = stick => guiNav.stick(stick, dm.clock || 0);
   dm.hooks.guiFirst = under => guiNav.first(under); // (GuiService:Select)
@@ -420,6 +424,7 @@ async function main() {
     fire('__RenderStep', [dt]); fire('PreRender', [dt]); fire('RenderStepped', [dt]); // (BindToRenderStep's functions run on __RenderStep, luau/lib_callbacks.h)
     camSync.apply();
     rigs.update(dt);
+    dm.styles.restyle(); dm.styles.step(dt); // UI styles and their transitions (web/uistyles.js), before the layout
     gui.update(dt);
     guiNav.update(); // (after the layout: the mark where its object now is)
     orientation.update();

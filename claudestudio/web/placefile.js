@@ -8,7 +8,7 @@
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
 // type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore } from './datamodel.js';
+import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore, scriptValue, TweenInfo } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
@@ -90,6 +90,9 @@ function extras(inst, n) {
   if (inst.attributes && inst.attributes.size) n.attributes = [...inst.attributes].map(([k, v]) => { const ty = attributeType(v); return [k, ty, encode(ty, v, new Map())]; });
   if (inst.tags && inst.tags.size) n.tags = [...inst.tags];
   if (inst.path2d && inst.path2d.length) n.path2d = inst.path2d.map(cp => cp.map(u => [u.xs, u.xo, u.ys, u.yo])); // (a Path2D's control points)
+  // A StyleRule's properties and transitions, a StyleQuery's conditions (web/uistyles.js): [name, type, value], as attributes.
+  for (const m of ['styleProps', 'conditions']) if (inst[m] && inst[m].size) n[m] = [...inst[m]].map(([k, v]) => { const ty = attributeType(v); return [k, ty, ty ? encode(ty, v, new Map()) : null]; }).filter(x => x[1]);
+  if (inst.transitions && inst.transitions.size) n.transitions = [...inst.transitions].map(([k, v]) => [k, v instanceof TweenInfo ? [v.time, v.style, v.dir, v.delay] : String(v)]);
   return n;
 }
 function loadExtras(dm, inst, n) {
@@ -100,6 +103,13 @@ function loadExtras(dm, inst, n) {
     } catch { /* a value the type refuses is left out */ }
   }
   for (const t of n.tags || []) dm.addTag(inst, t);
+  for (const m of ['styleProps', 'conditions']) for (const [k, ty, v] of n[m] || []) {
+    try {
+      const val = ty.startsWith('Enum.') ? (ENUMS[ty.slice(5)] && v in ENUMS[ty.slice(5)] ? new EnumItem(ty.slice(5), v, ENUMS[ty.slice(5)][v]) : null) : decode(ty, v);
+      if (val !== null) (inst[m] || (inst[m] = new Map())).set(k, val);
+    } catch { /* a value the type refuses is left out */ }
+  }
+  for (const [k, v] of n.transitions || []) (inst.transitions || (inst.transitions = new Map())).set(k, Array.isArray(v) ? new TweenInfo(v[0], v[1], v[2], 0, false, v[3]) : String(v));
   if (Array.isArray(n.path2d)) inst.path2d = n.path2d.map(cp => cp.map(u => new UDim2(...u)));
 }
 
@@ -114,7 +124,7 @@ export function savePlace(dm) {
     const out = {}, d = defaultsOf(inst.ClassName);
     for (const p of propertiesOf(inst.ClassName)) {
       if (p.readOnly || derived(inst, p.name)) continue;
-      const v = encode(p.type, inst.props[p.name], ids);
+      const v = encode(p.type, scriptValue(inst, p.name), ids); // (under a style: the value set, not the style's)
       if (v === undefined) continue;
       const dv = p.name === 'Name' ? inst.ClassName : encode(p.type, d[p.name], new Map());
       if (!same(v, dv)) out[p.name] = v;
@@ -160,7 +170,7 @@ export function saveInstance(root) {
     const props = {}, d = defaultsOf(inst.ClassName);
     for (const p of propertiesOf(inst.ClassName)) {
       if (p.readOnly || derived(inst, p.name)) continue;
-      const v = encode(p.type, inst.props[p.name], ids);
+      const v = encode(p.type, scriptValue(inst, p.name), ids); // (under a style: the value set, not the style's)
       if (v === undefined) continue;
       const dv = p.name === 'Name' ? inst.ClassName : encode(p.type, d[p.name], new Map());
       if (!same(v, dv)) props[p.name] = v;

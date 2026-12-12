@@ -169,7 +169,8 @@ function yamlOf(dir, name) {
 function memberDoc(dir, owner, key) {
   const y = yamlOf(dir, owner); if (!y) return '';
   for (const sec of ['properties', 'methods', 'events', 'callbacks', 'functions', 'constructors', 'constants']) {
-    const hit = (y[sec] || []).find(x => x && x.name === key); if (hit) return plain(hit.summary);
+    // (a page whose summary is empty, as StyleQuery:SetCondition's: its description's first sentence)
+    const hit = (y[sec] || []).find(x => x && x.name === key); if (hit) return plain(hit.summary) || plain((/^[^]*?\.(?=\s|$)/.exec(String(hit.description || '').trim()) || [''])[0]);
   }
   return '';
 }

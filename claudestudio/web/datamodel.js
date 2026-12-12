@@ -16,6 +16,7 @@ import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bo
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 import { compileSelector, queryDescendants, matchesSelector } from './selector.js';
+import { StyleEngine, QUERY_CONDITIONS } from './uistyles.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
@@ -324,7 +325,7 @@ defineClass('Instance', null, {
     GetActor(self) { for (let p = self; p; p = p.parent) if (isA(p.ClassName, 'Actor')) return [p]; return [null]; },
     // IsPropertyModified / ResetPropertyToDefault: against what Instance.new gives the property (defaultOf). OURS: an
     // instance the editor inserted has the same defaults as one made by code.
-    IsPropertyModified(self, prop) { const k = propertyName(self, prop, 'IsPropertyModified'); return [!sameValue(self.props[k], defaultOf(self.ClassName, k))]; },
+    IsPropertyModified(self, prop) { const k = propertyName(self, prop, 'IsPropertyModified'); return [!sameValue(scriptValue(self, k), defaultOf(self.ClassName, k))]; },
     ResetPropertyToDefault(self, prop) {
       const k = propertyName(self, prop, 'ResetPropertyToDefault');
       if (readOnly(self.ClassName, k)) throw new Error(`Unable to assign property ${k}. Property is read only`);
@@ -333,6 +334,27 @@ defineClass('Instance', null, {
     },
     // QueryDescendants(selector): the descendants a selector matches, in tree order (web/selector.js).
     QueryDescendants(self, selector) { return [queryDescendants(self, compileSelector(selector), self.dm.selectorEnv())]; },
+    // GetStyled(prop, selector?): what's shown, a style's value or else the value set or the default (web/uistyles.js);
+    // with a phantom selector ("::UICorner", "::UIStroke #Outer"), that phantom's (OURS: its class's default when the
+    // styles make none).
+    GetStyled(self, prop, selector) {
+      self.dm.styles.restyle();
+      let inst = self;
+      if (selector !== null && selector !== undefined) {
+        const cx = compileSelector(String(selector), { style: true }).list;
+        if (cx.length !== 1 || cx[0].length || !cx[0].phantom) throw new Error('GetStyled: the selector must name a phantom, as "::UICorner"');
+        for (const { cls, name } of cx[0].phantom) inst = inst && (inst.phantoms || []).find(p => p.phantomId === cls + '#' + (name || ''));
+        if (!inst) {
+          const cls = cx[0].phantom[cx[0].phantom.length - 1].cls;
+          if (!CLASSES[cls] || !typeOf(cls, prop)) throw new Error(`GetStyled: ${prop} is not a valid property name.`);
+          const d = defaultOf(cls, prop), ty = typeOf(cls, prop);
+          return [ty.startsWith('Enum.') && typeof d === 'string' ? enumItem(ty.slice(5), d) : d];
+        }
+      }
+      const k = propertyName(inst, prop, 'GetStyled'), ty = typeOf(inst.ClassName, k), v = inst.props[k];
+      return [ty && ty.startsWith('Enum.') && typeof v === 'string' ? enumItem(ty.slice(5), v) : v];
+    },
+    GetStyledPropertyChangedSignal(self, prop) { return [new SignalRef(self, 'StyledChanged:' + propertyName(self, prop, 'GetStyledPropertyChangedSignal'))]; },
     IsA(self, cls) { return [isA(self.ClassName, cls)]; },
     IsDescendantOf(self, other) { for (let p = self.parent; p; p = p.parent) if (p === other) return [true]; return [false]; },
     IsAncestorOf(self, other) { for (let p = other && other.parent; p; p = p.parent) if (p === self) return [true]; return [false]; },
@@ -360,7 +382,7 @@ defineClass('Instance', null, {
     HasTag(self, tag) { return [!!(self.tags && self.tags.has(String(tag)))]; },
     GetTags(self) { return [[...(self.tags || [])]]; },
   },
-  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying', 'AttributeChanged', 'AncestryChanged', 'DescendantAdded', 'DescendantRemoving'],
+  events: ['ChildAdded', 'ChildRemoved', 'Changed', 'Destroying', 'AttributeChanged', 'AncestryChanged', 'DescendantAdded', 'DescendantRemoving', 'StyledPropertiesChanged'],
 });
 // Attributes (classes/Instance.yaml SetAttribute): names "must only use alphanumeric characters" (and periods, hyphens,
 // slashes, underscores), 100 characters at most, not starting with RBX; values of the attribute types (string, boolean,
@@ -518,7 +540,9 @@ const GROUP_METHODS = {
   GetMaxCollisionGroups() { return [32]; },
 };
 defineClass('PhysicsService', 'Instance', { creatable: false, service: true, methods: { ...GROUP_METHODS } });
-defineClass('Folder', 'Instance');
+// Folder.IconTint and ExplorerIconContent (in the API dump; the docs read here don't describe them): the folder's icon in
+// Studio's Explorer. OURS: kept as values; the editor's Explorer doesn't draw them.
+defineClass('Folder', 'Instance', { props: { IconTint: ['Color3', [0, 0, 0]], ExplorerIconContent: ['Content', null] } });
 // The frame's events, fired by play.js in Roblox's documented order:
 // PreAnimation, PreSimulation (Stepped), physics, PostSimulation (Heartbeat),
 // then waiting threads resume, then PreRender (RenderStepped) and the frame is drawn.
@@ -4432,7 +4456,7 @@ defineClass('ContentProvider', 'Instance', { creatable: false, service: true, pr
 const viewSize = dm => (dm.hooks.viewport ? dm.hooks.viewport() : [1280, 720]);
 defineClass('GuiService', 'Instance', {
   creatable: false, service: true,
-  props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false], TopbarInset: ['Rect', [0, 0, 0, 0]], PreferredTextSize: ['Enum.PreferredTextSize', 'Medium'], TouchControlsEnabled: ['bool', true], ViewportDisplaySize: ['Enum.DisplaySize', 'Medium'] },
+  props: { SelectedObject: ['Instance', null], AutoSelectGuiEnabled: ['bool', true], GuiNavigationEnabled: ['bool', true], MenuIsOpen: ['bool', false], TopbarInset: ['Rect', [0, 0, 0, 0]], PreferredTextSize: ['Enum.PreferredTextSize', 'Medium'], TouchControlsEnabled: ['bool', true], ViewportDisplaySize: ['Enum.DisplaySize', 'Medium'], ReducedMotionEnabled: ['bool', false] },
   methods: {
     GetGuiInset() { return [new V2(0, 58), new V2(0, 0)]; }, IsTenFootInterface() { return [false]; },
     GetInsetArea(self, kind) {
@@ -4623,6 +4647,102 @@ const CONTENT_VIEWS = {
 };
 for (const [cls, views] of Object.entries(CONTENT_VIEWS)) for (const k of Object.keys(views)) if (CLASSES[cls]) CLASSES[cls].props[k] = ['Content', null];
 export function contentView(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const v = CONTENT_VIEWS[c.name]; if (v && v[key]) return v[key]; } return null; }
+// ---- UI styling (classes/StyleBase.yaml, StyleSheet, StyleRule, StyleLink, StyleDerive, StyleQuery; the engine is
+// web/uistyles.js). A StyleRule's properties, its transitions and a StyleQuery's conditions live on the instance (styleProps,
+// transitions, conditions), not as Instance properties. OURS: SetStyleRules replaces the rules (those not listed leave);
+// SetStyleRules and SetDerives rank the list in its order, the last highest (UNSURE: the docs say only "in the order
+// they are listed"); StyleRulesChanged fires for InsertStyleRule and SetStyleRules.
+const asList = v => v instanceof LuaTable ? v.list() : Array.isArray(v) ? v : [];
+const asDict = (v, what) => { if (!(v instanceof LuaTable)) throw new Error(`${what}: a dictionary was expected`); return v.entries.filter(([k]) => typeof k === 'string'); };
+const childRules = self => self.children.map((c, i) => [c, i]).filter(([c]) => c.ClassName === 'StyleRule').sort((a, b) => (a[0].props.Priority || 0) - (b[0].props.Priority || 0) || a[1] - b[1]).map(x => x[0]);
+const isRule = r => r instanceof Instance && r.ClassName === 'StyleRule';
+const isSheet = r => r instanceof Instance && r.ClassName === 'StyleSheet';
+defineClass('StyleBase', 'Instance', {
+  creatable: false,
+  methods: {
+    GetStyleRules(self) { return [childRules(self)]; },
+    InsertStyleRule(self, rule, priority) {
+      if (!isRule(rule)) throw new Error('InsertStyleRule: a StyleRule was expected');
+      const others = childRules(self).filter(r => r !== rule);
+      const p = typeof priority === 'number' ? Math.trunc(priority) : others.length ? Math.max(...others.map(r => r.props.Priority || 0)) + 1 : 0;
+      self.dm.set(rule, 'Priority', p);
+      if (rule.parent !== self) self.dm.setParent(rule, self);
+      self.dm.fire(self, 'StyleRulesChanged', []);
+      return [];
+    },
+    SetStyleRules(self, rules) {
+      const list = asList(rules);
+      if (!list.every(isRule)) throw new Error('SetStyleRules: StyleRules were expected');
+      for (const r of childRules(self)) if (!list.includes(r)) self.dm.setParent(r, null);
+      list.forEach((r, i) => { self.dm.set(r, 'Priority', i); if (r.parent !== self) self.dm.setParent(r, self); });
+      self.dm.fire(self, 'StyleRulesChanged', []);
+      return [];
+    },
+  },
+  events: ['StyleRulesChanged'],
+});
+defineClass('StyleSheet', 'StyleBase', {
+  methods: {
+    GetDerives(self) { return [self.children.map((c, i) => [c, i]).filter(([c]) => c.ClassName === 'StyleDerive' && isSheet(c.props.StyleSheet)).sort((a, b) => (a[0].props.Priority || 0) - (b[0].props.Priority || 0) || a[1] - b[1]).map(x => x[0].props.StyleSheet)]; },
+    SetDerives(self, derives) {
+      const list = asList(derives);
+      if (!list.every(isSheet)) throw new Error('SetDerives: StyleSheets were expected');
+      for (const c of self.children.filter(c => c.ClassName === 'StyleDerive')) self.dm.destroy(c);
+      list.forEach((sheet, i) => { const d = new Instance(self.dm, 'StyleDerive'); d.props.StyleSheet = sheet; d.props.Priority = i; d.props.Name = 'StyleDerive'; self.dm.setParent(d, self); });
+      self.dm.styles.touch();
+      return [];
+    },
+  },
+});
+const ruleProps = self => self.styleProps || (self.styleProps = new Map());
+const ruleTransitions = self => self.transitions || (self.transitions = new Map());
+const transitionOk = v => v instanceof TweenInfo || (typeof v === 'string' && v.startsWith('$'));
+function setTransition(self, prop, v) {
+  if (typeof prop !== 'string') throw new Error('SetPropertyTransition: a property name was expected');
+  if (prop !== '*' && !self.dm.styles.types().has(prop)) return; // (an invalid name silently fails, as SetProperty)
+  if (v === null || v === undefined) ruleTransitions(self).delete(prop);
+  else if (!transitionOk(v)) throw new Error('SetPropertyTransition: a TweenInfo was expected');
+  else ruleTransitions(self).set(prop, v);
+  self.dm.styles.touch();
+}
+defineClass('StyleRule', 'StyleBase', {
+  props: { Priority: ['number', 0], Selector: ['string', ''], SelectorError: ['string', ''] },
+  methods: {
+    GetProperty(self, name) { return [ruleProps(self).has(name) ? ruleProps(self).get(name) : null]; },
+    GetProperties(self) { return [new LuaTable([...ruleProps(self)])]; },
+    SetProperty(self, name, value) { self.dm.styles.setValue(ruleProps(self), name, value, 'SetProperty'); return []; },
+    SetProperties(self, dict) { for (const [k, v] of asDict(dict, 'SetProperties')) self.dm.styles.setValue(ruleProps(self), k, v, 'SetProperties'); return []; },
+    GetPropertyTransitions(self) { return [new LuaTable([...ruleTransitions(self)])]; },
+    SetPropertyTransition(self, prop, v) { setTransition(self, prop, v); return []; },
+    SetPropertyTransitions(self, dict) { const e = asDict(dict, 'SetPropertyTransitions'); ruleTransitions(self).clear(); for (const [k, v] of e) setTransition(self, k, v); self.dm.styles.touch(); return []; },
+    GetDefaultPropertyTransition(self) { return [ruleTransitions(self).get('*') || null]; },
+    SetDefaultPropertyTransition(self, v) { setTransition(self, '*', v); return []; },
+  },
+});
+defineClass('StyleLink', 'Instance', { props: { StyleSheet: ['Instance', null] } });
+defineClass('StyleDerive', 'Instance', { props: { Priority: ['number', 0], StyleSheet: ['Instance', null] } });
+const queryConds = self => self.conditions || (self.conditions = new Map());
+defineClass('StyleQuery', 'Instance', {
+  props: { IsActive: ['bool', false] },
+  methods: {
+    GetCondition(self, name) { return [queryConds(self).has(name) ? queryConds(self).get(name) : null]; },
+    GetConditions(self) { return [new LuaTable([...queryConds(self)])]; },
+    SetCondition(self, name, value) { self.dm.styles.setValue(queryConds(self), name, value, 'SetCondition', true); return []; },
+    SetConditions(self, dict) { for (const [k, v] of asDict(dict, 'SetConditions')) self.dm.styles.setValue(queryConds(self), k, v, 'SetConditions', true); return []; },
+  },
+});
+// The value scripts see: under a style, the value set or the default (web/uistyles.js keeps the shown one in props).
+export function scriptValue(inst, k) { return inst.unstyled && k in inst.unstyled ? inst.unstyled[k] : inst.props[k]; }
+// The properties a styled value sets with it: UICorner's CornerRadius its four corners; Font and FontFace each other.
+function styleCoupled(inst, k, v) {
+  if (k === 'CornerRadius' && inst.ClassName === 'UICorner') return [[k, v], ...['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius'].map(c => [c, v])];
+  if ((k === 'Font' || k === 'FontFace') && 'FontFace' in inst.props && 'Font' in inst.props) {
+    const face = k === 'Font' ? fontFromEnum(v) : v, item = k === 'Font' ? v : enumFromFont(v);
+    return face ? [['FontFace', face], ['Font', enumName(item)]] : [];
+  }
+  return [[k, v]];
+}
+
 export class DataModel {
   constructor() {
     this.byHandle = [null];
@@ -4650,6 +4770,12 @@ export class DataModel {
     this.nextSequence = 1;
     this.hooks = {};    // runtime callbacks the API needs (e.g. Player:LoadCharacter)
     this.groups = new CollisionGroups(this); // (PhysicsService: before any part exists)
+    this.styles = new StyleEngine(this, { // UI styling (web/uistyles.js)
+      isA, defaultOf, typeOf, sameValue, readOnly, Instance, enumItem, attributeType,
+      classes: () => Object.values(CLASSES),
+      classOk: cls => !!CLASSES[cls] && CLASSES[cls].creatable && (isA(cls, 'UIComponent') || cls === 'StyleQuery'),
+      coupled: styleCoupled,
+    });
     this.game = new Instance(this, 'DataModel');
     this.game.props.Name = 'Game';
     this.services = {};
@@ -4828,6 +4954,9 @@ export class DataModel {
   }
   set(inst, key, value) {
     if (key === 'Parent') return this.setParent(inst, value);
+    if (inst.unstyled) { // a write takes the property back from its style (web/uistyles.js), Font and FontFace together
+      for (const k of key === 'Font' || key === 'FontFace' ? ['Font', 'FontFace'] : [key]) if (k in inst.unstyled) this.styles.release(inst, k);
+    }
     if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
     if (inst.ClassName === 'Sound' && key === 'Playing') return this.soundState(inst, !!value);
     if (inst.ClassName === 'Sound' && key === 'TimePosition') inst.startAt = value; // (Play starts from the last TimePosition a script set)
@@ -5151,7 +5280,8 @@ export class DataModel {
     const map = new Map();
     const copy = i => {
       const c = new Instance(this, i.ClassName);
-      for (const [k, v] of Object.entries(i.props)) c.props[k] = v instanceof V3 ? new V3(v.x, v.y, v.z) : v instanceof C3 ? new C3(v.r, v.g, v.b) : v;
+      for (const [k, v] of Object.entries({ ...i.props, ...(i.unstyled || {}) })) c.props[k] = v instanceof V3 ? new V3(v.x, v.y, v.z) : v instanceof C3 ? new C3(v.r, v.g, v.b) : v; // (what scripts see: not a style's values)
+      for (const m of ['styleProps', 'transitions', 'conditions']) if (i[m]) c[m] = new Map(i[m]); // (a StyleRule's properties and transitions, a StyleQuery's conditions)
       if (i.attributes) c.attributes = new Map(i.attributes);
       if (i.path2d) c.path2d = i.path2d.map(cp => cp.slice()); // (a Path2D's control points)
       if (i.tags) for (const t of i.tags) this.addTag(c, t); // (outside the DataModel: no signals yet)
@@ -5253,7 +5383,7 @@ export class DataModel {
     return this._selEnv || (this._selEnv = {
       isA,
       positionOf: i => isA(i.ClassName, 'BasePart') ? i.props.CFrame : isA(i.ClassName, 'Model') ? modelPivot(i) : i.ClassName === 'Attachment' ? this.attachmentWorld(i).WorldCFrame : null,
-      prop: (i, key) => { const k = realKey(i, key); return typeof k === 'string' && k in i.props ? i.props[k] : undefined; },
+      prop: (i, key) => { const k = realKey(i, key); return typeof k === 'string' && k in i.props ? scriptValue(i, k) : undefined; },
     });
   }
   // Shapecasts' engine half: the moving solid, every queryable part whose box its path's box meets, the nearest contact.
@@ -5633,7 +5763,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -5816,7 +5946,7 @@ export function makeHost(dm, log = console.log) {
       if (key in inst.props) {
         dm.readout(inst, key); // (worked out when read)
         const ty = typeOf(inst.ClassName, key);
-        const v = inst.props[key];
+        const v = inst.unstyled && key in inst.unstyled ? inst.unstyled[key] : inst.props[key]; // (under a style: the value set or the default, web/uistyles.js)
         host.ret = host.put([], ty && ty.startsWith('Enum.') && typeof v === 'string' ? enumItem(ty.slice(5), v) : v);
         return 1;
       }

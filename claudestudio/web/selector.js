@@ -15,6 +15,14 @@
 //   none and never match); an instance isn't within the radius of itself. UNSURE: whether Roblox measures to the
 //   parts' boxes instead.
 // - An invalid selector is an error naming where it went wrong (UNSURE: Roblox's words).
+// StyleRule selectors (compileSelector(src, { style: true }); classes/StyleRule.yaml, web/uistyles.js) add:
+// - :Idle, :Hover, :Press, :NonInteractable (the instance's GuiState); @Name (a child StyleQuery named Name is active,
+//   or a built-in query: env.query);
+// - A::Class, A::Class #Name: a phantom instance of Class under each match (the rule styles it), named to have several;
+//   ::Class::Other nests one under another (OURS: the syntax for the nested ones the docs mention). A selector may be
+//   only "::Class" (a nested rule's phantom under its parent's matches).
+// - The root (a StyleLink's parent) is in its own tree: a first filter can match the root itself, and "A > B" can have
+//   the root as A.
 
 import { BrickColor } from './brickcolor.js';
 
@@ -22,8 +30,9 @@ const cache = new Map();
 const isEnumItem = v => typeof v === 'object' && typeof v.type === 'string' && typeof v.name === 'string' && 'value' in v; // (datamodel.js EnumItem)
 const IDENT = /[A-Za-z0-9_-]/;
 
+const GUI_STATES = new Set(['Idle', 'Hover', 'Press', 'NonInteractable']);
 class Parser {
-  constructor(src) { this.s = src; this.i = 0; }
+  constructor(src, style = false) { this.s = src; this.i = 0; this.style = style; }
   fail(why) { throw new Error(`Invalid selector "${this.s}": ${why} at character ${this.i + 1}`); }
   ws() { while (this.i < this.s.length && /\s/.test(this.s[this.i])) this.i++; }
   peek(k = 0) { return this.s[this.i + k]; }
@@ -62,7 +71,11 @@ class Parser {
   complex() {
     this.ws();
     const steps = [];
-    let comb = this.eat('>>') ? '>>' : this.eat('>') ? '>' : '>>';
+    const lead = this.eat('>>') ? '>>' : this.eat('>') ? '>' : null; // (a nested style rule merges by how it starts)
+    let comb = lead || '>>';
+    this.ws();
+    steps.lead = lead; steps.leadChar = this.peek();
+    if (this.style && this.s.startsWith('::', this.i)) { steps.phantom = this.phantom(); return steps; }
     for (;;) {
       this.ws();
       steps.push({ comb, f: this.compound() });
@@ -72,9 +85,22 @@ class Parser {
       else if (this.i > at && this.startsCompound()) comb = '>>';
       else { this.i = at; break; }
     }
+    if (this.style && this.s.startsWith('::', this.i)) steps.phantom = this.phantom();
     return steps;
   }
-  startsCompound() { const c = this.peek(); return c !== undefined && (/[A-Za-z_.#[:]/.test(c)); }
+  // ::Class [#Name] (::Class [#Name])*: the phantom chain a style rule makes.
+  phantom() {
+    const chain = [];
+    while (this.eat('::')) {
+      if (!/[A-Za-z_]/.test(this.peek() || '')) this.fail('a class name was expected after "::"');
+      const cls = this.word(), at = this.i; this.ws();
+      let name = null;
+      if (this.eat('#')) name = this.word(); else this.i = at;
+      chain.push({ cls, name });
+    }
+    return chain;
+  }
+  startsCompound() { const c = this.peek(); return c !== undefined && (/[A-Za-z_.#[:]/.test(c) || (this.style && c === '@')) && !this.s.startsWith('::', this.i); }
   compound() {
     const f = { cls: null, tags: [], names: [], props: [], pseudo: [] };
     if (/[A-Za-z_]/.test(this.peek() || '')) f.cls = this.word();
@@ -91,9 +117,13 @@ class Parser {
         else if (!attr) this.fail('a property filter needs a value');
         if (!this.eat(']')) this.fail('"]" was expected');
         f.props.push({ attr, key, op, v });
-      } else if (c === ':') {
+      } else if (c === '@' && this.style) {
+        this.i++; f.pseudo.push({ kind: 'query', name: this.word() });
+      } else if (c === ':' && this.peek(1) === ':') break;
+      else if (c === ':') {
         this.i++;
         const name = this.word();
+        if (this.style && GUI_STATES.has(name) && this.peek() !== '(') { f.pseudo.push({ kind: 'state', name }); continue; }
         if (!this.eat('(')) this.fail(`:${name} needs (...)`);
         let p;
         if (name === 'not') p = { kind: 'not', list: this.list() };
@@ -114,18 +144,19 @@ class Parser {
 }
 
 /** The parsed form of a selector string (cached): a list of complex selectors. Throws on an invalid one. */
-export function compileSelector(src) {
+export function compileSelector(src, { style = false } = {}) {
   if (typeof src !== 'string') throw new Error('Invalid selector: a string was expected');
-  let c = cache.get(src);
+  const key = (style ? 'S\u0000' : '') + src;
+  let c = cache.get(key);
   if (c) return c;
-  const p = new Parser(src);
+  const p = new Parser(src, style);
   const list = p.list(); p.ws();
   if (p.i < src.length) p.fail(`unexpected "${src[p.i]}"`);
-  c = { src, list, props: new Set(), dynamic: false };
-  const visit = l => { for (const cx of l) for (const { f } of cx) { for (const q of f.props) if (!q.attr) c.props.add(q.key); for (const ps of f.pseudo) { if (ps.kind === 'radius') c.dynamic = true; visit(ps.list); } } };
+  c = { src, list, props: new Set(), dynamic: false, style };
+  const visit = l => { for (const cx of l) for (const { f } of cx) { for (const q of f.props) if (!q.attr) c.props.add(q.key); for (const ps of f.pseudo) { if (ps.kind === 'radius') c.dynamic = true; if (ps.list) visit(ps.list); } } };
   visit(list);
   if (cache.size > 500) cache.clear();
-  cache.set(src, c);
+  cache.set(key, c);
   return c;
 }
 
@@ -166,7 +197,9 @@ function matchFilter(inst, f, root, env, ctx) {
       const walk = i => { for (const c of i.children) { if (found) return; if (p.list.some(cx => matchComplex(c, cx, inst, env, ctx))) { found = true; return; } walk(c); } };
       walk(inst);
       if (!found) return false;
-    } else {
+    } else if (p.kind === 'state') { if (env.state(inst) !== p.name) return false; }
+    else if (p.kind === 'query') { if (!env.query(inst, p.name)) return false; }
+    else {
       const a = env.positionOf(inst);
       if (!a) return false;
       let near = ctx.radius.get(p);
@@ -176,20 +209,29 @@ function matchFilter(inst, f, root, env, ctx) {
   }
   return true;
 }
-// inst matches steps[0..k], anchored at root (inst a descendant of root).
+// inst matches steps[0..k], anchored at root (inst a descendant of root; or root itself when ctx.inclusive, a style tree).
 function matchAt(inst, steps, k, root, env, ctx) {
   if (!matchFilter(inst, steps[k].f, root, env, ctx)) return false;
-  const comb = steps[k].comb;
-  if (k === 0) return comb === '>' ? inst.parent === root : within(inst, root);
-  if (comb === '>') { const p = inst.parent; return !!p && p !== root && matchAt(p, steps, k - 1, root, env, ctx); }
-  for (let a = inst.parent; a && a !== root; a = a.parent) if (matchAt(a, steps, k - 1, root, env, ctx)) return true;
+  const comb = steps[k].comb, inc = !!ctx.inclusive;
+  if (k === 0) return comb === '>' ? inst.parent === root : within(inst, root) || (inc && inst === root);
+  if (inst === root) return false;
+  if (comb === '>') { const p = inst.parent; return !!p && (p !== root || inc) && matchAt(p, steps, k - 1, root, env, ctx); }
+  for (let a = inst.parent; a; a = a.parent) { if (a === root && !inc) break; if (matchAt(a, steps, k - 1, root, env, ctx)) return true; if (a === root) break; }
   return false;
 }
-function matchComplex(inst, steps, root, env, ctx) { return matchAt(inst, steps, steps.length - 1, root, env, ctx); }
+// (A phantom-only selector, "::Class", matches nothing itself: runtime/styles.js puts it under its parent rule's matches.)
+function matchComplex(inst, steps, root, env, ctx) { return steps.length > 0 && matchAt(inst, steps, steps.length - 1, root, env, ctx); }
 
-/** Does inst (a descendant of root) match the compiled selector, anchored at root? */
+/** Does inst (a descendant of root, or root itself for a style selector) match the compiled selector, anchored at root?
+ * For a style selector, which of its complex selectors matched: `ctx.matched` (their indexes) when given. */
 export function matchesSelector(inst, sel, root, env, ctx = { radius: new Map() }) {
-  return !!inst && within(inst, root) && sel.list.some(cx => matchComplex(inst, cx, root, env, ctx));
+  if (!inst) return false;
+  if (sel.style) ctx.inclusive = true;
+  if (!within(inst, root) && !(sel.style && inst === root)) return false;
+  if (!ctx.matched) return sel.list.some(cx => matchComplex(inst, cx, root, env, ctx));
+  ctx.matched.length = 0;
+  sel.list.forEach((cx, i) => { if (matchComplex(inst, cx, root, env, ctx)) ctx.matched.push(i); });
+  return ctx.matched.length > 0;
 }
 /** root's descendants that match, in tree order (each once). */
 export function queryDescendants(root, sel, env) {
