@@ -778,6 +778,19 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - humevents fixed: the character's capsule touched its own held tool and accessories.
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
+    - [Studio] **Batch 9 (2026-12-12): gamepad GUI navigation and vibration.**
+      - **Navigation** (`runtime/guinav.js`): GuiService.SelectedObject; SelectionLost and SelectionGained(direction) as it changes; it goes back to nil when its object is hidden or gone.
+        - ButtonSelect selects the first selectable object shown (lowest SelectionOrder, then tree order; AutoSelectGuiEnabled) or lets go.
+        - The DPad, or Thumbstick1 past half way (again every 0.25 s), moves to NextSelection* or to the nearest object that way, inside a SelectionGroup first (SelectionBehavior Stop keeps it there).
+        - ButtonA clicks the selected button (or focuses a TextBox); ButtonB lets go.
+        - While something is selected, those inputs are game-processed and don't move or jump the character.
+        - The mark: a coral ring with a paper edge (our look). GuiService:Select takes the lowest SelectionOrder.
+        - UNSURE: the docs say an empty NextSelection "will not change the selected GUI"; here it finds the nearest, as Roblox's navigation seems to. OURS: SelectionImageObject isn't drawn; SelectionChanged never fires.
+      - **HapticService** through the pad's vibrationActuator:
+        - Large and Small play as dual-rumble, the triggers as trigger-rumble where the pad has it.
+        - An effect is replayed while a motor is on, and reset when all are 0.
+        - GetMotor returns nothing until SetMotor is called.
+      - Tests: the guinav scenario, and vibration checks in `test/gamepad.test.mjs`.
     - [Studio] **Batch 8 (2026-12-08): gamepads** (`runtime/gamepad.js`, read from the browser's Gamepad API; `mashup-research/ROBLOX_GAMEPAD_2026-12-07.md`):
       - **UserInputService:** GamepadConnected and GamepadDisconnected; GamepadEnabled; GetConnectedGamepads, GetGamepadConnected, GetGamepadState, IsGamepadButtonDown, GetSupportedGamepadKeyCodes, GamepadSupports; the navigation pads (OURS: GuiObject navigation isn't driven by them yet).
       - **Input:** a button Begins and Ends (UserInputType Gamepad1..8, KeyCode ButtonA and the rest); a stick or a trigger changing is InputChanged with Position and Delta; PreferredInput Gamepad; ButtonA fires JumpRequest.

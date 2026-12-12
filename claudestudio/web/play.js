@@ -49,6 +49,7 @@ import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
 import { PartTouches } from './runtime/touches.js';
+import { GuiNavigator } from './runtime/guinav.js';
 import { Purchases } from './runtime/purchases.js';
 import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
@@ -271,7 +272,12 @@ async function main() {
   // The active gamepad's buttons the default scripts use (mashup-research/ROBLOX_GAMEPAD_2026-12-07.md): ButtonR2 activates
   // the held tool (Roblox's BindActivate), L1 / R1 move along the hotbar; ButtonStart opens and closes the menu (OURS:
   // the button Roblox uses isn't in the scripts read). Not while the page's UI or an action took the press.
+  const guiNav = new GuiNavigator(dm, gui.root); // gamepad GUI selection (runtime/guinav.js)
+  input.navActive = () => !!guiNav.selected();
+  input.onPadStick = stick => guiNav.stick(stick, dm.clock || 0);
+  dm.hooks.guiFirst = under => guiNav.first(under); // (GuiService:Select)
   input.onPadButton = (kc, down, taken) => {
+    if (guiNav.press(kc, down)) return; // (the selection's buttons first: ButtonSelect, ButtonB, the DPad, ButtonA)
     if (down && kc === 'ButtonStart') { if (!input.casSunk.has('ButtonStart')) menu.toggle(); return; } // (closes it too)
     if (taken && down) return;
     if (kc === 'ButtonR2') tools.activate(null, down);
@@ -410,6 +416,7 @@ async function main() {
     camSync.apply();
     rigs.update(dt);
     gui.update(dt);
+    guiNav.update(); // (after the layout: the mark where its object now is)
     viewports.update();
     promptUI.update(dt); // (after the camera: cards at this frame's projection)
     dialogs.update(dt);

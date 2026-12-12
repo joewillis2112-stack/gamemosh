@@ -71,6 +71,7 @@ run --noshots --scenario test/scenarios/doppler.mjs
 run --scenario test/scenarios/decalpbr.mjs
 run --noshots --place places/npc-lab.luau --scenario test/scenarios/touches.mjs
 run --noshots --scenario test/scenarios/gamepads.mjs
+run --noshots --scenario test/scenarios/guinav.mjs
 run --scenario test/scenarios/adornments.mjs
 run --place places/truss-lab.luau --scenario test/scenarios/truss.mjs
 run --noshots --phone --place places/truss-lab.luau --scenario test/scenarios/truss.mjs

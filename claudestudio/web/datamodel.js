@@ -168,7 +168,7 @@ export const ENUMS = {
   CameraMode: { Classic: 0, LockFirstPerson: 1 }, DevCameraOcclusionMode: { Zoom: 0, Invisicam: 1 },
   DevComputerCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3, CameraToggle: 4 }, DevComputerMovementMode: { UserChoice: 0, KeyboardMouse: 1, ClickToMove: 2, Scriptable: 3 },
   DevTouchCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3 }, DevTouchMovementMode: { UserChoice: 0, Thumbstick: 1, DPad: 2, Thumbpad: 3, ClickToMove: 4, Scriptable: 5, DynamicThumbstick: 6 },
-  HumanoidDisplayDistanceType: { Viewer: 0, Subject: 1, None: 2 }, HumanoidHealthDisplayType: { DisplayWhenDamaged: 0, AlwaysOn: 1, AlwaysOff: 2 }, NameOcclusion: { NoOcclusion: 0, EnemyOcclusion: 1, OccludeAll: 2 }, GuiState: { Idle: 0, Hover: 1, Press: 2, NonInteractable: 3 }, SelectionBehavior: { Escape: 0, Stop: 1 },
+  HumanoidDisplayDistanceType: { Viewer: 0, Subject: 1, None: 2 }, HumanoidHealthDisplayType: { DisplayWhenDamaged: 0, AlwaysOn: 1, AlwaysOff: 2 }, NameOcclusion: { NoOcclusion: 0, EnemyOcclusion: 1, OccludeAll: 2 }, GuiState: { Idle: 0, Hover: 1, Press: 2, NonInteractable: 3 }, SelectionBehavior: { Escape: 0, Stop: 1 }, GuiNavigationDirection: { None: 0, Up: 1, Down: 2, Left: 3, Right: 4, Forward: 5, Backward: 6 },
   BorderMode: { Outline: 0, Middle: 1, Inset: 2 }, ButtonStyle: { Custom: 0, RobloxButtonDefault: 1, RobloxButton: 2, RobloxRoundButton: 3, RobloxRoundDefaultButton: 4, RobloxRoundDropdownButton: 5 },
   FrameStyle: { Custom: 0, ChatBlue: 1, RobloxSquare: 2, RobloxRound: 3, ChatGreen: 4, ChatRed: 5, DropShadow: 6 }, TextDirection: { Auto: 0, LeftToRight: 1, RightToLeft: 2 },
   ScreenInsets: { None: 0, DeviceSafeInsets: 1, CoreUISafeInsets: 2, TopbarSafeInsets: 3 }, SafeAreaCompatibility: { None: 0, FullscreenExtension: 1 },
@@ -1129,7 +1129,7 @@ defineClass('CoreGui', 'BasePlayerGui', { creatable: false, service: true, props
 // runtime/gui.js. AbsolutePosition/AbsoluteSize are written by its layout pass.
 const rgb = (r, g, b) => [r / 255, g / 255, b / 255];
 defineClass('GuiBase2d', 'GuiBase', { creatable: false, props: { AbsolutePosition: ['Vector2', [0, 0]], AbsoluteSize: ['Vector2', [0, 0]], AbsoluteRotation: ['number', 0], AutoLocalize: ['bool', true], RootLocalizationTable: ['Instance', null],
-  // Gamepad selection (kept; OURS: no gamepad navigation, so SelectionChanged never fires).
+  // Gamepad selection: SelectionGroup and SelectionBehavior* steer navigation (runtime/guinav.js). OURS: SelectionChanged never fires.
   SelectionBehaviorDown: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorLeft: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorRight: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorUp: ['Enum.SelectionBehavior', 'Escape'], SelectionGroup: ['bool', false],
 }, events: ['SelectionChanged'] }); // (AutoLocalize, RootLocalizationTable: kept; OURS: nothing is translated)
 // (GetGuiObjectsAtPosition: its own GuiObjects at a screen point; OURS: a SurfaceGui's, drawn as an image, are never hit.)
@@ -1177,7 +1177,7 @@ defineClass('GuiObject', 'GuiBase2d', {
     // BorderMode: where the border lies, outside the box, across its edge or inside (runtime/gui.js). Interactable false: a
     // button takes no clicks and its GuiState is NonInteractable; GuiState (read-only) Idle, Hover, Press (runtime/gui.js).
     BorderMode: ['Enum.BorderMode', 'Outline'], Interactable: ['bool', true], GuiState: ['Enum.GuiState', 'Idle'],
-    // Gamepad selection (kept; OURS: no gamepad navigation: SelectionGained / SelectionLost never fire).
+    // Gamepad selection (runtime/guinav.js): Selectable, SelectionOrder, NextSelection*; SelectionGained / SelectionLost. OURS: SelectionImageObject isn't drawn.
     Selectable: ['bool', false], SelectionOrder: ['number', 0], SelectionImageObject: ['Instance', null],
     NextSelectionDown: ['Instance', null], NextSelectionLeft: ['Instance', null], NextSelectionRight: ['Instance', null], NextSelectionUp: ['Instance', null],
   },
@@ -4039,7 +4039,14 @@ defineClass('VRService', 'Instance', {
   methods: { GetUserCFrameEnabled() { return [false]; }, GetUserCFrame() { return [new CF()]; }, RecenterUserHeadCFrame() { return []; }, RequestNavigation() { return []; } },
   events: ['NavigationRequested', 'TouchpadModeChanged', 'UserCFrameChanged', 'UserCFrameEnabled'],
 });
-defineClass('HapticService', 'Instance', { creatable: false, service: true, methods: { IsVibrationSupported() { return [false]; }, IsMotorSupported() { return [false]; }, SetMotor() { return []; }, GetMotor() { return [0]; } } });
+// HapticService (classes/HapticService.yaml): a gamepad's motors (runtime/gamepad.js, through runtime/input.js); GetMotor
+// "will not return anything if SetMotor() has not been called prior". OURS: no phone vibration, no VR hands.
+defineClass('HapticService', 'Instance', { creatable: false, service: true, methods: {
+  IsVibrationSupported(self, t) { return [!!uis(self, 'vibrationSupported', enumName(t))]; },
+  IsMotorSupported(self, t, m) { return [!!uis(self, 'motorSupported', enumName(t), enumName(m))]; },
+  SetMotor(self, t, m, ...v) { uis(self, 'setMotor', enumName(t), enumName(m), +v[0] || 0); return []; },
+  GetMotor(self, t, m) { const v = uis(self, 'getMotor', enumName(t), enumName(m)); return v === undefined ? [] : [v]; },
+} });
 defineClass('GamepadService', 'Instance', {
   creatable: false, service: true,
   props: { GamepadCursorEnabled: ['bool', false] },
@@ -4087,7 +4094,7 @@ defineClass('GuiService', 'Instance', {
     Select(self, parent) {
       if (!(parent instanceof Instance)) throw new Error('GuiService:Select: selectionParent must be an Instance');
       const walk = i => { for (const c of i.children) { if (c.props.Visible === false) continue; if (c.props.Selectable && 'Visible' in c.props) return c; const r = walk(c); if (r) return r; } return null; };
-      const got = walk(parent);
+      const got = (self.dm.hooks.guiFirst && self.dm.hooks.guiFirst(parent)) || walk(parent); // (lowest SelectionOrder first: runtime/guinav.js)
       if (got) self.dm.set(self, 'SelectedObject', got);
       return [];
     },

@@ -33,5 +33,17 @@ check(moveStick([0.1, 0.15]).join() === '0,0' && moveStick([0.3, 0.1]).join() ==
 check(thumbstickCurve(0.1) === 0 && thumbstickCurve(1) === 1 && Math.abs(thumbstickCurve(0.55) - (Math.exp(1) - 1) / (Math.exp(2) - 1)) < 1e-12 && thumbstickCurve(-1) === -1, 'the camera curve: 0 at the 0.1 dead zone, (e - 1)/(e² - 1) halfway, 1 at full tilt');
 const [yaw, pitch] = cameraTurn([1, 1], 1);
 check(Math.abs(yaw * 180 / Math.PI - 240) < 1e-9 && Math.abs(pitch * 180 / Math.PI + 0.77 * 240) < 1e-9, `full tilt for a second: ${(yaw * 180 / Math.PI).toFixed(1)} degrees round, ${(pitch * 180 / Math.PI).toFixed(1)} up and down`);
+// Vibration (HapticService through the pad's vibrationActuator): Large and Small as dual-rumble, played again while on,
+// reset when both are 0; triggers only where the pad has trigger-rumble; GetMotor nothing until set.
+const calls = [];
+const act = { effects: ['dual-rumble'], playEffect: (k, o) => { calls.push([k, o.strongMagnitude, o.weakMagnitude]); return Promise.resolve('complete'); }, reset: () => { calls.push(['reset']); return Promise.resolve(); } };
+const h = new Gamepads(() => [{ index: 0, connected: true, buttons: btns(), axes: [0, 0, 0, 0], vibrationActuator: act }]);
+h.poll();
+check(h.motorSupported('Gamepad1', 'Large') && h.motorSupported('Gamepad1', 'Small') && !h.motorSupported('Gamepad1', 'LeftTrigger') && !h.motorSupported('Gamepad1', 'LeftHand') && h.getMotor('Gamepad1', 'Large') === undefined, 'motors: Large and Small (dual-rumble), no triggers or hands; GetMotor nothing before SetMotor');
+h.setMotor('Gamepad1', 'Large', 0.8, 0); h.setMotor('Gamepad1', 'Small', 0.3, 0.1);
+h.rumble('Gamepad1', 0.5); h.rumble('Gamepad1', 1.0);
+check(calls.map(c => c.join(':')).join(' ') === 'dual-rumble:0.8:0 dual-rumble:0.8:0.3 dual-rumble:0.8:0.3' && h.getMotor('Gamepad1', 'Small') === 0.3, `SetMotor plays dual-rumble (strong Large, weak Small), again after 0.8 s while on (${calls.map(c => c.join(':')).join(' ')})`);
+h.setMotor('Gamepad1', 'Large', 0, 1.1); h.setMotor('Gamepad1', 'Small', 0, 1.2);
+check(calls[calls.length - 1][0] === 'reset' && calls.filter(c => c[0] === 'reset').length === 1, 'both at 0: reset, once');
 if (fail.length) { console.log(fail.length + ' failed'); process.exit(1); }
 console.log('PASS');

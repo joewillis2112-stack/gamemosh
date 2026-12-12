@@ -39,6 +39,7 @@ export class Gamepads {
     for (const { type, index, pad } of now) {
       let st = this.pads.get(type);
       if (!st) { st = { index, buttons: new Map(PAD_BUTTONS.map(k => [k, { down: false, z: 0 }])), sticks: { Thumbstick1: [0, 0], Thumbstick2: [0, 0] } }; this.pads.set(type, st); out.connected.push(type); }
+      st.pad = pad; // (its vibrationActuator: HapticService)
       const btn = pad.buttons || [];
       PAD_BUTTONS.forEach((kc, i) => {
         const b = btn[i], v = b ? (typeof b === 'number' ? b : +b.value || (b.pressed ? 1 : 0)) : 0, down = b ? (typeof b === 'object' && 'pressed' in b ? !!b.pressed || v >= PRESS : v >= PRESS) : false;
@@ -55,6 +56,34 @@ export class Gamepads {
       }
     }
     return out;
+  }
+  // HapticService (classes/HapticService.yaml, enums/VibrationMotor.yaml): a pad's motors through the Gamepad API's
+  // vibrationActuator, Large and Small as "dual-rumble" (strong, weak), LeftTrigger and RightTrigger as "trigger-rumble"
+  // where the pad has it; no hand motors (VR). An effect lasts a second and is played again while a motor is on (OURS).
+  actuator(type) { const st = this.pads.get(type); return st && st.pad && st.pad.vibrationActuator || null; }
+  motorSupported(type, motor) {
+    const a = this.actuator(type); if (!a) return false;
+    const fx = Array.isArray(a.effects) ? a.effects : null;
+    if (motor === 'Large' || motor === 'Small') return !fx || fx.includes('dual-rumble');
+    if (motor === 'LeftTrigger' || motor === 'RightTrigger') return !!fx && fx.includes('trigger-rumble');
+    return false;
+  }
+  setMotor(type, motor, v, now = 0) {
+    const st = this.pads.get(type); if (!st) return;
+    st.motors = st.motors || {}; st.motors[motor] = Math.max(0, Math.min(1, +v || 0));
+    this.rumble(type, now, true);
+  }
+  getMotor(type, motor) { const st = this.pads.get(type); return st && st.motors && motor in st.motors ? st.motors[motor] : undefined; }
+  rumble(type, now, force = false) {
+    const st = this.pads.get(type), a = this.actuator(type); if (!st || !a || !st.motors) return;
+    const M = st.motors, on = Object.values(M).some(v => v > 0);
+    if (!on) { if (st.rumbling) { st.rumbling = false; try { a.reset && a.reset(); } catch { /* (gone) */ } } return; }
+    if (!force && st.rumbling && now - st.rumbleAt < 0.8) return;
+    st.rumbling = true; st.rumbleAt = now;
+    try {
+      if ((M.Large || M.Small) && a.playEffect) a.playEffect('dual-rumble', { startDelay: 0, duration: 1000, strongMagnitude: M.Large || 0, weakMagnitude: M.Small || 0 });
+      if ((M.LeftTrigger || M.RightTrigger) && this.motorSupported(type, 'LeftTrigger')) a.playEffect('trigger-rumble', { startDelay: 0, duration: 1000, leftTrigger: M.LeftTrigger || 0, rightTrigger: M.RightTrigger || 0 });
+    } catch { /* (a pad that refuses: nothing) */ }
   }
   isDown(type, kc) { const st = this.pads.get(type), b = st && st.buttons.get(kc); return !!(b && b.down); }
   stick(type, k) { const st = this.pads.get(type); return st ? st.sticks[k] : [0, 0]; }

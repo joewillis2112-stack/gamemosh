@@ -297,25 +297,28 @@ export class Input {
   activePad() { return this.pads.types()[0] || null; }
   pollPads() {
     const r = this.pads.poll();
+    for (const t of this.pads.types()) this.pads.rumble(t, this.dm.clock || 0); // (a motor left on keeps rumbling)
     if (!r.connected.length && !r.disconnected.length && !r.began.length && !r.ended.length && !r.changed.length) return;
-    const processed = this.typing();
+    // (while a GuiObject is selected, the buttons and stick that drive the selection are the GUI's: game-processed)
+    const navKey = kc => /^(ButtonA|ButtonB|DPad|Thumbstick1)/.test(kc) && this.navigating();
+    const typing = this.typing();
     for (const t of r.connected) { if (!this.navPads.has(t)) this.navPads.set(t, true); this.fireSvc('GamepadConnected', [this.padType(t)]); }
     for (const [t, kc, z] of r.began) {
-      const o = this.padObj(t, kc);
+      const o = this.padObj(t, kc), processed = typing || navKey(kc);
       this.set(o, { UserInputState: 'Begin', Position: new V3(0, 0, z), Delta: new V3(0, 0, z) });
       this.began(o, processed);
       this.fireInput('InputBegan', o, processed);
-      if (kc === 'ButtonA' && !processed && t === this.activePad()) this.fireSvc('JumpRequest', []);
+      if (kc === 'ButtonA' && !processed && t === this.activePad() && !this.navigating()) this.fireSvc('JumpRequest', []);
       if (this.onPadButton && t === this.activePad()) this.onPadButton(kc, true, processed || (this.casSunk && this.casSunk.has(kc)));
     }
     for (const [t, kc, pos, d] of r.changed) {
-      const o = this.padObj(t, kc);
+      const o = this.padObj(t, kc), processed = typing || navKey(kc);
       this.set(o, { UserInputState: 'Change', Position: new V3(...pos), Delta: new V3(...d) });
       this.lastType(t);
       this.fireInput('InputChanged', o, processed);
     }
     for (const [t, kc] of r.ended) {
-      const o = this.padObj(t, kc);
+      const o = this.padObj(t, kc), processed = typing || navKey(kc);
       this.current = o;
       this.set(o, { UserInputState: 'End', Position: new V3(0, 0, 0), Delta: new V3(0, 0, 0) });
       this.fireInput('InputEnded', o, processed);
@@ -328,12 +331,20 @@ export class Input {
     }
     this.service().props.GamepadEnabled = this.pads.types().length > 0;
   }
+  // A GuiObject selected for gamepad navigation (runtime/guinav.js; play.js sets navActive).
+  navigating() { return !!(this.navActive && this.navActive()); }
+  // HapticService's (datamodel.js): a connected pad's motors.
+  vibrationSupported(t) { return !!this.pads.actuator(t); }
+  motorSupported(t, m) { return this.pads.motorSupported(t, m); }
+  setMotor(t, m, v) { this.pads.setMotor(t, m, v, this.dm.clock || 0); }
+  getMotor(t, m) { return this.pads.getMotor(t, m); }
   // For runtime/controls.js each frame: the active pad's move (Thumbstick1 past its dead zone), jump (ButtonA held) and
   // camera stick, unless an action sank them or the page's UI has the input.
   padControl() {
     const t = this.activePad();
     if (!t || this.typing()) return null;
     const sunk = kc => this.casSunk && this.casSunk.has(kc);
+    if (this.onPadStick && this.onPadStick(this.pads.stick(t, 'Thumbstick1'))) return { move: [0, 0], jump: false, look: sunk('Thumbstick2') ? [0, 0] : this.pads.stick(t, 'Thumbstick2') }; // (the stick moves the GUI selection)
     return { move: sunk('Thumbstick1') ? [0, 0] : moveStick(this.pads.stick(t, 'Thumbstick1')), jump: !sunk('ButtonA') && this.pads.isDown(t, 'ButtonA'), look: sunk('Thumbstick2') ? [0, 0] : this.pads.stick(t, 'Thumbstick2') };
   }
   // What the service's gamepad methods ask (datamodel.js UserInputService).
