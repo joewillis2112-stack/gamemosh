@@ -70,20 +70,49 @@ end
 -- "<b>" shows as typed (UNSURE that Roblox's TextChatMessage.Text holds it escaped).
 local function escape(s) return (string.gsub(s, "[&<>\"']", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&apos;" })) end
 
--- A TextChatCommand under TextChatService whose alias the message starts with: "Matching is case-insensitive, and the
--- alias must be followed by the end of the message or a space".
-local function matches(alias, text)
+-- The TextChatCommands a message matches (TextChatCommand.yaml, enums/TextChatCommandMatchMode.yaml): enabled ones under
+-- TextChatService, those inside a TextChannel only for messages in that channel. "Matching is case-insensitive"; the
+-- primary alias is tested first ("The primary alias wins when both match"). MatchMode StartsWith: "the alias must be
+-- followed by the end of the message or a space"; Exact: "The whole message equals the alias"; WholeWord: "The byte
+-- before it is the start of the message or whitespace, and the byte after it is the end, whitespace, or punctuation".
+-- OURS: no minimum length for Exact and WholeWord (the docs say "aliases shorter than the minimum length never match"
+-- without saying what it is).
+local function matches(alias, text, mode)
   if alias == "" then return false end
   local a, t = string.lower(alias), string.lower(text)
+  if mode == "Exact" then return t == a end
+  if mode == "WholeWord" then
+    local from = 1
+    while true do
+      local s, e = string.find(t, a, from, true)
+      if not s then return false end
+      local before, after = string.sub(t, s - 1, s - 1), string.sub(t, e + 1, e + 1)
+      if (s == 1 or string.match(before, "%s")) and (after == "" or string.match(after, "[%s%p]")) then return true end
+      from = s + 1
+    end
+  end
   if string.sub(t, 1, #a) ~= a then return false end
   local nx = string.sub(t, #a + 1, #a + 1)
   return nx == "" or nx == " "
 end
-local function commandFor(svc, text)
-  for _, d in ipairs(svc:GetDescendants()) do
-    if d:IsA("TextChatCommand") and d.Enabled and (matches(d.PrimaryAlias, text) or matches(d.SecondaryAlias, text)) then return d end
+local function commandsFor(svc, channel, text)
+  local hits, seen = {}, {}
+  local function look(root)
+    for _, d in ipairs(root:GetDescendants()) do
+      if d:IsA("TextChatCommand") and d.Enabled and not seen[d] then
+        seen[d] = true
+        local ch = d:FindFirstAncestorWhichIsA("TextChannel")
+        if ch == nil or ch == channel then
+          local mode = d.MatchMode.Name
+          if matches(d.PrimaryAlias, text, mode) then table.insert(hits, { cmd = d, alias = d.PrimaryAlias })
+          elseif matches(d.SecondaryAlias, text, mode) then table.insert(hits, { cmd = d, alias = d.SecondaryAlias }) end
+        end
+      end
+    end
   end
-  return nil
+  look(svc)
+  if channel and not channel:IsDescendantOf(svc) then look(channel) end
+  return hits
 end
 
 -- TextChannel:SendAsync(message, metadata?) (a LocalScript's; here any script's, sent as the local player):
@@ -91,8 +120,11 @@ end
 --   TextSource.CanSend = true must be in that channel"; otherwise Status InvalidTextChannelPermissions, OURS);
 -- - metadata over 200 characters: "the message will not be sent to other users. Instead, the sender will receive a
 --   TextChatMessage with the Metadata and Text properties set to empty strings";
--- - a command's alias: "the message is not sent and instead TextChatCommand.Triggered is fired" (UNSURE what SendAsync
---   returns then: the message, Success);
+-- - a command's alias (commandsFor): with DeliverMessage false, "Triggered receives the full message text,
+--   SendingMessage does not fire, and other users do not receive the message"; "If any matching command has
+--   DeliverMessage set to false, only those commands fire and the message is sunk" (UNSURE what SendAsync returns then:
+--   the message, Success). With DeliverMessage true, "Triggered receives the matched alias as it was authored, and the
+--   message continues through the normal send and delivery path";
 -- - SendingMessage fires, and OnIncomingMessage runs on the sender ("run twice; first when the message is initially
 --   sent and received locally, and again when the client receives the result of the filtered message");
 -- - a frame later (the server's answer), ShouldDeliverCallback is asked for each TextSource in the channel ("the sender
@@ -108,13 +140,14 @@ function lib.methods.SendAsync(self, text, metadata)
   local msg = svc:__NewMessage(self, source, text, metadata)
   if #metadata > 200 then msg.Text = "" msg.Metadata = "" msg.Status = Enum.TextChatMessageStatus.Success task.wait() return msg end
   if not source or not source.CanSend then msg.Status = Enum.TextChatMessageStatus.InvalidTextChannelPermissions task.wait() return msg end
-  local cmd = commandFor(svc, text)
-  if cmd then
-    fire(cmd, "Triggered", source, text)
+  local hits, sunk = commandsFor(svc, self, text), false
+  for _, h in ipairs(hits) do if not h.cmd.DeliverMessage then sunk = true fire(h.cmd, "Triggered", source, text) end end
+  if sunk then
     msg.Status = Enum.TextChatMessageStatus.Success
     task.wait()
     return msg
   end
+  for _, h in ipairs(hits) do fire(h.cmd, "Triggered", source, h.alias) end
   local prefix = msg.PrefixText
   fire(svc, "SendingMessage", msg)
   incoming(svc, self, msg)

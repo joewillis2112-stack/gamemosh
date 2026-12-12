@@ -51,6 +51,7 @@ import { Notifications } from './runtime/notifications.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
 import { PartTouches } from './runtime/touches.js';
 import { GuiNavigator } from './runtime/guinav.js';
+import { ScreenOrientationSync } from './runtime/orientation.js';
 import { Purchases } from './runtime/purchases.js';
 import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
@@ -274,6 +275,7 @@ async function main() {
   // the held tool (Roblox's BindActivate), L1 / R1 move along the hotbar; ButtonStart opens and closes the menu (OURS:
   // the button Roblox uses isn't in the scripts read). Not while the page's UI or an action took the press.
   const guiNav = new GuiNavigator(dm, gui.root); // gamepad GUI selection (runtime/guinav.js)
+  const orientation = new ScreenOrientationSync(dm); // PlayerGui.ScreenOrientation / CurrentScreenOrientation
   input.navActive = () => !!guiNav.selected();
   input.onPadStick = stick => guiNav.stick(stick, dm.clock || 0);
   dm.hooks.guiFirst = under => guiNav.first(under); // (GuiService:Select)
@@ -368,9 +370,10 @@ async function main() {
   };
   const beforePhysics = dt => {
     syncGravity();
-    fire('PreAnimation', [dt]);
+    fire('__Collections', []); // (CreateCollection's collections: members join and leave, luau/lib_callbacks.h)
+    fire('PreAnimation', [dt]); fire('__Animation', [dt]); // (BindToAnimation's fixed steps, before the animators)
     dm.stepAnimations(dt); // AnimationTracks advance (their events queue for the scripts)
-    fire('PreSimulation', [dt]); fire('Stepped', [t, dt]);
+    fire('PreSimulation', [dt]); fire('Stepped', [t, dt]); fire('__Simulation', [dt]); // (BindToSimulation's fixed steps)
     dm.stepClock(dt); // Debris
     dm.stepTweens(dt); vm.flush(); // tweens move parts before physics sees them
     world.trackMotion(dt); // how anchored parts moved this frame, so moving floors carry
@@ -419,6 +422,7 @@ async function main() {
     rigs.update(dt);
     gui.update(dt);
     guiNav.update(); // (after the layout: the mark where its object now is)
+    orientation.update();
     viewports.update();
     promptUI.update(dt); // (after the camera: cards at this frame's projection)
     dialogs.update(dt);

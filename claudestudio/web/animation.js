@@ -11,15 +11,17 @@ import { ease } from './tween.js';
 
 const IDENTITY = new CF();
 
-/** A KeyframeSequence read into plain data: { length, loop, priority, joints: Map(name -> keys), names: [{t, name}] }. */
+/** A KeyframeSequence read into plain data: { length, loop, priority, joints: Map(name -> keys), names: [{t, name}],
+ *  markers: [{t, name, value}] (each KeyframeMarker on a keyframe) }. */
 export function compileSequence(ks) {
-  const joints = new Map(), names = [];
+  const joints = new Map(), names = [], markers = [];
   let length = 0;
   const kfs = ks.children.filter(c => c.ClassName === 'Keyframe').sort((a, b) => a.props.Time - b.props.Time);
   for (const kf of kfs) {
     const t = kf.props.Time;
     length = Math.max(length, t);
     if (kf.props.Name !== 'Keyframe') names.push({ t, name: kf.props.Name });
+    for (const m of kf.children) if (m.ClassName === 'KeyframeMarker') markers.push({ t, name: m.props.Name, value: m.props.Value });
     const walk = p => {
       for (const c of p.children) {
         if (c.ClassName !== 'Pose') continue;
@@ -33,7 +35,7 @@ export function compileSequence(ks) {
     };
     walk(kf);
   }
-  return { length, loop: ks.props.Loop, priority: ks.props.Priority, joints, names };
+  return { length, loop: ks.props.Loop, priority: ks.props.Priority, joints, names, markers };
 }
 
 // Roblox's legacy pose styles (Cubic, Elastic, Bounce) run In and Out the other
@@ -109,7 +111,7 @@ export function animatedJoints(animator) {
 
 /**
  * Advance one Animator's tracks by dt: time, fades, looping and the events
- * (DidLoop, KeyframeReached, Stopped, Ended). `fire(inst, ev, args)` and
+ * (DidLoop, KeyframeReached, a marker's GetMarkerReachedSignal, Stopped, Ended). `fire(inst, ev, args)` and
  * `set(inst, prop, value)` are the DataModel's.
  */
 export function stepTracks(animator, dt, { fire, set }) {
@@ -127,6 +129,11 @@ export function stepTracks(animator, dt, { fire, set }) {
       // Named keyframes passed this step (forward play), in order.
       if (tr.props.Speed > 0) for (const k of tr.seq.names) {
         if (looped ? (k.t > before || k.t <= tr.time) : (k.t > before && k.t <= tr.time)) fire(tr, 'KeyframeReached', [k.name]);
+      }
+      // KeyframeMarkers passed this step: GetMarkerReachedSignal(name)'s signal, with the marker's Value ("will fire for
+      // every marker" of that name).
+      if (tr.props.Speed > 0) for (const m of tr.seq.markers || []) {
+        if (looped ? (m.t > before || m.t <= tr.time) : (m.t > before && m.t <= tr.time)) fire(tr, 'MarkerReached:' + m.name, [m.value]);
       }
       if (looped) fire(tr, 'DidLoop', []);
       if (!tr.props.Looped && len > 0 && (tr.time >= len || tr.time <= 0 && tr.props.Speed < 0)) stopTrack(tr, tr.fadeOut ?? 0.1, { fire, set });

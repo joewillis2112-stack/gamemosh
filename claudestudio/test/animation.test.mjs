@@ -107,6 +107,22 @@ function sequence(keys, { loop = true, priority = 'Action', parent = dm.service(
   for (let i = 0; i < 15; i++) dm.stepAnimations(1 / 60);
   check(near(tr.weight, 0.5, 1e-6), `Stop(0.5): half way through the fade, weight 0.5 (${tr.weight})`);
   dm.fire = realFire;
+  // KeyframeMarkers: GetMarkerReachedSignal(name) fires with each marker's Value, every marker of that name, each lap.
+  const mks = sequence([[0, { A: [0] }], [0.25, { A: [20] }, 'Step'], [0.5, { A: [45] }], [1, { A: [90] }]], { loop: true, name: 'Marked' });
+  const kfs = mks.children.filter(c => c.ClassName === 'Keyframe').sort((x, y) => x.props.Time - y.props.Time);
+  const marker = (kf, name, value) => { const m = dm.create('KeyframeMarker'); m.props.Name = name; m.props.Value = value; call(kf, 'AddMarker', m); };
+  marker(kfs[1], 'Hit', 'left'); marker(kfs[2], 'Hit', 'right'); marker(kfs[2], 'Hit', 'again'); marker(kfs[2], 'Sound', 'whoosh');
+  check(call(kfs[2], 'GetMarkers').length === 3, 'Keyframe:GetMarkers lists its markers');
+  const anim2 = dm.create('Animation'); anim2.props.AnimationId = call(dm.service('KeyframeSequenceProvider'), 'RegisterKeyframeSequence', mks);
+  const tr2 = call(hum, 'LoadAnimation', anim2), sig = call(tr2, 'GetMarkerReachedSignal', 'Hit');
+  const got = [];
+  dm.fire = (i, e, a) => { if (i === tr2 && e.startsWith('MarkerReached:')) got.push(e.slice(14) + '=' + a[0]); realFire(i, e, a); };
+  call(tr2, 'Play', 0);
+  for (let i = 0; i < 90; i++) dm.stepAnimations(1 / 60);
+  dm.fire = realFire;
+  check(sig && sig.ev === 'MarkerReached:Hit' && sig.inst === tr2, `GetMarkerReachedSignal returns the track's signal for that name (${sig && sig.ev})`);
+  check(got.join(',') === 'Hit=left,Hit=right,Hit=again,Sound=whoosh,Hit=left,Hit=right,Hit=again,Sound=whoosh', `1.5 s of a looped 1 s track: each marker as its keyframe passes, with its Value, both laps (${got.join(',')})`);
+  call(tr2, 'Stop', 0);
 }
 
 if (fail.length) { console.log(fail.length + ' failed'); process.exit(1); }

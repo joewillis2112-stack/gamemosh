@@ -51,7 +51,11 @@ export class Players {
       AutoJumpEnabled: SP.AutoJumpEnabled, CanLoadCharacterAppearance: SP.LoadCharacterAppearance });
     this.player = p;
     // Its containers: PlayerScripts gets StarterPlayerScripts once, on joining.
-    for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts', 'StarterGear']) this.dm.setParent(new Instance(this.dm, c), p);
+    for (const c of ['Backpack', 'PlayerGui', 'PlayerScripts', 'StarterGear']) {
+      const i = new Instance(this.dm, c);
+      if (c === 'PlayerGui') i.props.ScreenOrientation = this.dm.service('StarterGui').props.ScreenOrientation; // (StarterGui's, as Roblox starts it)
+      this.dm.setParent(i, p);
+    }
     p.props.LocaleId = this.dm.service('LocalizationService').props.RobloxLocaleId; // (the browser's)
     p.props.CharacterAppearanceId = p.props.UserId; // ("By default, this property is the UserId")
     this.copyInto(this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'StarterPlayerScripts'), p.children.find(c => c.ClassName === 'PlayerScripts'));

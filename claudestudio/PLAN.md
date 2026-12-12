@@ -778,6 +778,34 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - humevents fixed: the character's capsule touched its own held tool and accessories.
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
+    - [Studio] **Batch 12 (2026-12-12): Instance's own members, selectors, Collections, fixed bindings, and what non-creatable classes lacked** (`mashup-research/ROBLOX_COLLECTIONS_2026-12-12.md`):
+      - **How these were found:** `tools/api-gaps.mjs` stopped at Instance, so Instance's own members were never checked, and it only tries classes it can create. It now lists Instance once. A probe of non-creatable classes (a DataStore, an AnimationTrack, a Player, PlayerGui) found the rest.
+      - **Instance:** FindFirstAncestorOfClass and FindFirstAncestorWhichIsA were missing; our own `task.synchronize` called the second one. Also GetActor, IsPropertyModified and ResetPropertyToDefault (against Instance.new's value, `datamodel.js defaultOf`), and QueryDescendants.
+      - **Selectors** (`web/selector.js`, shared with Collections and later StyleRule): ClassName, .Tag, #Name, [Property = value], [$Attribute], numeric comparisons, > and >> anchored at the root, comma lists, :not, :has and :in-radius. OURS: spaces alone are >>; Enum and BrickColor values compare by name; :in-radius measures positions (a part's, a Model's pivot, an Attachment's).
+      - **CollectionService:CreateCollection / GetCollections and Collection** (Luau, `luau/lib_callbacks.h`):
+        - live membership, looked at each frame before PreAnimation (`play.js` __Collections), rescanned only when something its query can see changed;
+        - OnAdded and OnRemoved; OnX for events; OnPropertyChanged.X and OnAttributeChanged.X; the five RunService callbacks; each assigned once;
+        - a callback whose instance stopped matching is skipped and the instance leaves (the per-step ones too: the collection looks again first, cheaply unless something changed);
+        - Enabled, Query, Root, ForEach, GetCount and Destroy.
+      - **RunService:BindToSimulation / BindToAnimation** (and the Parallel forms): fixed Enum.StepFrequency steps with deltaTime, by priority, returning a connection. OURS: as with UseFixedSimulation on; at most 8 steps a frame.
+      - **AnimationTrack:GetMarkerReachedSignal:** fires with each KeyframeMarker's Value as its keyframe passes (`animation.js`).
+      - **DataStore:** ListKeysAsync, GetVersionAsync, ListVersionsAsync, GetVersionAtTimeAsync. Records now keep their versions, and RemoveAsync leaves a deleted version. Also OrderedDataStore:BatchGetAsync, DataStoreService:ListDataStoresAsync, and the Pages and info classes with Cursor.
+      - **Chat commands** (`luau/lib_chat.h`):
+        - TextChatCommand.MatchMode (StartsWith, Exact, WholeWord) and DeliverMessage;
+        - a command inside a TextChannel triggers only in that channel (before, everywhere);
+        - every matching command is found, and only the ones that sink fire when any do.
+      - **LogService:GetLogger and Logger:** MessageOut up the hierarchy; Error doesn't throw. OURS: an Instance here, an Object in Roblox.
+      - **Audio and lighting:**
+        - AudioPlayer:GetWaveformAsync (OURS: each part's loudest moment). Fixed: changing Asset didn't reset IsReady, TimeLength or the old buffer.
+        - Lighting.AmbientOcclusionIntensity scales Realistic's ambient occlusion; 0 turns it off.
+      - **Players and characters:**
+        - PlayerGui.ScreenOrientation (asks the browser to lock; StarterGui's to start) and CurrentScreenOrientation (`runtime/orientation.js`).
+        - Player: LoadCharacterWithHumanoidDescriptionAsync, GetFriendsInServerAsync and GetFriendsWhoPlayedAsync (none), ClearCachedAvatarAppearance, HasRobloxSubscription.
+        - Humanoid: GetCanCollideOnDeath (fallback: no Avatar Settings rules), ApplyDescriptionResetAsync.
+        - Animator: PreferLodEnabled; EvaluationThrottled is always false (never throttled).
+      - **Editor:** internal members (named __...) no longer show in autocomplete. The script checker's definitions now declare a base class before the classes extending it, whatever order they were defined in (the new DataStore pages, defined before Pages, broke every check).
+      - **Not yet:** the UI styling system (StyleSheet, StyleRule, GetStyled), Instance.Capabilities and Sandboxed, Humanoid:ReplaceBodyPartR15, BasePart:BindToCollisionSummaries, Terrain.Decoration and GrassLength.
+      - Tests: `test/selector.test.mjs`, `test/collections.test.mjs`, and new checks in apibatch, animation, datastore, chat and audioapi. A Lighting check is in the lighting scenario.
     - [Studio] **Batch 11 (2026-12-12): the audio API** (`mashup-research/ROBLOX_AUDIO_API_2026-12-12.md`; `runtime/audiograph.js`, `runtime/audiofx.js`):
       - **Classes:** Wire; AudioPlayer; AudioDeviceOutput; AudioEmitter and AudioListener; the effects AudioFader, AudioEqualizer, AudioFilter, AudioEcho, AudioReverb, AudioCompressor, AudioDistortion, AudioChorus, AudioFlanger, AudioPitchShifter, AudioTremolo, AudioLimiter, AudioGate; AudioAnalyzer. Each has GetConnectedWires, GetInputPins, GetOutputPins and WiringChanged.
       - **Wires:** a Wire is Connected when both ends are set and have the named pins. Connecting fires WiringChanged on both ends, disconnections first. A wire that would close a loop stays unconnected.

@@ -237,6 +237,8 @@ timeout 600 node test/newclasses.test.mjs | tail -1 | grep -q PASS && echo "miss
 timeout 600 node test/overlap.test.mjs | tail -1 | grep -q PASS && echo "overlap geometry test PASS" || { echo "FAILED: overlap geometry test"; fail=1; }
 timeout 600 node test/queries.test.mjs | tail -1 | grep -q PASS && echo "spatial queries test PASS" || { echo "FAILED: spatial queries test"; fail=1; }
 timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data stores test PASS" || { echo "FAILED: data stores test"; fail=1; }
+timeout 600 node test/selector.test.mjs | tail -1 | grep -q PASS && echo "selector test PASS" || { echo "FAILED: selector test"; fail=1; }
+timeout 600 node test/collections.test.mjs | tail -1 | grep -q PASS && echo "collections test PASS" || { echo "FAILED: collections test"; fail=1; }
 timeout 600 node test/explosion.test.mjs | tail -1 | grep -q PASS && echo "explosion test PASS" || { echo "FAILED: explosion test"; fail=1; }
 timeout 600 node test/assembly.test.mjs | tail -1 | grep -q PASS && echo "joints and assemblies test PASS" || { echo "FAILED: joints and assemblies test"; fail=1; }
 timeout 600 node test/library.test.mjs | tail -1 | grep -q PASS && echo "toolbox catalog test PASS" || { echo "FAILED: toolbox catalog test"; fail=1; }

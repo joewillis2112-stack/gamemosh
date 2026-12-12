@@ -1,7 +1,7 @@
 // What a script can't reach yet: for each class, the members Roblox's API dump lists (scriptable, not deprecated or
 // hidden, security None) that indexing an instance of it from Luau doesn't give (an error, or nil for a method or an
 // event). Asks the Luau VM itself, so methods written in Luau (luau/lib_callbacks.h) count as there.
-//   node tools/api-gaps.mjs <Full-API-Dump.json> [Class ...]     (no classes: every creatable class and service we have)
+//   node tools/api-gaps.mjs <Full-API-Dump.json> [Class ...]     (no classes: Instance, then every creatable class and service we have)
 // Prints one line per class with gaps: "Class: Owner.Member(kind) ...", kind P property, F function, E event.
 import fs from 'node:fs';
 import createLuau from '../web/luau.mjs';
@@ -13,7 +13,8 @@ if (!dumpPath) { console.error('usage: node tools/api-gaps.mjs <Full-API-Dump.js
 const dump = JSON.parse(fs.readFileSync(dumpPath, 'utf8'));
 const byName = Object.fromEntries(dump.Classes.map(c => [c.Name, c]));
 const ours = allClasses();
-const classes = wanted.length ? wanted : ours.filter(c => (c.creatable || c.service) && byName[c.name]).map(c => c.name).sort();
+// (Instance's own members are listed once, as "Instance", tried on a Folder; each class's line leaves them out.)
+const classes = wanted.length ? wanted : ['Instance', ...ours.filter(c => (c.creatable || c.service) && byName[c.name]).map(c => c.name).sort()];
 const skip = m => (m.Tags || []).some(t => t === 'Deprecated' || t === 'NotScriptable' || t === 'Hidden' || t === 'NotBrowsable')
   || ((typeof m.Security === 'string' ? m.Security : m.Security && m.Security.Read) || 'None') !== 'None';
 const out = [];
@@ -22,11 +23,11 @@ const vm = await startLuau(createLuau, dm, (s, lvl) => out.push((lvl === 2 ? 'ER
 const service = new Set(ours.filter(c => c.service).map(c => c.name));
 for (const cls of classes) {
   const members = [];
-  for (let c = byName[cls]; c && c.Name !== 'Instance'; c = byName[c.Superclass]) for (const m of c.Members) if (!skip(m)) members.push([c.Name, m.Name, m.MemberType[0]]);
+  for (let c = byName[cls]; c && (cls === 'Instance' || c.Name !== 'Instance'); c = byName[c.Superclass]) for (const m of c.Members) if (!skip(m)) members.push([c.Name, m.Name, m.MemberType[0]]);
   if (!members.length) continue;
   // A Luau chunk that tries each member and prints the ones that fail.
   const list = members.map(([o, n, k]) => `{${JSON.stringify(o)},${JSON.stringify(n)},${JSON.stringify(k)}}`).join(',');
-  const make = service.has(cls) ? `game:GetService(${JSON.stringify(cls)})` : `Instance.new(${JSON.stringify(cls)})`;
+  const make = cls === 'Instance' ? 'Instance.new("Folder")' : service.has(cls) ? `game:GetService(${JSON.stringify(cls)})` : `Instance.new(${JSON.stringify(cls)})`;
   out.length = 0;
   vm.run('gaps', `local ok0, inst = pcall(function() return ${make} end)
     if not ok0 or not inst then print("GAPS ${cls} (cannot make)") return end

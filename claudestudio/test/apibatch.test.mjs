@@ -6,6 +6,7 @@ import createLuau from '../web/luau.mjs';
 import { DataModel, Instance } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
 import SETCORE_SCRIPT from '../web/corescripts/setcore.js';
+import { currentOrientation, ScreenOrientationSync } from '../web/runtime/orientation.js';
 
 const out = [];
 const dm = new DataModel();
@@ -276,7 +277,57 @@ print("setcore", t0, SG:GetCore("TopbarEnabled"), ok1, e1, ok2, SG:GetCore("Poin
 frame(30);
 check(said('setcore')[0] === "true false false SetCore: NoSuchThing has not been registered by the CoreScripts false true", `SetCore / GetCore: TopbarEnabled; an unregistered name is an error; a wrong type too; PointsNotificationsActive (${said('setcore')[0]})`);
 check(notes.length === 1 && notes[0].title === 'Hello' && notes[0].text === 'A notification' && notes[0].duration === 1, `SendNotification hands the engine its title, text and duration (${JSON.stringify(notes)})`);
-const errs = out.filter(l => l.startsWith('ERR ') && !/oops/.test(l));
+// Members found missing on 2026-12-12: Animator.PreferLodEnabled / EvaluationThrottled, Humanoid:GetCanCollideOnDeath,
+// Humanoid:ApplyDescriptionResetAsync.
+vm.run('lod', `local hum = Instance.new("Humanoid"); local an = Instance.new("Animator"); an.Parent = hum
+local ok = pcall(function() an.EvaluationThrottled = true end)
+local p = Instance.new("Part")
+print("lod", an.PreferLodEnabled, an.EvaluationThrottled, ok, hum:GetCanCollideOnDeath(p, true), hum:GetCanCollideOnDeath(p, false), (pcall(function() hum:GetCanCollideOnDeath(nil, true) end)))
+local d = Instance.new("HumanoidDescription"); d.HeadColor = Color3.new(1, 0, 0)
+task.spawn(function() hum:ApplyDescriptionResetAsync(d) print("reset", hum:FindFirstChildOfClass("HumanoidDescription") ~= nil, hum:GetAppliedDescription().HeadColor == Color3.new(1, 0, 0)) end)`);
+frame(2); await new Promise(r => setTimeout(r, 10)); frame(5); // (the apply resolves on a promise)
+check(said('lod')[0] === 'true false false true false false', `Animator: PreferLodEnabled true, EvaluationThrottled false and read-only; GetCanCollideOnDeath gives fallback (no Avatar Settings rules), nil is an error (${said('lod')[0]})`);
+check(said('reset')[0] === 'true true', `ApplyDescriptionResetAsync applies and keeps the description (${said('reset')[0]})`);
+// LogService:GetLogger and Logger (classes/Logger.yaml): one logger per path; Name and FullPath; MessageOut on the logger
+// and each above it; Logger:Error doesn't throw; the output, LogService.MessageOut and GetLogHistory get the line.
+vm.run('logger', `local LS = game:GetService("LogService")
+local combat = LS:GetLogger("Combat"); local dmg = combat:GetLogger("Damage")
+_G.heard = {}; _G.lsn = 0
+combat.MessageOut:Connect(function(m, t, c) table.insert(_G.heard, "combat:" .. m .. ":" .. t.Name .. ":" .. tostring(c and c.amount)) end)
+dmg.MessageOut:Connect(function(m) table.insert(_G.heard, "dmg:" .. m) end)
+LS:GetLogger("Other").MessageOut:Connect(function(m) table.insert(_G.heard, "other:" .. m) end)
+LS.MessageOut:Connect(function(m) if m == "Hit for 10" then _G.lsn += 1 end end)
+dmg:Info("Hit for {amount}", {amount = 10})
+dmg:Error("Missed {who}", {who = "Bo"})
+print("logger", dmg.Name, dmg.FullPath, LS:GetLogger("Combat") == combat, combat:GetLogger("Damage") == dmg, (pcall(function() LS:GetLogger("a.b") end)), (pcall(function() LS:GetLogger("") end)), (pcall(function() dmg.FullPath = "x" end)))`);
+frame(2);
+vm.run('logger2', `local h = game:GetService("LogService"):GetLogHistory(); local m = {} for _, e in ipairs(h) do if e.message == "Hit for 10" or e.message == "Missed Bo" then table.insert(m, e.message .. "/" .. e.messageType.Name .. "/" .. tostring(e.context and (e.context.amount or e.context.who))) end end
+print("logger2", table.concat(_G.heard, " | "), "#", _G.lsn, "#", table.concat(m, ","))`);
+frame(2);
+check(said('logger')[0] === 'Damage Combat.Damage true true false false false', `GetLogger: Name, the dot-joined FullPath, the same logger each time; "." or an empty name is an error; FullPath is read-only (${said('logger')[0]})`);
+check(said('logger2')[0] === 'dmg:Hit for 10 | combat:Hit for 10:MessageInfo:10 | dmg:Missed Bo | combat:Missed Bo:MessageError:nil # 1 # Hit for 10/MessageInfo/10,Missed Bo/MessageError/Bo', `MessageOut on the logger then each above it (not a sibling), with the type and context; Error doesn't throw; LogService.MessageOut and GetLogHistory get the lines (${said('logger2')[0]})`);
+check(out.includes('Missed Bo') || out.some(l => l === 'ERR Missed Bo'), 'Logger:Error writes an error line to the output');
+// PlayerGui.ScreenOrientation / CurrentScreenOrientation (runtime/orientation.js) against stand-in windows.
+{
+  const o = [currentOrientation({ innerWidth: 800, innerHeight: 400 }), currentOrientation({ innerWidth: 400, innerHeight: 800 }), currentOrientation({ screen: { orientation: { type: 'landscape-secondary' } } }), currentOrientation({ screen: { orientation: { type: 'portrait-primary' } } })];
+  const dm2 = new DataModel(), locks = [], win = { innerWidth: 400, innerHeight: 900, screen: { orientation: { lock: w => { locks.push(w); return Promise.reject(new Error('refused')); } } } };
+  const sync = new ScreenOrientationSync(dm2, win), P = dm2.service('Players'), pl = new Instance(dm2, 'Player'); dm2.setParent(pl, P); P.props.LocalPlayer = pl;
+  const pg = new Instance(dm2, 'PlayerGui'); dm2.setParent(pg, pl);
+  sync.update(); const shown = pg.props.CurrentScreenOrientation;
+  win.innerWidth = 900; win.innerHeight = 400; sync.update(); const turned = pg.props.CurrentScreenOrientation;
+  dm2.set(pg, 'ScreenOrientation', 'Portrait'); dm2.set(pg, 'ScreenOrientation', 'Sensor');
+  check(o.join(' ') === 'LandscapeRight Portrait LandscapeLeft Portrait' && shown === 'Portrait' && turned === 'LandscapeRight' && locks.join(',') === 'portrait,any' && pg.props.ScreenOrientation === 'Sensor',
+    `CurrentScreenOrientation follows the window (or screen.orientation); setting ScreenOrientation asks the browser to lock, a refusal ignored (${o.join(' ')} ${shown} ${turned} ${locks})`);
+}
+// Player members found missing on 2026-12-12 (no account or friends here).
+{
+  const pl = new Instance(dm, 'Player'); pl.props.Name = 'Cy'; pl.props.UserId = 77; dm.setParent(pl, dm.service('Players'));
+  vm.run('plm', `local p = game.Players.Cy
+  task.spawn(function() print("plm", p.HasRobloxSubscription, #p:GetFriendsInServerAsync(), #p:GetFriendsWhoPlayedAsync(), (pcall(function() p.HasRobloxSubscription = true end)), (pcall(function() p:ClearCachedAvatarAppearance() end)), (pcall(function() p:LoadCharacterWithHumanoidDescriptionAsync(5) end))) end)`);
+  frame(5);
+  check(said('plm')[0] === 'false 0 0 false true false', `Player: HasRobloxSubscription false (read-only); no friends in the server or who played; ClearCachedAvatarAppearance; LoadCharacterWithHumanoidDescriptionAsync needs a HumanoidDescription (${said('plm')[0]})`);
+}
+const errs = out.filter(l => l.startsWith('ERR ') && !/oops|^ERR Missed Bo$/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');
 process.exit(fails ? 1 : 0);

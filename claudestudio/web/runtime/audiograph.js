@@ -55,8 +55,9 @@ export class AudioGraph {
     if (!url || a.loadingId === id || (!a.props.AutoLoad && !asked)) return;
     a.loadingId = id;
     this.sounds.buffer(url).then(b => {
-      if (!b || a.destroyed || a.props.Asset !== id) return;
+      if (!b || a.destroyed || a.props.Asset !== id) { if (a.props.Asset === id) this.dm.waveformReady(a); return; }
       a.buf = b;
+      this.dm.waveformReady(a);
       const P = a.props;
       P.TimeLength = b.duration; P.IsReady = true;
       this.dm.fire(a, 'Changed', ['TimeLength']); this.dm.fire(a, 'Changed', ['IsReady']);

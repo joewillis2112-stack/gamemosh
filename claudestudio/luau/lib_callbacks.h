@@ -687,6 +687,235 @@ end
 function lib.synchronize() actorOnly("task.synchronize") end
 function lib.desynchronize() actorOnly("task.desynchronize") end
 
+-- RunService:BindToSimulation / BindToAnimation (fn, frequency, priority) and their Parallel forms
+-- (classes/RunService.yaml): fn(deltaTime) at a fixed Enum.StepFrequency (default Hz60), lower priorities first (default
+-- 2000), returning an RBXScriptConnection that unbinds. Animation bindings run each frame after PreAnimation, before
+-- the animators; simulation ones after PreSimulation (play.js: __Animation, __Simulation), as with
+-- Workspace.UseFixedSimulation on (OURS: always on). A binding runs as many fixed steps as its frequency owes (at most 8
+-- a frame), each passed 1 / frequency. The Parallel forms need a script in an Actor and run after the serial ones,
+-- serially here. OURS: equal priorities in binding order; reading unsynchronized properties isn't refused; a yield in
+-- one isn't refused either.
+local STEP_HZ = { Hz60 = 60, Hz30 = 30, Hz15 = 15, Hz10 = 10, Hz5 = 5, Hz1 = 1 }
+local fixedBinds, fixedSeq, fixedHooked = { Animation = {}, Simulation = {} }, 0, {}
+local function bindFixed(self, phase, name, parallel, fn, freq, priority)
+  if type(fn) ~= "function" then error(name .. ": function expected", 3) end
+  local hz = 60
+  if freq ~= nil then
+    if typeof(freq) ~= "EnumItem" or freq.EnumType ~= Enum.StepFrequency then error(name .. ": frequency must be an Enum.StepFrequency", 3) end
+    hz = STEP_HZ[freq.Name]
+  end
+  if priority ~= nil and type(priority) ~= "number" then error(name .. ": priority must be a number", 3) end
+  local conn = Instance.new("BindableEvent").Event:Connect(function() end) -- (returned: its Disconnect unbinds)
+  fixedSeq += 1
+  local list = fixedBinds[phase]
+  table.insert(list, { fn = fn, step = 1 / hz, acc = 0, prio = priority or 2000, par = parallel, seq = fixedSeq, conn = conn })
+  table.sort(list, function(a, b)
+    if a.par ~= b.par then return not a.par end
+    if a.prio ~= b.prio then return a.prio < b.prio end
+    return a.seq < b.seq
+  end)
+  if not fixedHooked[phase] then
+    fixedHooked[phase] = true
+    self["__" .. phase]:Connect(function(dt)
+      for _, b in ipairs(table.clone(list)) do
+        if not b.conn.Connected then
+          local i = table.find(list, b) if i then table.remove(list, i) end
+        else
+          b.acc += dt
+          local n = 0
+          while b.acc >= b.step - 1e-6 and n < 8 and b.conn.Connected do
+            b.acc -= b.step n += 1
+            local ok, err = pcall(b.fn, b.step)
+            if not ok then task.spawn(error, err, 0) end
+          end
+          if n == 8 then b.acc = 0 end
+        end
+      end
+    end)
+  end
+  return conn
+end
+function lib.methods.BindToSimulation(self, fn, freq, priority) member(self, "RunService", "BindToSimulation") return bindFixed(self, "Simulation", "BindToSimulation", false, fn, freq, priority) end
+function lib.methods.BindToAnimation(self, fn, freq, priority) member(self, "RunService", "BindToAnimation") return bindFixed(self, "Animation", "BindToAnimation", false, fn, freq, priority) end
+function lib.methods.BindToSimulationParallel(self, fn, freq, priority)
+  member(self, "RunService", "BindToSimulationParallel") actorOnly("BindToSimulationParallel")
+  return bindFixed(self, "Simulation", "BindToSimulationParallel", true, fn, freq, priority)
+end
+function lib.methods.BindToAnimationParallel(self, fn, freq, priority)
+  member(self, "RunService", "BindToAnimationParallel") actorOnly("BindToAnimationParallel")
+  return bindFixed(self, "Animation", "BindToAnimationParallel", true, fn, freq, priority)
+end
+
+-- CollectionService:CreateCollection(query, root) and GetCollections(instance) (classes/CollectionService.yaml,
+-- datatypes/Collection.yaml): a Collection tracks root's descendants (root: Workspace by default) that match the query
+-- (web/selector.js). Each frame, before PreAnimation (play.js: __Collections), what changed is looked at: an instance
+-- that stopped matching leaves (its callbacks disconnected, then OnRemoved), one that started matching joins (OnAdded,
+-- then it's a member and its callbacks connect). Callbacks, each assigned once: OnAdded and OnRemoved; OnX for any
+-- class's event X (connected on the members that have it; the instance first, then the event's arguments);
+-- OnPropertyChanged.X and OnAttributeChanged.X; OnHeartbeat, OnPreRender, OnPreAnimation, OnPreSimulation and
+-- OnPostSimulation (once a step for each member, with deltaTime). A callback whose instance stopped matching before it
+-- ran is skipped, and the instance leaves then. Assigning OnAdded runs it for the members already there. Enabled false
+-- empties it (OnRemoved for each); true finds the members again. Destroy empties and stops it. A collection runs until
+-- destroyed, whatever holds it. OURS: the error messages' words; a yield in a RunService callback or ForEach isn't
+-- refused; a collection is looked at once a frame (and when made), so OnAdded runs then, not at once.
+local collections, collState = {}, setmetatable({}, { __mode = "k" })
+local RUN_CB = { OnHeartbeat = "Heartbeat", OnPreRender = "PreRender", OnPreAnimation = "PreAnimation", OnPreSimulation = "PreSimulation", OnPostSimulation = "PostSimulation" }
+local collHooked = false
+local function collLeave(c, inst)
+  if not c.members[inst] then return end
+  c.members[inst] = nil
+  local i = table.find(c.list, inst) if i then table.remove(c.list, i) end
+  for _, cn in ipairs(c.conns[inst] or {}) do cn:Disconnect() end
+  c.conns[inst] = nil
+  if c.cbs.OnRemoved then task.spawn(c.cbs.OnRemoved, inst) end
+end
+-- A member's callback, run only while it's a member and still matches.
+local function collGuard(c, inst, fn)
+  return function(...)
+    if not c.members[inst] then return end
+    if not c.cs:__studioCollectionMatches(c.id, inst) then collLeave(c, inst) return end
+    fn(inst, ...)
+  end
+end
+local function collConnectOne(c, inst, kind, name, fn)
+  local ok, sig
+  if kind == "event" then ok, sig = pcall(function() return inst[name] end) ok = ok and typeof(sig) == "RBXScriptSignal"
+  elseif kind == "prop" then ok, sig = pcall(inst.GetPropertyChangedSignal, inst, name)
+  else ok, sig = true, inst:GetAttributeChangedSignal(name) end
+  if not ok then return end -- (members without it are skipped)
+  table.insert(c.conns[inst], sig:Connect(collGuard(c, inst, fn)))
+end
+local function collJoin(c, inst)
+  if not (c.alive and c.enabled) or c.members[inst] then return end
+  if c.cbs.OnAdded then task.spawn(c.cbs.OnAdded, inst) end
+  if not (c.alive and c.enabled) or c.members[inst] then return end -- (OnAdded may have changed that)
+  c.members[inst] = true
+  table.insert(c.list, inst)
+  c.conns[inst] = {}
+  for name, fn in pairs(c.events) do collConnectOne(c, inst, "event", name, fn) end
+  for name, fn in pairs(c.props) do collConnectOne(c, inst, "prop", name, fn) end
+  for name, fn in pairs(c.attrs) do collConnectOne(c, inst, "attr", name, fn) end
+end
+local function collUpdate(c, force)
+  if not (c.alive and c.enabled) then return end
+  local now = c.cs:__studioCollectionScan(c.id, force)
+  if now == nil then return end
+  local set = {}
+  for _, i in ipairs(now) do set[i] = true end
+  for _, i in ipairs(table.clone(c.list)) do if not set[i] then collLeave(c, i) end end
+  for _, i in ipairs(now) do if not c.members[i] and c.alive and c.enabled then collJoin(c, i) end end
+end
+local function collAlive(c, name) if not c.alive then error(name .. ": the collection has been destroyed", 3) end end
+local function collAssign(c, where, kind, key, name, fn)
+  if type(fn) ~= "function" then error("a collection's " .. name .. " must be a function", 3) end
+  if where[key] ~= nil then error(name .. " has already been assigned (each callback can be assigned only once)", 3) end
+  where[key] = fn
+  for _, inst in ipairs(c.list) do collConnectOne(c, inst, kind, key, fn) end
+end
+local function namedProxy(c, where, kind, label)
+  return setmetatable({}, {
+    __index = function(_, k) return where[k] end,
+    __newindex = function(_, k, fn)
+      if type(k) ~= "string" then error(label .. ": a name was expected", 2) end
+      if kind == "prop" and not c.cs:__studioMemberName(k, "prop") then error(label .. "." .. k .. ": no class has a property named " .. k, 2) end
+      collAssign(c, where, kind, k, label .. "." .. k, fn)
+    end,
+    __metatable = "The metatable is locked",
+  })
+end
+local CollectionMT = { __type = "Collection", __metatable = "The metatable is locked" }
+function CollectionMT.__tostring() return "Collection" end
+local collMethods = {}
+function collMethods.Destroy(obj)
+  local c = collState[obj]
+  if not c or not c.alive then return end
+  for _, i in ipairs(table.clone(c.list)) do collLeave(c, i) end
+  for _, cn in pairs(c.run) do cn:Disconnect() end
+  c.alive = false
+  local i = table.find(collections, c) if i then table.remove(collections, i) end
+  c.cs:__studioCollectionFree(c.id)
+end
+function collMethods.ForEach(obj, fn)
+  local c = collState[obj]
+  if not c then error("Expected ':' not '.' calling member function ForEach", 2) end
+  collAlive(c, "ForEach")
+  if type(fn) ~= "function" then error("ForEach: function expected", 2) end
+  for _, i in ipairs(table.clone(c.list)) do if c.members[i] then fn(i) end end
+end
+function collMethods.GetCount(obj)
+  local c = collState[obj]
+  if not c then error("Expected ':' not '.' calling member function GetCount", 2) end
+  return #c.list
+end
+function CollectionMT.__index(obj, k)
+  local c = collState[obj]
+  if k == "Enabled" then return c.enabled elseif k == "Query" then return c.query elseif k == "Root" then return c.root end
+  if collMethods[k] then return collMethods[k] end
+  if k == "OnPropertyChanged" then return c.propProxy elseif k == "OnAttributeChanged" then return c.attrProxy end
+  if type(k) == "string" and k:sub(1, 2) == "On" and #k > 2 then return c.cbs[k] or c.events[k:sub(3)] end
+  error(tostring(k) .. " is not a valid member of Collection", 2)
+end
+function CollectionMT.__newindex(obj, k, v)
+  local c = collState[obj]
+  if k == "Enabled" then
+    if type(v) ~= "boolean" then error("Collection.Enabled must be a boolean", 2) end
+    if v == c.enabled then return end
+    if not v then for _, i in ipairs(table.clone(c.list)) do collLeave(c, i) end c.enabled = false
+    else c.enabled = true collUpdate(c, true) end
+    return
+  end
+  if k == "Query" or k == "Root" then error("Collection." .. k .. " is read-only", 2) end
+  if type(k) ~= "string" or k:sub(1, 2) ~= "On" or #k <= 2 or k == "OnPropertyChanged" or k == "OnAttributeChanged" or collMethods[k] then error("can't assign " .. tostring(k) .. " on a Collection", 2) end
+  if type(v) ~= "function" then error("a collection's " .. k .. " must be a function", 2) end
+  if k == "OnAdded" or k == "OnRemoved" or RUN_CB[k] then
+    if c.cbs[k] ~= nil then error(k .. " has already been assigned (each callback can be assigned only once)", 2) end
+    c.cbs[k] = v
+    if k == "OnAdded" then for _, i in ipairs(table.clone(c.list)) do task.spawn(v, i) end
+    elseif RUN_CB[k] then
+      c.run[k] = game:GetService("RunService")[RUN_CB[k]]:Connect(function(dt)
+        if not (c.alive and c.enabled) then return end
+        collUpdate(c) -- (only members that still match: a cheap check unless something changed)
+        for _, i in ipairs(table.clone(c.list)) do
+          if c.members[i] then local ok, err = pcall(v, i, dt) if not ok then task.spawn(error, err, 0) end end
+        end
+      end)
+    end
+    return
+  end
+  local ev = k:sub(3)
+  if not c.cs:__studioMemberName(ev, "event") then error(k .. ": no class has an event named " .. ev, 2) end
+  if c.events[ev] ~= nil then error(k .. " has already been assigned (each callback can be assigned only once)", 2) end
+  c.events[ev] = v
+  for _, inst in ipairs(c.list) do collConnectOne(c, inst, "event", ev, v) end
+end
+function lib.methods.CreateCollection(self, query, root)
+  member(self, "CollectionService", "CreateCollection")
+  if type(query) ~= "string" then error("CreateCollection: query must be a string", 2) end
+  if root ~= nil and typeof(root) ~= "Instance" then error("CreateCollection: root must be an Instance", 2) end
+  local id = self:__studioCollectionNew(query, root)
+  local obj = setmetatable({}, CollectionMT)
+  local c = { id = id, cs = self, obj = obj, query = query, root = root or game:GetService("Workspace"), enabled = true, alive = true,
+    members = {}, list = {}, conns = {}, cbs = {}, events = {}, props = {}, attrs = {}, run = {} }
+  c.propProxy = namedProxy(c, c.props, "prop", "OnPropertyChanged")
+  c.attrProxy = namedProxy(c, c.attrs, "attr", "OnAttributeChanged")
+  collState[obj] = c
+  table.insert(collections, c)
+  collUpdate(c, true)
+  if not collHooked then
+    collHooked = true
+    game:GetService("RunService").__Collections:Connect(function()
+      for _, cc in ipairs(table.clone(collections)) do collUpdate(cc) end
+    end)
+  end
+  return obj
+end
+function lib.methods.GetCollections(self, inst)
+  member(self, "CollectionService", "GetCollections")
+  local out = {}
+  for _, c in ipairs(collections) do if c.members[inst] then table.insert(out, c.obj) end end
+  return out
+end
+
 -- MessagingService (classes/MessagingService.yaml): this one server is the whole game, so a message goes to this
 -- server's subscribers (UNSURE that Roblox hands a server its own messages), the next frame. Topics are "1-80
 -- characters"; "Size of message: 1kB" (as JSON here, OURS). The callback gets { Data = the message, Sent = "Unix time in

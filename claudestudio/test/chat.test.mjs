@@ -115,6 +115,26 @@ const sys = after.filter(x => /<font color/.test(x));
 check(sys.some(x => /Chat commands:/.test(x) && /\/clear or \/cls/.test(x) && /\/kill or \/k/.test(x)), `/help lists the commands, the custom one too (${JSON.stringify(sys[0])})`);
 check(sys.some(x => /Bo is muted\./.test(x)) && sys.some(x => /#C4452F">You can't mute yourself\./.test(x)), `/mute: Bo muted; muting yourself is an error, in red (${JSON.stringify(sys.slice(1))})`);
 
+// MatchMode, DeliverMessage, a command scoped to its channel, two commands matching one message.
+const before2 = shown.length;
+run('cmd2', `local tcs = game:GetService("TextChatService")
+local general = tcs.TextChannels.RBXGeneral
+local other = Instance.new("TextChannel") other.Name = "Other" other.Parent = tcs.TextChannels
+local function cmd(alias, parent, props) local c = Instance.new("TextChatCommand") c.PrimaryAlias = alias for k, v in pairs(props or {}) do c[k] = v end c.Parent = parent
+  c.Triggered:Connect(function(src, text) print("hit", alias, text) end) return c end
+print("modes", Instance.new("TextChatCommand").MatchMode.Name, Instance.new("TextChatCommand").DeliverMessage)
+cmd("wave", tcs, { MatchMode = Enum.TextChatCommandMatchMode.Exact })
+cmd("hello", tcs, { MatchMode = Enum.TextChatCommandMatchMode.WholeWord, DeliverMessage = true })
+cmd("/here", general) cmd("/there", other)
+cmd("!go", tcs, { DeliverMessage = true }) cmd("!go", tcs)
+local sends = 0 tcs.SendingMessage:Connect(function() sends += 1 end)
+for _, m in ipairs({ "wave", "wave hi", "Well HELLO!", "hellothere", "/here", "/there", "!go now" }) do general:SendAsync(m) end
+print("sends", sends)`, 40);
+check(said('modes')[0] === 'StartsWith false', `MatchMode defaults to StartsWith, DeliverMessage to false (${said('modes')[0]})`);
+check(said('hit').join('|') === 'wave wave|hello hello|/here /here|!go !go now', `Exact: only the whole message; WholeWord: the word before punctuation, not inside "hellothere"; DeliverMessage true: Triggered gets the alias as authored; a command inside a TextChannel only for that channel; of two matching commands, only the one that sinks fires, with the whole message (${said('hit').join('|')})`);
+const after2 = shown.slice(before2).map(x => x.text.replace(/!$/, ''));
+check(said('sends')[0] === '4' && ['wave hi', 'Well HELLO', 'hellothere', '/there'].every(x => after2.some(y => y.startsWith(x))) && !after2.some(y => y === 'wave' || y.startsWith('/here') || y.startsWith('!go')), `sunk messages aren't sent; the rest (DeliverMessage true included) go through SendingMessage and show (${said('sends')[0]} ${JSON.stringify(after2)})`);
+
 // System messages: RBXSystem's grey, red for "Error" metadata; no source; MessageReceived fires.
 run('sys', `local tcs = game:GetService("TextChatService")
 local s = tcs.TextChannels.RBXSystem

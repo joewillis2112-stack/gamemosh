@@ -15,6 +15,7 @@ import { Assemblies, isJoint } from './assembly.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
+import { compileSelector, queryDescendants, matchesSelector } from './selector.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
@@ -267,7 +268,7 @@ export const ENUMS = {
   HumanoidStateType: { FallingDown: 0, Ragdoll: 1, GettingUp: 2, Jumping: 3, Swimming: 4, Freefall: 5, Flying: 6, Landed: 7, Running: 8, RunningNoPhysics: 10, StrafingNoPhysics: 11, Climbing: 12, Seated: 13, PlatformStanding: 14, Dead: 15, Physics: 16, None: 18 },
   RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
   DistanceAttenuationMode: { Custom: 0, InverseTapered: 1, Linear: 2, LinearSquared: 3, Inverse: 4 }, EmitterPositionType: { Parent: 0, Instance: 1 }, ListenerPositionType: { Parent: 0, Instance: 1 },
-  ListenerLocation: { Default: 0, None: 1, Character: 2, Camera: 3 }, AudioWindowSize: { Small: 0, Medium: 1, Large: 2 }, RolloutState: { Default: 0, Disabled: 1, Enabled: 2 },
+  ListenerLocation: { Default: 0, None: 1, Character: 2, Camera: 3 }, AudioWindowSize: { Small: 0, Medium: 1, Large: 2 }, RolloutState: { Default: 0, Disabled: 1, Enabled: 2 }, StepFrequency: { Hz60: 0, Hz30: 1, Hz15: 2, Hz10: 3, Hz5: 4, Hz1: 5 }, TextChatCommandMatchMode: { StartsWith: 0, Exact: 1, WholeWord: 2 },
   AudioFilterType: { Peak: 0, LowShelf: 1, HighShelf: 2, Lowpass12dB: 3, Lowpass24dB: 4, Lowpass48dB: 5, Highpass12dB: 6, Highpass24dB: 7, Highpass48dB: 8, Bandpass: 9, Notch: 10, Lowpass6dB: 11 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
@@ -317,6 +318,21 @@ defineClass('Instance', null, {
     FindFirstChildOfClass(self, cls) { return [self.children.find(c => c.ClassName === cls) || null]; },
     FindFirstChildWhichIsA(self, cls) { return [self.children.find(c => isA(c.ClassName, cls)) || null]; },
     FindFirstAncestor(self, name) { for (let p = self.parent; p; p = p.parent) if (p.Name === name) return [p]; return [null]; },
+    FindFirstAncestorOfClass(self, cls) { for (let p = self.parent; p; p = p.parent) if (p.ClassName === cls) return [p]; return [null]; },
+    FindFirstAncestorWhichIsA(self, cls) { for (let p = self.parent; p; p = p.parent) if (isA(p.ClassName, cls)) return [p]; return [null]; },
+    // GetActor: the instance itself if it's an Actor, else its nearest Actor ancestor.
+    GetActor(self) { for (let p = self; p; p = p.parent) if (isA(p.ClassName, 'Actor')) return [p]; return [null]; },
+    // IsPropertyModified / ResetPropertyToDefault: against what Instance.new gives the property (defaultOf). OURS: an
+    // instance the editor inserted has the same defaults as one made by code.
+    IsPropertyModified(self, prop) { const k = propertyName(self, prop, 'IsPropertyModified'); return [!sameValue(self.props[k], defaultOf(self.ClassName, k))]; },
+    ResetPropertyToDefault(self, prop) {
+      const k = propertyName(self, prop, 'ResetPropertyToDefault');
+      if (readOnly(self.ClassName, k)) throw new Error(`Unable to assign property ${k}. Property is read only`);
+      self.dm.set(self, k, defaultOf(self.ClassName, k));
+      return [];
+    },
+    // QueryDescendants(selector): the descendants a selector matches, in tree order (web/selector.js).
+    QueryDescendants(self, selector) { return [queryDescendants(self, compileSelector(selector), self.dm.selectorEnv())]; },
     IsA(self, cls) { return [isA(self.ClassName, cls)]; },
     IsDescendantOf(self, other) { for (let p = self.parent; p; p = p.parent) if (p === other) return [true]; return [false]; },
     IsAncestorOf(self, other) { for (let p = other && other.parent; p; p = p.parent) if (p === self) return [true]; return [false]; },
@@ -381,6 +397,15 @@ defineClass('CollectionService', 'Instance', {
     GetAllTags(self) { return [[...self.dm.tagged.keys()].filter(t => self.dm.tagCount(t) > 0)]; },
     GetInstanceAddedSignal(self, tag) { return [new SignalRef(self, 'InstanceAdded:' + tag)]; },
     GetInstanceRemovedSignal(self, tag) { return [new SignalRef(self, 'InstanceRemoved:' + tag)]; },
+    // CreateCollection / GetCollections (datatypes/Collection.yaml): written in Luau (luau/lib_callbacks.h), which keeps
+    // each collection's members and callbacks; the engine finds what its query matches (web/selector.js).
+    CreateCollection() { return []; }, GetCollections() { return [[]]; },
+    __studioCollectionNew(self, query, root) { return [self.dm.collectionNew(query, root || self.dm.workspace)]; },
+    __studioCollectionScan(self, id, force) { return [self.dm.collectionScan(id, !!force)]; },
+    __studioCollectionMatches(self, id, inst) { return [self.dm.collectionMatches(id, inst)]; },
+    __studioCollectionFree(self, id) { self.dm.collections.delete(id); return []; },
+    // Whether any class has an event (kind 'event') or a property ('prop') of that name (a collection's callbacks).
+    __studioMemberName(self, name, kind) { return [Object.values(CLASSES).some(c => kind === 'event' ? c.events.includes(name) : name in c.props)]; },
   },
   events: ['TagAdded', 'TagRemoved'],
 });
@@ -502,8 +527,11 @@ defineClass('RunService', 'Instance', {
   creatable: false, service: true,
   // BindToRenderStep / UnbindFromRenderStep: written in Luau (luau/lib_callbacks.h), run on __RenderStep (play.js, during PreRender).
   props: { FrameNumber: ['number', 0] }, // (read-only: frames stepped so far)
-  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; } },
-  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep'],
+  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; },
+    // Fixed-frequency bindings (written in Luau, luau/lib_callbacks.h; run on __Animation and __Simulation, play.js).
+    BindToSimulation() { return []; }, BindToSimulationParallel() { return []; }, BindToAnimation() { return []; }, BindToAnimationParallel() { return []; } },
+  // (__Collections, __Animation, __Simulation: the engine's frame steps for collections and fixed bindings, play.js.)
+  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep', '__Collections', '__Animation', '__Simulation'],
 });
 // TweenService (create.roblox.com/docs/reference/engine/classes/TweenService).
 // Play starts from the properties' current values; a newer tween on the same
@@ -788,7 +816,8 @@ defineClass('TextChatMessage', 'Instance', {
   creatable: false,
   props: { BubbleChatMessageProperties: ['Instance', null], ChatWindowMessageProperties: ['Instance', null], MessageId: ['string', ''], Metadata: ['string', ''], PrefixText: ['string', ''], Status: ['Enum.TextChatMessageStatus', 'Unknown'], Text: ['string', ''], TextChannel: ['Instance', null], TextSource: ['Instance', null], Timestamp: ['DateTime', null], Translation: ['string', ''] },
 });
-defineClass('TextChatCommand', 'Instance', { props: { AutocompleteVisible: ['bool', true], Enabled: ['bool', true], PrimaryAlias: ['string', ''], SecondaryAlias: ['string', ''] }, events: ['Triggered'] });
+// (MatchMode and DeliverMessage: how a message is matched and whether a match is still sent, luau/lib_chat.h.)
+defineClass('TextChatCommand', 'Instance', { props: { AutocompleteVisible: ['bool', true], Enabled: ['bool', true], PrimaryAlias: ['string', ''], SecondaryAlias: ['string', ''], MatchMode: ['Enum.TextChatCommandMatchMode', 'StartsWith'], DeliverMessage: ['bool', false] }, events: ['Triggered'] });
 defineClass('TextChatMessageProperties', 'Instance', { props: { PrefixText: ['string', ''], Text: ['string', ''], Translation: ['string', ''] } });
 defineClass('BubbleChatMessageProperties', 'TextChatMessageProperties', { props: { BackgroundColor3: ['Color3', crgb(250, 250, 250)], BackgroundTransparency: ['number', 0.1], FontFace: ['Font', ['rbxasset://fonts/families/GothamSSm.json', 'Medium', 'Normal']], TailVisible: ['bool', true], TextColor3: ['Color3', crgb(57, 59, 61)], TextSize: ['number', 16] } });
 defineClass('ChatWindowMessageProperties', 'TextChatMessageProperties', { creatable: false, props: { FontFace: ['Font', BUILDER], PrefixTextProperties: ['Instance', null], TextColor3: ['Color3', [1, 1, 1]], TextSize: ['number', 18], TextStrokeColor3: ['Color3', [0, 0, 0]], TextStrokeTransparency: ['number', 0.5] } });
@@ -1427,7 +1456,9 @@ function guiObjectsAt(self, x, y, within) {
   if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Argument 1 missing or nil');
   return [self.dm.hooks.guiObjectsAt ? self.dm.hooks.guiObjectsAt(x, y, within) : []];
 }
-defineClass('PlayerGui', 'BasePlayerGui', { creatable: false, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
+// ScreenOrientation (the one asked for; a new player's is StarterGui's) and CurrentScreenOrientation (the one shown):
+// runtime/orientation.js.
+defineClass('PlayerGui', 'BasePlayerGui', { creatable: false, props: { ScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeSensor'], CurrentScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeRight'] }, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
 for (const name of ['Backpack', 'PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
   defineClass(name, 'Instance', { creatable: false });
 // Pivots: a part's pivot is its CFrame (PivotOffset isn't modelled). A model's
@@ -2094,6 +2125,7 @@ defineClass('Lighting', 'Instance', {
     GlobalShadows: ['bool', true], ShadowSoftness: ['number', 0.2], ColorShift_Top: ['Color3', [0, 0, 0]], ColorShift_Bottom: ['Color3', [0, 0, 0]],
     FogColor: ['Color3', grey(192)], FogStart: ['number', 0], FogEnd: ['number', 100000],
     LightingStyle: ['Enum.LightingStyle', 'Soft'], PrioritizeLightingQuality: ['bool', true],
+    AmbientOcclusionIntensity: ['number', 1], // (scales LightingStyle Realistic's ambient occlusion, 0 to 1: runtime/lighting.js)
   },
   methods: {
     GetSunDirection(self) { return [new V3(...sunDirection(self.props.ClockTime, self.props.GeographicLatitude))]; },
@@ -2627,6 +2659,7 @@ defineClass('Player', 'Instance', {
     LocaleId: ['string', 'en-us'], FollowUserId: ['number', 0],
     // CharacterAppearanceId: the UserId by default (runtime/players.js); ReplicationFocus: kept (one machine).
     CharacterAppearanceId: ['number', 0], ReplicationFocus: ['Instance', null], HasVerifiedBadge: ['bool', false],
+    HasRobloxSubscription: ['bool', false], // (no account here)
   },
   aliases: { userId: 'UserId' }, // (deprecated)
   methods: {
@@ -2676,6 +2709,16 @@ defineClass('Player', 'Instance', {
     IsVerified() { return [false]; }, // ("will always return false in Studio")
     RequestStreamAroundAsync(self) { return self.dm.defer(self, []); }, // (no streaming: everything is here)
     LoadCharacterAsync(self) { self.dm.hooks.loadCharacter && self.dm.hooks.loadCharacter(self); return self.dm.defer(self, []); },
+    // LoadCharacterWithHumanoidDescriptionAsync(description): "spawns a player character with everything equipped in the
+    // passed in HumanoidDescription": a new character, then the description applied to its Humanoid (as
+    // ApplyDescriptionAsync; it yields until that's done).
+    LoadCharacterWithHumanoidDescriptionAsync(self, desc) { return loadWithDescription(self, desc); },
+    LoadCharacterWithHumanoidDescription(self, desc) { return loadWithDescription(self, desc); }, // (deprecated for the Async one)
+    // ClearCachedAvatarAppearance: nothing is cached from a backend here (the avatar is this machine's own).
+    ClearCachedAvatarAppearance() { return []; },
+    // GetFriendsInServerAsync / GetFriendsWhoPlayedAsync: no friends here (above), so none in the server or who played.
+    GetFriendsInServerAsync(self) { return self.dm.defer(self, [[]]); },
+    GetFriendsWhoPlayedAsync(self) { return self.dm.defer(self, [[]]); },
   },
   // Chatted: when a chat bar sends a message (not yet: no chat). Idled(time): "approximately two minutes after the engine
   // classifies the player as idle ... continues to fire every 30 seconds" (runtime/players.js; time: seconds since the
@@ -2949,6 +2992,10 @@ defineClass('Humanoid', 'Instance', {
       if (was !== !!on) self.dm.fire(self, 'StateEnabledChanged', [enumItem('HumanoidStateType', name), !!on]);
       return [];
     },
+    // GetCanCollideOnDeath(part, fallback): the CanCollide the character's Avatar Settings rules give a part when dead, or
+    // fallback when they don't decide. This engine has no Avatar Settings rules, so every part gets fallback (as the docs
+    // give R6 parts, accessories and custom parts). Errors if part is nil.
+    GetCanCollideOnDeath(self, part, fallback) { if (!(part instanceof Instance) || !isA(part.ClassName, 'BasePart')) throw new Error('GetCanCollideOnDeath: part must be a BasePart'); return [!!fallback]; },
     GetStateEnabled(self, st) { return [!(self.stateDisabled && self.stateDisabled.has(enumName(st)))]; },
     // TakeDamage: nothing while the character holds a ForceField (classes/Humanoid.yaml TakeDamage).
     TakeDamage(self, amount) { if (self.parent && self.parent.children.some(c => c.ClassName === 'ForceField')) return []; self.dm.set(self, 'Health', Math.max(0, self.props.Health - (+amount || 0))); return []; },
@@ -2987,6 +3034,9 @@ defineClass('Humanoid', 'Instance', {
     UnequipTools(self) { unequipTools(self); return []; },
     ApplyDescriptionAsync(self, desc) { return applyDescription(self, desc); },
     ApplyDescription(self, desc) { return applyDescription(self, desc); }, // (deprecated in Roblox for ApplyDescriptionAsync)
+    // ApplyDescriptionResetAsync: "even after external changes". This engine's apply always works from the body as it is
+    // (web/play.js applyDescription), never from the last description, so the reset is the same apply.
+    ApplyDescriptionResetAsync(self, desc) { return applyDescription(self, desc); },
     GetAppliedDescription(self) { const d = self.children.find(c => c.ClassName === 'HumanoidDescription'); return [(d && self.dm.clone(d)) || new Instance(self.dm, 'HumanoidDescription')]; },
   },
   events: ['Died', 'HealthChanged', 'Jumping', 'Running', 'FreeFalling', 'Climbing', 'Swimming', 'Touched', 'ApplyDescriptionFinished', 'MoveToFinished', 'StateChanged', 'StateEnabledChanged', 'PlatformStanding', 'Seated', 'FallingDown', 'GettingUp', 'Ragdoll', 'Strafing'],
@@ -2996,6 +3046,13 @@ export function endWalk(hum, reached) {
   if (!hum.walk || hum.walk.kind !== 'to') return;
   hum.walk = null;
   hum.dm.fire(hum, 'MoveToFinished', [!!reached]);
+}
+function loadWithDescription(player, desc) {
+  if (!(desc instanceof Instance) || desc.ClassName !== 'HumanoidDescription') throw new Error('LoadCharacterWithHumanoidDescriptionAsync: a HumanoidDescription is required');
+  const dm = player.dm;
+  if (dm.hooks.loadCharacter) dm.hooks.loadCharacter(player);
+  const ch = player.props.Character, hum = ch && !ch.destroyed && ch.children.find(c => c.ClassName === 'Humanoid');
+  return hum ? applyDescription(hum, desc) : dm.defer(player, []);
 }
 function applyDescription(self, desc) {
   if (!(desc instanceof Instance) || desc.ClassName !== 'HumanoidDescription') throw new Error('Argument 1 missing or nil'); // UNSURE: Roblox's wording
@@ -3287,7 +3344,10 @@ defineClass('KeyframeSequenceProvider', 'Instance', {
     RegisterActiveKeyframeSequence(self, ks) { return [self.dm.registerSequence(ks)]; },
   },
 });
+// PreferLodEnabled / EvaluationThrottled: Roblox may evaluate a far character's animation less often; this engine
+// evaluates every Animator every frame, so nothing is throttled (EvaluationThrottled stays false).
 defineClass('Animator', 'Instance', {
+  props: { PreferLodEnabled: ['bool', true], EvaluationThrottled: ['bool', false] },
   methods: {
     LoadAnimation(self, anim) { const tr = self.dm.loadAnimation(self, anim); (self.loaded || (self.loaded = [])).push(tr); return [tr]; },
     GetPlayingAnimationTracks(self) { return [(self.tracks || []).filter(t => t.playing)]; },
@@ -3318,6 +3378,9 @@ defineClass('AnimationTrack', 'Instance', {
     Play(self, fade = 0.1, weight = 1, speed = 1) { self.dm.playTrack(self, fade ?? 0.1, weight ?? 1, speed ?? 1); return []; },
     Stop(self, fade = 0.1) { self.dm.stopTrack(self, fade ?? 0.1); return []; },
     AdjustSpeed(self, speed = 1) { self.props.Speed = +(speed ?? 1); return []; },
+    // GetMarkerReachedSignal(name): fires with a KeyframeMarker's Value each time the track passes a keyframe holding a
+    // marker of that name (web/animation.js stepTracks).
+    GetMarkerReachedSignal(self, name) { return [new SignalRef(self, 'MarkerReached:' + String(name))]; },
     AdjustWeight(self, weight = 1, fade = 0.1) { self.fadeFrom = self.weight; self.target = Math.max(0, +(weight ?? 1)); self.fade = Math.max(0, +(fade ?? 0.1)); self.props.WeightTarget = self.target; return []; },
     GetTimeOfKeyframe(self, name) { const k = self.seq && self.seq.names.find(n => n.name === name); if (!k) throw new Error(`Could not find a keyframe by that name!`); return [k.t]; },
   },
@@ -3466,6 +3529,16 @@ defineAudio('AudioPlayer', { inputs: [], effect: false,
     Play(self, at) { if (typeof at === 'number') return [self.dm.audioSchedule(self, 'play', at)]; self.dm.audioState(self, true); return []; },
     Stop(self, at) { if (typeof at === 'number') return [self.dm.audioSchedule(self, 'stop', at)]; self.dm.audioState(self, false); return []; },
     Cancel(self, id) { const q = self.dm.audioActions || [], i = q.findIndex(a => a.id === id && a.player === self); if (i < 0) return [false]; q.splice(i, 1); return [true]; },
+    // GetWaveformAsync(timeRange, samples): the decoded Asset read ahead of playing, once it has loaded (waiting for a load
+    // in progress; runtime/audiograph.js calls waveformReady); empty when it can't be read (waveform()).
+    GetWaveformAsync(self, range, n) {
+      if (!(range instanceof NumberRange)) throw new Error('GetWaveformAsync: timeRange must be a NumberRange');
+      if (typeof n !== 'number') throw new Error('GetWaveformAsync: samples must be a number');
+      if (self.buf || self.loadingId !== self.props.Asset || !self.props.Asset) return self.dm.defer(self, [waveform(self.buf, range, n)]);
+      const ev = '__async' + (self.dm.nextAsync = (self.dm.nextAsync || 0) + 1);
+      (self.waveWaiters || (self.waveWaiters = [])).push({ ev, range, n });
+      return new Yield(self, ev);
+    },
   },
   events: ['Ended', 'Looped'] });
 defineAudio('AudioDeviceOutput', { outputs: [], effect: false, props: { Player: ['Instance', null] } });
@@ -3496,6 +3569,24 @@ defineAudio('AudioAnalyzer', { effect: false, props: { PeakLevel: ['number', 0],
   methods: { GetSpectrum(self) { return [self.props.SpectrumEnabled && self.spectrum ? Array.from(self.spectrum) : []]; } } });
 // AudioFilter:GetGainAt: the filter's gain at a frequency, as a factor (the response of RBJ's biquads, a 48 kHz mixer;
 // the 24 and 48 dB slopes cascade 2 and 4 of them, 6 dB one first-order stage: OURS, as runtime/audiograph.js builds it).
+// AudioPlayer:GetWaveformAsync's samples: "a table of samples numbers ranging between -1 and 1 representing the sampled
+// waveform, or an empty table if a waveform could not be read". OURS (UNSURE how Roblox samples): the range split into
+// that many equal parts, each the channels' mix at its loudest moment (keeping its sign).
+export function waveform(buf, range, n) {
+  n = Math.floor(n);
+  if (!buf || !(n > 0) || !range) return [];
+  const sr = buf.sampleRate, len = buf.length, a = Math.max(0, Math.min(len, Math.round(range.min * sr))), b = Math.max(a, Math.min(len, Math.round(range.max * sr)));
+  if (b <= a) return [];
+  const chans = []; for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const s0 = a + Math.floor((b - a) * i / n), s1 = Math.min(b, Math.max(s0 + 1, a + Math.floor((b - a) * (i + 1) / n)));
+    let best = 0;
+    for (let s = s0; s < s1; s++) { let v = 0; for (const d of chans) v += d[s]; v /= chans.length; if (Math.abs(v) > Math.abs(best)) best = v; }
+    out[i] = Math.max(-1, Math.min(1, best));
+  }
+  return out;
+}
 export function filterGainAt(P, f) {
   const fs = 48000, f0 = Math.min(Math.max(+P.Frequency || 2000, 20), 22000), Q = Math.min(Math.max(+P.Q || 0.707, 0.1), 10), dB = Math.min(Math.max(+P.Gain || 0, -30), 30);
   const t = enumName(P.FilterType) || 'Peak', w0 = 2 * Math.PI * f0 / fs, cw = Math.cos(w0), sw = Math.sin(w0), A = Math.pow(10, dB / 40), al = sw / (2 * Q);
@@ -3635,12 +3726,39 @@ function keyPath(self, key) {
 function storage(dm) {
   return dm.hooks.storage || (dm.hooks.storage = (() => { const m = new Map(); return { get: k => m.has(k) ? m.get(k) : null, set: (k, v) => m.set(k, v), remove: k => m.delete(k), keys: () => [...m.keys()] }; })());
 }
-const recordOf = (self, key) => { const raw = storage(self.dm).get(keyPath(self, key)); return raw ? JSON.parse(raw) : null; };
+// A key's record: { v, version, created, updated, userIds, metadata, deleted?, versions: [{ version, v, at, userIds,
+// metadata, deleted }] }. RemoveAsync leaves it deleted (its versions stay listed, as Roblox keeps them); recordOf gives
+// only a live one. (A record saved before versions were kept has its one version made up from itself.)
+const rawRecordOf = (self, key) => { const raw = storage(self.dm).get(keyPath(self, key)); return raw ? JSON.parse(raw) : null; };
+const recordOf = (self, key) => { const r = rawRecordOf(self, key); return r && !r.deleted ? r : null; };
+const versionsOf = r => r ? (r.versions || [{ version: r.version, v: r.v, at: r.updated, userIds: r.userIds || [], metadata: r.metadata || {}, deleted: !!r.deleted }]) : [];
+const MAX_VERSIONS = 100; // (OURS: Roblox keeps versions for 30 days)
 function keyInfo(dm, rec) { const i = new Instance(dm, 'DataStoreKeyInfo'); Object.assign(i.props, { CreatedTime: rec.created, UpdatedTime: rec.updated, Version: rec.version }); i.record = rec; return i; }
-function writeRecord(self, key, value, userIds, metadata) {
-  const old = recordOf(self, key), now = Date.now(), rec = { v: value, version: String((old ? +old.version : 0) + 1), created: old ? old.created : now, updated: now, userIds: userIds || [], metadata: metadata || {} };
+function writeRecord(self, key, value, userIds, metadata, deleted = false) {
+  const old = rawRecordOf(self, key), now = Math.max(Date.now(), old ? old.updated + 1 : 0); // (each version's time its own)
+  const rec = { v: value, version: String((old ? +old.version : 0) + 1), created: old ? old.created : now, updated: now, userIds: userIds || [], metadata: metadata || {} };
+  if (deleted) rec.deleted = true;
+  rec.versions = [...versionsOf(old), { version: rec.version, v: value, at: now, userIds: rec.userIds, metadata: rec.metadata, deleted }].slice(-MAX_VERSIONS);
   storage(self.dm).set(keyPath(self, key), JSON.stringify(rec));
   return rec;
+}
+function versionInfo(dm, ver, rec) { const i = new Instance(dm, 'DataStoreKeyInfo'); Object.assign(i.props, { CreatedTime: rec.created, UpdatedTime: ver.at, Version: ver.version }); i.record = { userIds: ver.userIds || [], metadata: ver.metadata || {} }; return i; }
+// A store's keys as stored: [name a script sees ("scope/key" for an AllScopes store), record].
+function storeKeys(self) {
+  const st = storage(self.dm), pre = STORE_PREFIX + (self.allScopes ? self.storeName : self.storeId) + '|', out = [];
+  for (const k of st.keys()) {
+    if (!k.startsWith(pre)) continue;
+    const rest = k.slice(pre.length);
+    out.push([self.allScopes ? rest.replace('|', '/') : rest, JSON.parse(st.get(k))]);
+  }
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
+// The Pages of DataStore listings: items a page at a time, with a Cursor that a later call can start from.
+function cursorPages(dm, cls, items, size, cursor) {
+  const at = Math.max(0, Math.min(items.length, parseInt(cursor, 10) || 0)), p = new Instance(dm, cls);
+  Object.assign(p, { items, size, at });
+  p.props.IsFinished = at + size >= items.length; p.props.Cursor = p.props.IsFinished ? '' : String(at + size);
+  return p;
 }
 defineClass('DataStoreService', 'Instance', {
   creatable: false, service: true,
@@ -3654,6 +3772,20 @@ defineClass('DataStoreService', 'Instance', {
     GetGlobalDataStore(self) { return [storeOf(self.dm, 'DataStore', '', 'u')]; },
     GetOrderedDataStore(self, name, scope) { return [storeOf(self.dm, 'OrderedDataStore', checkStoreKey(name, 'OrderedDataStore'), scope == null ? 'global' : String(scope))]; },
     GetRequestBudgetForRequestType() { return [1000]; },
+    // ListDataStoresAsync(prefix, pageSize = 32, cursor): the standard data stores "containing at least one object", as
+    // DataStoreInfos (OURS: in name order; a store's times are its keys' earliest creation and latest update).
+    ListDataStoresAsync(self, prefix, pageSize, cursor) {
+      const pre = prefix == null ? '' : String(prefix), n = Math.floor(+pageSize || 0) || 32, st = storage(self.dm), stores = new Map();
+      for (const k of st.keys()) {
+        if (!k.startsWith(STORE_PREFIX + 'DataStore|')) continue;
+        const name = k.slice((STORE_PREFIX + 'DataStore|').length).split('|')[0], r = JSON.parse(st.get(k));
+        if (r.deleted || name === '' || !name.startsWith(pre)) continue;
+        const s0 = stores.get(name) || { created: Infinity, updated: 0 };
+        stores.set(name, { created: Math.min(s0.created, r.created), updated: Math.max(s0.updated, r.updated) });
+      }
+      const infos = [...stores].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([name, t]) => { const i = new Instance(self.dm, 'DataStoreInfo'); Object.assign(i.props, { DataStoreName: name, CreatedTime: t.created, UpdatedTime: t.updated }); return i; });
+      return self.dm.defer(self, [cursorPages(self.dm, 'DataStoreListingPages', infos, n, cursor)]);
+    },
   },
 });
 defineClass('GlobalDataStore', 'Instance', {
@@ -3677,13 +3809,70 @@ defineClass('GlobalDataStore', 'Instance', {
     },
     RemoveAsync(self, key) {
       const k = checkStoreKey(key), rec = recordOf(self, k);
-      storage(self.dm).remove(keyPath(self, k));
+      if (rec) { if (self.ClassName === 'OrderedDataStore') storage(self.dm).remove(keyPath(self, k)); else writeRecord(self, k, null, [], {}, true); } // (a DataStore's versions stay)
       return self.dm.defer(self, rec ? [fromJson(rec.v), keyInfo(self.dm, rec)] : [null, null]);
+    },
+    // BatchGetAsync(keys, options): "only supported on OrderedDataStore"; each key there maps to { value = ... }; missing
+    // keys are left out; 1 to 100 keys.
+    BatchGetAsync(self, keys) {
+      if (self.ClassName !== 'OrderedDataStore') throw new Error('BatchGetAsync is only supported on OrderedDataStore');
+      const list = keys instanceof LuaTable ? keys.list() : Array.isArray(keys) ? keys : null;
+      if (!list || list.length < 1 || list.length > 100) throw new Error('BatchGetAsync: keys must be an array of 1 to 100 key names');
+      const out = [];
+      for (const key of list) { const k = checkStoreKey(key), rec = recordOf(self, k); if (rec && rec.v !== null && rec.v !== undefined) out.push([k, new LuaTable([['value', fromJson(rec.v)]])]); }
+      return self.dm.defer(self, [new LuaTable(out)]);
     },
     UpdateAsync() { return []; }, // (luau/lib_callbacks.h: GetAsync, the callback, SetAsync)
   },
 });
-defineClass('DataStore', 'GlobalDataStore', { creatable: false });
+// DataStore's listings and versions (classes/DataStore.yaml): ListKeysAsync(prefix, pageSize = 50, cursor, excludeDeleted)
+// as DataStoreKeys, an AllScopes store's as "scope/key" (OURS: in name order; deleted keys are listed unless excluded,
+// while their versions are kept); GetVersionAsync(key, version); ListVersionsAsync(key, sortDirection, minDate, maxDate,
+// pageSize = 1024) as DataStoreObjectVersionInfos; GetVersionAtTimeAsync(key, timestamp ms): the version current then,
+// nil if none or it was a deletion ("Must be greater than zero. Must not be more than ten minutes in the future").
+defineClass('DataStore', 'GlobalDataStore', {
+  creatable: false,
+  methods: {
+    ListKeysAsync(self, prefix, pageSize, cursor, excludeDeleted) {
+      const pre = prefix == null ? '' : String(prefix), n = Math.floor(+pageSize || 0) || 50;
+      if (n < 1) throw new Error('ListKeysAsync: pageSize must be positive');
+      const keys = storeKeys(self).filter(([k, r]) => k.startsWith(pre) && !(excludeDeleted && r.deleted)).map(([k]) => { const i = new Instance(self.dm, 'DataStoreKey'); i.props.KeyName = k; return i; });
+      return self.dm.defer(self, [cursorPages(self.dm, 'DataStoreKeyPages', keys, n, cursor)]);
+    },
+    GetVersionAsync(self, key, version) {
+      const k = checkStoreKey(key), r = rawRecordOf(self, k), v = versionsOf(r).find(x => x.version === String(version));
+      return self.dm.defer(self, v && !v.deleted ? [fromJson(v.v), versionInfo(self.dm, v, r)] : [null, null]);
+    },
+    ListVersionsAsync(self, key, dir, minDate, maxDate, pageSize) {
+      const k = checkStoreKey(key), r = rawRecordOf(self, k), n = Math.floor(+pageSize || 0) || 1024, lo = +minDate || 0, hi = +maxDate || 0;
+      let vs = versionsOf(r).filter(v => (!lo || v.at >= lo) && (!hi || v.at <= hi));
+      if (enumName(dir) === 'Descending') vs = vs.reverse();
+      const infos = vs.map(v => { const i = new Instance(self.dm, 'DataStoreObjectVersionInfo'); Object.assign(i.props, { CreatedTime: v.at, IsDeleted: !!v.deleted, Version: v.version }); return i; });
+      return self.dm.defer(self, [cursorPages(self.dm, 'DataStoreVersionPages', infos, n, null)]);
+    },
+    GetVersionAtTimeAsync(self, key, timestamp) {
+      const k = checkStoreKey(key), t = +timestamp;
+      if (!(t > 0)) throw new Error('GetVersionAtTimeAsync: timestamp must be greater than zero');
+      if (t > Date.now() + 600000) throw new Error('GetVersionAtTimeAsync: timestamp must not be more than ten minutes in the future');
+      const r = rawRecordOf(self, k), v = versionsOf(r).filter(x => x.at <= t).pop();
+      return self.dm.defer(self, v && !v.deleted ? [fromJson(v.v), versionInfo(self.dm, v, r)] : [null, null]);
+    },
+  },
+});
+// The listings' Pages: items a page at a time (StandardPages'), with a Cursor to start a later listing from.
+defineClass('DataStoreKeyPages', 'Pages', { creatable: false, props: { Cursor: ['string', ''] }, methods: {
+  GetCurrentPage(self) { return [(self.items || []).slice(self.at, self.at + self.size)]; },
+  AdvanceToNextPageAsync(self) {
+    if (self.props.IsFinished) throw new Error('Cannot advance: no more pages');
+    self.at += self.size; self.props.IsFinished = self.at + self.size >= self.items.length; self.props.Cursor = self.props.IsFinished ? '' : String(self.at + self.size);
+    return self.dm.defer(self, []);
+  },
+} });
+defineClass('DataStoreVersionPages', 'Pages', { creatable: false, methods: CLASSES.DataStoreKeyPages.methods });
+defineClass('DataStoreListingPages', 'Pages', { creatable: false, props: { Cursor: ['string', ''] }, methods: CLASSES.DataStoreKeyPages.methods });
+defineClass('DataStoreKey', 'Instance', { creatable: false, props: { KeyName: ['string', ''] } });
+defineClass('DataStoreObjectVersionInfo', 'Instance', { creatable: false, props: { CreatedTime: ['number', 0], IsDeleted: ['bool', false], Version: ['string', ''] } });
+defineClass('DataStoreInfo', 'Instance', { creatable: false, props: { CreatedTime: ['number', 0], DataStoreName: ['string', ''], UpdatedTime: ['number', 0] } });
 defineClass('OrderedDataStore', 'GlobalDataStore', {
   creatable: false,
   methods: {
@@ -3691,7 +3880,7 @@ defineClass('OrderedDataStore', 'GlobalDataStore', {
       const n = Math.floor(+pageSize || 0);
       if (n < 1 || n > 100) throw new Error('PageSize must be within a predefined range (1 to 100)');
       const pre = STORE_PREFIX + self.storeId + '|', st = storage(self.dm);
-      let rows = st.keys().filter(k => k.startsWith(pre)).map(k => [k.slice(pre.length), JSON.parse(st.get(k)).v]);
+      let rows = st.keys().filter(k => k.startsWith(pre)).map(k => [k.slice(pre.length), JSON.parse(st.get(k))]).filter(([, r]) => !r.deleted).map(([k, r]) => [k, r.v]);
       if (typeof min === 'number') rows = rows.filter(([, v]) => v >= min);
       if (typeof max === 'number') rows = rows.filter(([, v]) => v <= max);
       rows.sort((a, b) => (ascending ? a[1] - b[1] : b[1] - a[1]) || (a[0] < b[0] ? -1 : 1));
@@ -4011,6 +4200,42 @@ defineClass('LogService', 'Instance', {
     Warn(self, msg, ctx) { return logVia(self, 1, msg, ctx); },
     Error(self, msg, ctx) { return logVia(self, 2, msg, ctx); },
     Log(self, type, msg, ctx) { const i = LOG_TYPES.indexOf(enumName(type)); if (i < 0) throw new Error('LogService:Log: messageType must be an Enum.MessageType'); return logVia(self, i, msg, ctx); },
+    GetLogger(self, name) { return [loggerFor(self.dm, null, name)]; },
+    // GetLogHistoryAsync(user): "only available from a participant's client during a Team Test"; there's none here.
+    GetLogHistoryAsync() { throw new Error('GetLogHistoryAsync is only available during a Team Test'); },
+  },
+  events: ['MessageOut'],
+});
+// Logger (classes/Logger.yaml): LogService:GetLogger(name) and Logger:GetLogger(name) give the logger at that dot-joined
+// FullPath (the same one each time); a name must be non-empty, without "." or control characters. Its Output, Info,
+// Warn, Error and Log go where LogService's structured logging goes (the output, GetLogHistory, LogService.MessageOut;
+// templates and context alike), except that Error "does not throw"; then MessageOut(message, messageType, context) fires
+// on it and on each logger above it. OURS: a Logger is an Instance here (Roblox's is an Object), kept for the session;
+// no limit on live loggers or path length.
+function loggerFor(dm, parent, name) {
+  if (typeof name !== 'string' || !name || name.includes('.') || /[\x00-\x1f\x7f]/.test(name)) throw new Error('GetLogger: a logger\'s name must be non-empty, without "." or control characters');
+  const path = (parent ? parent.props.FullPath + '.' : '') + name, reg = dm.loggers || (dm.loggers = new Map());
+  let l = reg.get(path);
+  if (!l) { l = new Instance(dm, 'Logger'); l.props.Name = name; l.props.FullPath = path; l.loggerParent = parent; reg.set(path, l); }
+  return l;
+}
+function loggerLog(self, level, msg, ctx) {
+  if (typeof msg !== 'string') throw new Error('Logger: message must be a string');
+  const c = logContext(ctx), text = renderLog(msg, c);
+  self.dm.emit(text, level, c);
+  for (let l = self; l; l = l.loggerParent) self.dm.fire(l, 'MessageOut', [text, enumItem('MessageType', LOG_TYPES[level]), c ? new LuaTable([...c]) : null]);
+  return [];
+}
+defineClass('Logger', 'Instance', {
+  creatable: false,
+  props: { FullPath: ['string', ''] },
+  methods: {
+    GetLogger(self, name) { return [loggerFor(self.dm, self, name)]; },
+    Output(self, msg, ctx) { return loggerLog(self, 0, msg, ctx); },
+    Info(self, msg, ctx) { return loggerLog(self, 3, msg, ctx); },
+    Warn(self, msg, ctx) { return loggerLog(self, 1, msg, ctx); },
+    Error(self, msg, ctx) { return loggerLog(self, 2, msg, ctx); },
+    Log(self, type, msg, ctx) { const i = LOG_TYPES.indexOf(enumName(type)); if (i < 0) throw new Error('Logger:Log: messageType must be an Enum.MessageType'); return loggerLog(self, i, msg, ctx); },
   },
   events: ['MessageOut'],
 });
@@ -4347,6 +4572,18 @@ defineClass('UnreliableRemoteEvent', 'BaseRemoteEvent');
 defineClass('RemoteFunction', 'Instance', { methods: { InvokeServer() { return []; }, InvokeClient() { return []; } }, callbacks: ['OnServerInvoke', 'OnClientInvoke'] });
 
 // ------------------------------------------------------------------ instances
+// A property's value in a new instance of its class (Instance.new's).
+function propDefault(ty, d) {
+  return ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'Content' ? new ContentV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+}
+// What Instance.new(cls) gives a property (undefined: not one of its properties).
+export function defaultOf(cls, key) {
+  if (key === 'Name') return DEFAULT_NAMES[cls] || cls;
+  for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c.defaults) return c.defaults[key];
+  for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c.props) return propDefault(...c.props[key]);
+  if (key === 'BrickColor' && isA(cls, 'BasePart')) return brickColorOf(defaultOf(cls, 'Color'));
+  return undefined;
+}
 export class Instance {
   constructor(dm, cls) {
     this.dm = dm;
@@ -4355,7 +4592,7 @@ export class Instance {
     this.children = [];
     this.props = {};
     for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
-      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'Content' ? new ContentV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+      for (const [k, [ty, d]] of Object.entries(c.props)) if (!(k in this.props)) this.props[k] = propDefault(ty, d);
     }
     for (let c = CLASSES[cls], seen = new Set(); c; c = CLASSES[c.base]) for (const [k, v] of Object.entries(c.defaults)) if (!seen.has(k)) { seen.add(k); this.props[k] = v; }
     this.props.Name = DEFAULT_NAMES[cls] || cls;
@@ -4391,6 +4628,7 @@ export class DataModel {
     this.byHandle = [null];
     this.tagged = new Map(); // tag -> Set of instances carrying it (in the DataModel or not)
     this.playingSounds = new Set(); // Sounds whose Playing is true (stepSounds)
+    this.collections = new Map(); this.collectionSeq = 0; // (CreateCollection: collectionNew)
     this.playingAudio = new Set(); // AudioPlayers whose IsPlaying is true (stepAudio)
     this.audioSets = { Wire: new Set(), AudioEmitter: new Set(), AudioListener: new Set() }; // (each made, until destroyed)
     this.pendingImpulses = []; // [part, impulse, at | null, angular]: runtime/world.js applies them before physics
@@ -4593,6 +4831,12 @@ export class DataModel {
     if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
     if (inst.ClassName === 'Sound' && key === 'Playing') return this.soundState(inst, !!value);
     if (inst.ClassName === 'Sound' && key === 'TimePosition') inst.startAt = value; // (Play starts from the last TimePosition a script set)
+    // A new Asset isn't ready until it has loaded (runtime/audiograph.js): the old one's buffer, IsReady and TimeLength go.
+    if (inst.ClassName === 'AudioPlayer' && key === 'Asset' && value !== inst.props.Asset) {
+      inst.buf = null; inst.loadingId = null; // (loaded again if it comes back)
+      if (inst.props.IsReady) { inst.props.IsReady = false; this.fire(inst, 'Changed', ['IsReady']); }
+      if (inst.props.TimeLength) { inst.props.TimeLength = 0; this.fire(inst, 'Changed', ['TimeLength']); }
+    }
     // A part's BrickColor sets its Color; naming the BrickColor its Color is already nearest changes
     // nothing, so a custom Color survives props copied one by one (scripts always set: host.newindex).
     if (key === 'BrickColor' && 'Color' in inst.props) { if (!(value instanceof BrickColor) || value === inst.props.BrickColor) return; key = 'Color'; value = value.color; }
@@ -4975,6 +5219,43 @@ export class DataModel {
   }
   inGroup(part, group) { return group == null || this.groups.collides(group, part.props.CollisionGroup || 'Default'); }
   notify(inst, key) { for (const w of this.watchers) w(inst, key); }
+  // An AudioPlayer's Asset decoded (buf) or failed (null): GetWaveformAsync's waiting threads get their samples.
+  waveformReady(a) {
+    const w = a.waveWaiters; a.waveWaiters = null;
+    for (const x of w || []) this.fire(a, x.ev, [waveform(a.buf, x.range, x.n)]);
+  }
+  // CollectionService:CreateCollection's engine half: a compiled query and its root, rescanned only when something a
+  // query can see changed (a parent, a name, tags, attributes, a property it names) or always when it has :in-radius.
+  collectionNew(query, root) {
+    const sel = compileSelector(query);
+    if (!(root instanceof Instance)) throw new Error('CreateCollection: root must be an Instance');
+    if (!this.collectionWatch) this.collectionWatch = this.watch((inst, key) => {
+      const any = key === 'Parent' || key === 'Name' || key === 'Tags' || key === 'Attributes';
+      for (const r of this.collections.values()) if (any || r.sel.props.has(key)) r.dirty = true;
+    });
+    const id = ++this.collectionSeq;
+    this.collections.set(id, { sel, root, dirty: true });
+    return id;
+  }
+  // What the collection's query matches now (tree order), or null when nothing it can see changed since the last scan.
+  collectionScan(id, force = false) {
+    const r = this.collections.get(id);
+    if (!r || (!r.dirty && !r.sel.dynamic && !force)) return null;
+    r.dirty = false;
+    return r.root.destroyed ? [] : queryDescendants(r.root, r.sel, this.selectorEnv());
+  }
+  collectionMatches(id, inst) {
+    const r = this.collections.get(id);
+    return !!r && !r.root.destroyed && inst instanceof Instance && !inst.destroyed && matchesSelector(inst, r.sel, r.root, this.selectorEnv());
+  }
+  // What web/selector.js asks of instances: IsA, a position (:in-radius) and a property's value.
+  selectorEnv() {
+    return this._selEnv || (this._selEnv = {
+      isA,
+      positionOf: i => isA(i.ClassName, 'BasePart') ? i.props.CFrame : isA(i.ClassName, 'Model') ? modelPivot(i) : i.ClassName === 'Attachment' ? this.attachmentWorld(i).WorldCFrame : null,
+      prop: (i, key) => { const k = realKey(i, key); return typeof k === 'string' && k in i.props ? i.props[k] : undefined; },
+    });
+  }
   // Shapecasts' engine half: the moving solid, every queryable part whose box its path's box meets, the nearest contact.
   shapecast(kind, a, b, dir, { root = this.workspace, filter = [], include = false, respectCanCollide = false, group = null } = {}) {
     const len = Math.min(Math.hypot(dir.x, dir.y, dir.z), 15000);
@@ -5365,14 +5646,16 @@ export function propertiesOf(cls) {
 export function methodOf(cls, name) { return lookup(cls, 'methods', name); }
 /** Classes a creator can insert (Studio's Insert Object list): creatable, not services, by name. */
 export function creatableClasses() { return Object.values(CLASSES).filter(c => c.creatable && !c.service).map(c => c.name).sort(); }
-/** A class's members for autocomplete: properties, methods and events, its own first, inherited after. */
+/** A class's members for autocomplete: properties, methods and events, its own first, inherited after (not the engine's
+ *  internal ones, named __...). */
 export function membersOf(cls) {
   const out = { props: [], methods: [], events: [], callbacks: [] }, seen = new Set();
+  const internal = k => k.startsWith('__');
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) {
     for (const k of c.callbacks) if (!seen.has(k)) { seen.add(k); out.callbacks.push({ name: k, owner: c.name }); }
-    for (const [k, [ty]] of Object.entries(c.props)) if (!seen.has(k)) { seen.add(k); out.props.push({ name: k, type: ty, owner: c.name, readOnly: READ_ONLY.has(c.name + '.' + k), own: STUDIO_OWN.has(c.name + '.' + k) }); }
-    for (const [k, fn] of Object.entries(c.methods)) if (!seen.has(k)) { seen.add(k); out.methods.push({ name: k, owner: c.name, params: paramsOf(fn) }); }
-    for (const k of c.events) if (!seen.has(k)) { seen.add(k); out.events.push({ name: k, owner: c.name }); }
+    for (const [k, [ty]] of Object.entries(c.props)) if (!seen.has(k) && !internal(k)) { seen.add(k); out.props.push({ name: k, type: ty, owner: c.name, readOnly: READ_ONLY.has(c.name + '.' + k), own: STUDIO_OWN.has(c.name + '.' + k) }); }
+    for (const [k, fn] of Object.entries(c.methods)) if (!seen.has(k) && !internal(k)) { seen.add(k); out.methods.push({ name: k, owner: c.name, params: paramsOf(fn) }); }
+    for (const k of c.events) if (!seen.has(k) && !internal(k)) { seen.add(k); out.events.push({ name: k, owner: c.name }); }
   }
   return out;
 }
@@ -5393,7 +5676,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 const STUDIO_ONLY = new Set(['Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
-for (const k of ['Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
+for (const k of ['Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host
@@ -5406,6 +5689,12 @@ function realKey(inst, key) {
   const a = lookup(inst.ClassName, 'aliases', key);
   if (a) return a;
   return ALIASES[key] && ALIASES[key] in inst.props ? ALIASES[key] : key;
+}
+// A property's own name for a method taking one by name (an error for a name that isn't one).
+function propertyName(inst, prop, method) {
+  const k = realKey(inst, prop);
+  if (typeof k !== 'string' || !(k in inst.props)) throw new Error(`${method}: ${prop} is not a valid property name.`);
+  return k;
 }
 function typeOf(cls, key) {
   for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (key in c.props) return c.props[key][0];

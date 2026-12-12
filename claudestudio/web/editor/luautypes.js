@@ -114,7 +114,10 @@ function liveTypes(dm, out) {
 export function definitions(libs = {}, opts = {}, dm = null) {
   opts = { instanceProps: 'any', ...opts };
   const out = [];
-  const classes = allClasses(), names = new Set(classes.map(c => c.name)); CLASSES = names;
+  // A type must be declared before one that extends it, whatever order the classes were defined in.
+  const byName = Object.fromEntries(allClasses().map(c => [c.name, c]));
+  const depth = c => { let d = 0; for (let b = byName[c.base]; b; b = byName[b.base]) d++; return d; };
+  const classes = Object.values(byName).sort((a, b) => depth(a) - depth(b)), names = new Set(classes.map(c => c.name)); CLASSES = names;
   for (const [dt, d] of Object.entries(API.dts)) datatypeDecl(dt, d, libs[dt] || [], names, out);
   for (const [dt, d] of Object.entries(API.dts)) if (d.lib) out.push(libraryDecl(dt, (libs[dt] || []).filter(k => !(k in d.p) && !(k in d.m)), d.k));
   out.push('declare extern type EnumItem with', '  Name: string', '  Value: number', '  EnumType: any', 'end');

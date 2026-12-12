@@ -193,8 +193,10 @@ export class LightingController {
       scene.fogColor = new Color3(P.FogColor.r, P.FogColor.g, P.FogColor.b); // sRGB: Babylon's PBR makes it linear itself
     } else scene.fogMode = 0;
 
-    // LightingStyle: Realistic adds ambient occlusion; Soft doesn't.
-    const realistic = P.LightingStyle === 'Realistic';
+    // LightingStyle: Realistic adds ambient occlusion; Soft doesn't. Lighting.AmbientOcclusionIntensity scales it ("0 turns
+    // ambient occlusion off on all devices and 1 applies it fully"; clamped to 0..1).
+    const aoK = Math.min(1, Math.max(0, Number.isFinite(+P.AmbientOcclusionIntensity) ? +P.AmbientOcclusionIntensity : 1));
+    const realistic = P.LightingStyle === 'Realistic' && aoK > 0;
     // (The tier sets its resolution; the lowest tier has none.)
     const ao = tier(this.quality).ssao;
     // Out when Soft, or when the tier changed its resolution (or has none); in when Realistic.
@@ -203,9 +205,10 @@ export class LightingController {
       this.ssao.dispose(); this.ssao = null;
     }
     if (realistic && ao && !this.ssao && this.camera) {
-      this.ssao = createSSAO(scene, [this.camera], { totalStrength: SSAO.totalStrength, radius: SSAO.radiusMetres / 0.28, base: SSAO.base }, ao);
+      this.ssao = createSSAO(scene, [this.camera], { totalStrength: SSAO.totalStrength * aoK, radius: SSAO.radiusMetres / 0.28, base: SSAO.base }, ao);
       this.ssaoRatio = ao;
     }
+    if (this.ssao) this.ssao.totalStrength = SSAO.totalStrength * aoK;
     if (this.post) this.post.update();
   }
 }

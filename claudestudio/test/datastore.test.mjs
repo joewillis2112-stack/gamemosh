@@ -78,5 +78,51 @@ const B = await session();
 B.vm.run('ds2', `task.spawn(function() local s = game:GetService("DataStoreService"):GetDataStore("Players") print("again", s:GetAsync("p1").coins) end)`);
 B.step(20);
 check(B.said('again')[0] === '15', `a new session (as after a reload) reads what the last one saved (${B.said('again')[0]})`);
+// Listings and versions (classes/DataStore.yaml, DataStoreService.yaml, GlobalDataStore.yaml BatchGetAsync).
+const C = await session();
+C.vm.run('ds3', `task.spawn(function()
+  local DSS = game:GetService("DataStoreService")
+  local inv = DSS:GetDataStore("Inventory")
+  for i, k in ipairs({"sword", "shield", "bow", "axe", "spear"}) do inv:SetAsync(k, i) end
+  inv:SetAsync("sword", 10); inv:SetAsync("sword", 11)
+  inv:RemoveAsync("bow")
+  local function names(pages) local r = {} while true do for _, k in ipairs(pages:GetCurrentPage()) do table.insert(r, k.KeyName) end if pages.IsFinished then break end pages:AdvanceToNextPageAsync() end return table.concat(r, ",") end
+  print("keys", names(inv:ListKeysAsync()), "|", names(inv:ListKeysAsync("s")), "|", names(inv:ListKeysAsync(nil, 2)), "|", names(inv:ListKeysAsync(nil, 0, nil, true)))
+  local p = inv:ListKeysAsync(nil, 2); print("cursor", p.Cursor, p.IsFinished, #p:GetCurrentPage(), names(inv:ListKeysAsync(nil, 2, p.Cursor)))
+  local vp = inv:ListVersionsAsync("sword")
+  local vs = {} for _, v in ipairs(vp:GetCurrentPage()) do table.insert(vs, v.Version .. (v.IsDeleted and "x" or "")) end
+  local dv = {} for _, v in ipairs(inv:ListVersionsAsync("sword", Enum.SortDirection.Descending):GetCurrentPage()) do table.insert(dv, v.Version) end
+  local bv = {} for _, v in ipairs(inv:ListVersionsAsync("bow"):GetCurrentPage()) do table.insert(bv, v.Version .. (v.IsDeleted and "x" or "")) end
+  local first = vp:GetCurrentPage()[1]
+  local v1, info1 = inv:GetVersionAsync("sword", first.Version)
+  local vb = inv:GetVersionAsync("bow", "2")
+  print("versions", table.concat(vs, ","), "|", table.concat(dv, ","), "|", table.concat(bv, ","), "|", v1, info1.Version, "|", tostring(vb))
+  local atFirst = inv:GetVersionAtTimeAsync("sword", first.CreatedTime)
+  local atNow = inv:GetVersionAtTimeAsync("sword", DateTime.now().UnixTimestampMillis + 1000)
+  local before = inv:GetVersionAtTimeAsync("sword", 1)
+  print("attime", atFirst, atNow, tostring(before), (pcall(function() inv:GetVersionAtTimeAsync("sword", 0) end)), (pcall(function() inv:GetVersionAtTimeAsync("sword", DateTime.now().UnixTimestampMillis + 3600000) end)))
+  print("removed", tostring(inv:GetAsync("bow")))
+  DSS:GetDataStore("Bank"):SetAsync("x", 1); DSS:GetDataStore("Empty"):SetAsync("y", 1); DSS:GetDataStore("Empty"):RemoveAsync("y"); DSS:GetOrderedDataStore("Ranks"):SetAsync("a", 5)
+  local function stores(pages) local r = {} while true do for _, i in ipairs(pages:GetCurrentPage()) do table.insert(r, i.DataStoreName) end if pages.IsFinished then break end pages:AdvanceToNextPageAsync() end return table.concat(r, ",") end
+  local one = DSS:ListDataStoresAsync():GetCurrentPage()[1]
+  print("stores", stores(DSS:ListDataStoresAsync()), "|", stores(DSS:ListDataStoresAsync("I")), "|", one.ClassName, one.CreatedTime > 0 and one.UpdatedTime >= one.CreatedTime)
+  local ranks = DSS:GetOrderedDataStore("Ranks"); ranks:SetAsync("b", 7)
+  local got = ranks:BatchGetAsync({"a", "b", "nope"})
+  print("batch", got.a.value, got.b.value, got.nope, (pcall(function() inv:BatchGetAsync({"sword"}) end)), (pcall(function() ranks:BatchGetAsync({}) end)))
+  local all = DSS:GetDataStore("Inventory", "", (function() local o = Instance.new("DataStoreOptions") o.AllScopes = true return o end)())
+  DSS:GetDataStore("Inventory", "red"):SetAsync("gem", 1)
+  print("allscopes", names(all:ListKeysAsync("red/")), names(all:ListKeysAsync("global/s")))
+end)`);
+C.step(60);
+const cs = C.said;
+check(cs('keys')[0] === 'axe,bow,shield,spear,sword | shield,spear,sword | axe,bow,shield,spear,sword | axe,shield,spear,sword', `ListKeysAsync: every key (a removed one too, unless excluded), by prefix, paged (${cs('keys')[0]})`);
+check(cs('cursor')[0] === '2 false 2 shield,spear,sword', `a page's Cursor starts a later listing from where it left off (${cs('cursor')[0]})`);
+check(cs('versions')[0] === '1,2,3 | 3,2,1 | 1,2x | 1 1 | nil', `ListVersionsAsync ascending and descending; a removal is a deleted version; GetVersionAsync reads an old one; a deleted version reads nil (${cs('versions')[0]})`);
+check(cs('attime')[0] === '1 11 nil false false', `GetVersionAtTimeAsync: the version current then; nil before the first; 0 or an hour ahead is an error (${cs('attime')[0]})`);
+check(cs('removed')[0] === 'nil', 'a removed key reads nil');
+check(cs('stores')[0] === 'Bank,Inventory,Players | Inventory | DataStoreInfo true', `ListDataStoresAsync: standard stores with a live object (Players: the earlier session's, on the same storage) (not an emptied one or an ordered one), by prefix, with times (${cs('stores')[0]})`);
+check(cs('batch')[0] === '5 7 nil false false', `BatchGetAsync on an OrderedDataStore: { value = } per key, missing ones left out; on a DataStore or with no keys, an error (${cs('batch')[0]})`);
+check(cs('allscopes')[0] === 'red/gem global/shield,global/spear,global/sword', `an AllScopes store lists "scope/key" names (${cs('allscopes')[0]})`);
+check(!C.out.some(l => l.startsWith('ERR')), `no script errors (${C.out.filter(l => l.startsWith('ERR')).join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');
 process.exit(fails ? 1 : 0);

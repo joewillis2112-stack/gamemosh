@@ -6,7 +6,7 @@
 // - ClockTime and TimeOfDay are one time; SetMinutesAfterMidnight;
 // - ExposureCompensation in stops; GlobalShadows; environment diffuse vs
 //   specular scales; an Atmosphere's fog (into the sky) replaces FogStart/FogEnd; Bloom follows its effect;
-// - LightingStyle Realistic adds ambient occlusion.
+// - LightingStyle Realistic adds ambient occlusion, scaled by AmbientOcclusionIntensity (0: none).
 // Goldens: the lab at a Baseplate's defaults, Realistic, sunset, night, and flat.
 export default async function (t) {
   const fail = [];
@@ -143,5 +143,9 @@ export default async function (t) {
   await run(`local L = game:GetService("Lighting") L.ClockTime = 14.5 L.GlobalShadows = false L.EnvironmentDiffuseScale = 0 L.EnvironmentSpecularScale = 0 L.Ambient = Color3.fromRGB(150, 150, 150)`);
   await t.frames(3);
   await t.shot('lighting-flat'); await t.golden('lighting-flat');
+  // Lighting.AmbientOcclusionIntensity scales Realistic's ambient occlusion; 0 turns it off (after the goldens).
+  const ao = async v => { await run(`local L = game:GetService("Lighting") L.LightingStyle = Enum.LightingStyle.Realistic L.AmbientOcclusionIntensity = ${v}`); return t.eval(() => { const a = window.studio.lighting.ssao; return a ? a.totalStrength : null; }); };
+  const full = await ao(1), half = await ao(0.5), off = await ao(0), back = await ao(1), over = await ao(3);
+  check(full > 0 && Math.abs(half - full / 2) < 1e-9 && off === null && back === full && over === full, `AmbientOcclusionIntensity: 0.5 halves the occlusion's strength, 0 turns it off, 3 is clamped to 1 (${full} ${half} ${off} ${back} ${over})`);
   if (fail.length) throw new Error(fail.length + ' check(s) failed');
 }

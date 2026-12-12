@@ -149,6 +149,36 @@ print("gain", table.concat(r, " "))`);
 const g = (said('gain')[0] || '').split(' ').map(Number);
 check(Math.abs(g[0] - 1.995) < 0.01 && Math.abs(g[1] - 1) < 0.01 && Math.abs(g[2] - 0.707) < 0.01 && Math.abs(g[3] - 1) < 0.01 && g[4] < 0.01 && Math.abs(g[5] - 0.5) < 0.01, `GetGainAt: a 6 dB Peak at 1 kHz is x2 there and x1 far off; a 12 dB low-pass is -3 dB at its frequency, 1 below, little far above; 24 dB is two (${said('gain')[0]})`);
 
+// GetWaveformAsync on a decoded Asset (a stand-in for the runtime's AudioBuffer: 1 s at 100 Hz sample rate, two channels).
+const settle = () => { for (let i = 0; i < 8; i++) { dm.flushDeferred(); step(1 / 60); } }; // (an Async method's answer resumes its thread)
+const fakeBuf = (fn, sr = 100, len = 100) => { const L = Float32Array.from({ length: len }, (_, i) => fn(i)), R = Float32Array.from(L); return { sampleRate: sr, length: len, duration: len / sr, numberOfChannels: 2, getChannelData: c => (c ? R : L) }; };
+vm.run('wave0', `local w = Instance.new("AudioPlayer"); w.Name = "Wave"; w.Parent = workspace; w.Asset = "../assets/sounds/jump.mp3"
+print("nowave", #w:GetWaveformAsync(NumberRange.new(0, 1), 10))`);
+settle();
+check(said('nowave')[0] === '0', `GetWaveformAsync before anything is loaded: an empty table (${said('nowave')[0]})`);
+const wave = dm.workspace.children.find(c => c.props.Name === 'Wave');
+wave.buf = fakeBuf(i => (i % 10 === 3 ? (i < 50 ? 0.8 : -0.6) : 0.1)); wave.props.IsReady = true; wave.props.TimeLength = 1; wave.loadingId = wave.props.Asset;
+vm.run('wave1', `local w = workspace.Wave
+local a = w:GetWaveformAsync(NumberRange.new(0, 1), 10)
+local b = w:GetWaveformAsync(NumberRange.new(0.5, 1), 5)
+local c = w:GetWaveformAsync(NumberRange.new(0, 1), 200)
+local d = w:GetWaveformAsync(NumberRange.new(2, 3), 4)
+local function s(t) local r = {} for _, v in ipairs(t) do table.insert(r, string.format("%.1f", v)) end return table.concat(r, ",") end
+print("wave", s(a), "|", s(b), "|", #c, "|", #d)`);
+settle();
+check(said('wave')[0] === '0.8,0.8,0.8,0.8,0.8,-0.6,-0.6,-0.6,-0.6,-0.6 | -0.6,-0.6,-0.6,-0.6,-0.6 | 200 | 0', `GetWaveformAsync: each part's loudest moment with its sign, over the range asked; as many as asked; past the end, empty (${said('wave')[0]})`);
+vm.run('wave2', `local w = workspace.Wave; w.Asset = "../assets/sounds/fall_wind.mp3"; print("reset", w.IsReady, w.TimeLength)
+task.spawn(function() local r = w:GetWaveformAsync(NumberRange.new(0, 1), 2) print("waited", #r, string.format("%.1f", r[1] or 9)) end)`);
+settle();
+check(said('reset')[0] === 'false 0', `a new Asset isn't ready: IsReady false, TimeLength 0 until it loads (${said('reset')[0]})`);
+wave.loadingId = wave.props.Asset; // (the runtime starts loading it)
+vm.run('wave3', `task.spawn(function() local r = workspace.Wave:GetWaveformAsync(NumberRange.new(0, 1), 2) print("waited", #r, string.format("%.1f", r[1] or 9)) end)`);
+settle();
+const waitedBefore = said('waited').length;
+wave.buf = fakeBuf(() => 0.5); dm.waveformReady(wave);
+settle();
+check(said('waited').join('|') === '0 9.0|2 0.5' && waitedBefore === 1, `a call while it loads waits for it, then reads it; with nothing loading, empty at once (${said('waited').join('|')})`);
+
 const errs = out.filter(l => l.startsWith('ERR'));
 check(!errs.length, `no script errors (${errs.slice(0, 3).join(' | ')})`);
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
