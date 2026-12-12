@@ -73,6 +73,18 @@ export function segTriDist2(a, b, P) {
   }
   return Math.min(ptTriDist2(a, A, B, C), ptTriDist2(b, A, B, C), segSegDist2(a, b, A, B), segSegDist2(a, b, B, C), segSegDist2(a, b, C, A));
 }
+// Does a triangle (its corners in a box's own axes) meet the box (centred, half sizes h)? No separating axis among the
+// box's three, the triangle's normal and the nine crosses of their edges (Akenine-Möller's triangle-box test).
+function triBox(v0, v1, v2, h) {
+  for (let i = 0; i < 3; i++) if (Math.min(v0[i], v1[i], v2[i]) > h[i] || Math.max(v0[i], v1[i], v2[i]) < -h[i]) return false;
+  const e = [sub3(v1, v0), sub3(v2, v1), sub3(v0, v2)], axes = [[e[0][1] * e[1][2] - e[0][2] * e[1][1], e[0][2] * e[1][0] - e[0][0] * e[1][2], e[0][0] * e[1][1] - e[0][1] * e[1][0]]];
+  for (const d of e) axes.push([0, -d[2], d[1]], [d[2], 0, -d[0]], [-d[1], d[0], 0]);
+  for (const a of axes) {
+    const p0 = dot3(a, v0), p1 = dot3(a, v1), p2 = dot3(a, v2), r = h[0] * Math.abs(a[0]) + h[1] * Math.abs(a[1]) + h[2] * Math.abs(a[2]);
+    if (Math.min(p0, p1, p2) > r || Math.max(p0, p1, p2) < -r) return false;
+  }
+  return true;
+}
 // A ray against a triangle (Moller-Trumbore): { t, normal (the vertex normals blended) } or null.
 function rayTri(o, d, tri) {
   const [A, B, C] = tri.p, e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
@@ -219,6 +231,25 @@ export class Voxels {
         if (segTriDist2(a, b, tri.p) < r2) return true;
       }
     return this.inside(a[0], a[1], a[2]);
+  }
+  /** Does a part (its Shape, CFrame m, Size) touch solid terrain as drawn, grown by skin, or lie inside it? A Ball
+   *  exactly (its diameter the size's least side); any other shape as its box (OURS: a Cylinder's or Wedge's empty
+   *  corners count). Against the mesher's triangles, as capsuleHits. */
+  partHits(shape, m, size, skin = 0) {
+    const c = [m[0], m[1], m[2]];
+    if (shape === 'Ball') return this.capsuleHits(c, c, Math.min(size.x, size.y, size.z) / 2 + skin);
+    const B = this.bounds(), h = [size.x / 2 + skin, size.y / 2 + skin, size.z / 2 + skin], { min, max } = boxBounds(m, { x: h[0] * 2, y: h[1] * 2, z: h[2] * 2 });
+    if (!B || [0, 1, 2].some(i => max[i] < B[0][i] || min[i] > B[1][i])) return false;
+    const lo = [0, 1, 2].map(i => Math.floor(Math.max(min[i], B[0][i]) / CELL)), hi = [0, 1, 2].map(i => Math.floor(Math.min(max[i], B[1][i]) / CELL)), seen = new Set();
+    for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++)
+      for (const tri of this.rayCellTris(i, j, k)) {
+        if (tri.water || seen.has(tri)) continue;
+        seen.add(tri);
+        if (tri.hi[0] < min[0] || tri.lo[0] > max[0] || tri.hi[1] < min[1] || tri.lo[1] > max[1] || tri.hi[2] < min[2] || tri.lo[2] > max[2]) continue;
+        const [P, Q, R] = tri.p;
+        if (triBox(local(m, P[0], P[1], P[2]), local(m, Q[0], Q[1], Q[2]), local(m, R[0], R[1], R[2]), h)) return true;
+      }
+    return this.inside(c[0], c[1], c[2]);
   }
   // The triangles near a cell (every chunk whose mesh can reach it meshed first).
   rayCellTris(i, j, k) {

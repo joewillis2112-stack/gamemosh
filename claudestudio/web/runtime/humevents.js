@@ -4,7 +4,8 @@
 //   entering and leaving a fall, Running(speed over the floor) whenever it changes (including to 0);
 // - Touched / TouchEnded: the body as a capsule from the soles to the top of the head, radius the collision
 //   capsule's plus a 0.15-stud skin, tested exactly against each part's shape (box, ball, cylinder, wedge);
-//   on the part, the root part and the Humanoid, as Roblox fires them.
+//   on the part, the root part and the Humanoid, as Roblox fires them. Terrain too: the same capsule against solid
+//   terrain as drawn (voxels.capsuleHits; OURS: water doesn't touch).
 // - Characters touching characters (their parts aren't the World's): two bodies whose capsules meet touch
 //   root part to root part, so `hit.Parent:FindFirstChildOfClass("Humanoid")` finds the other (OURS: Roblox
 //   fires it per limb).
@@ -70,6 +71,8 @@ export class HumanoidEvents {
       if (inst.isCharacter || inst.props.CanTouch === false || mine(inst)) continue;
       if (capsuleHits(ax, ay, az, ax, by, az, R, e.shape)) now.add(inst);
     }
+    const T = this.world.terrain && this.world.terrain.terrain();
+    if (T && T.voxels && T.props.CanTouch !== false && T.voxels.capsuleHits([ax, ay, az], [ax, by, az], R)) now.add(T);
     for (const o of others) {
       if (!o.char || o.root === root || o.root.destroyed) continue;
       const [bx, oy0, bz, oy1, oR] = HumanoidEvents.capsule(o.char);

@@ -169,6 +169,7 @@ export class TerrainView {
       e.solid = this.mesh('terrain ' + k, m.solid, this.solidMat, t);
       e.solid.receiveShadows = true; this.shadows && this.shadows.addShadowCaster(e.solid);
       e.agg = new PhysicsAggregate(e.solid, PhysicsShapeType.MESH, { mass: 0, friction: FRICTION, restitution: 0 }, this.scene);
+      e.agg.body.csTerrain = t; // (a contact with it is a touch of Terrain: runtime/touches.js)
     }
     if (m.water) { e.water = this.mesh('water ' + k, m.water, this.waterMat, t); e.water.receiveShadows = true; }
     if (e.solid || e.water) this.chunks.set(k, e);

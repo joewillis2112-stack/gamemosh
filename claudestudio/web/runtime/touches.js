@@ -10,7 +10,10 @@
 // so (or one leaves the Workspace).
 // Pairs left out: both anchored (unless one is a held tool's), parts of one assembly, a character's body against its own
 // tool, and a character's body against anything but another character's tool (humevents' pair). With
-// Workspace.TouchesUseCollisionGroups, groups that don't collide don't touch. OURS: Terrain isn't touched yet.
+// Workspace.TouchesUseCollisionGroups, groups that don't collide don't touch.
+// Terrain (a BasePart) touches the same way: a part against solid terrain as drawn (voxels.partHits, grown by the skin;
+// a terrain chunk's Havok contacts count as Terrain's), Touched(Terrain) on the part and Touched(part) on Terrain when a
+// script listens there; a character's body against it is humevents'. OURS: water doesn't touch.
 import { isA } from '../datamodel.js';
 import { solid, solidsOverlap } from '../overlap.js';
 import { characterOf } from './charforces.js';
@@ -86,23 +89,30 @@ export class PartTouches {
     return { ch, tool: false };
   }
 
+  // The Workspace's Terrain, when it can be touched; does a script listen on it?
+  terrain() { const T = this.dm.workspace.children.find(c => c.ClassName === 'Terrain'); return T && T.voxels && T.props.CanTouch !== false ? T : null; }
+  listens(i) { const evs = this.dm.connsOf.get(i); return !!evs && (evs.get('Touched')?.size || 0) + (evs.get('TouchEnded')?.size || 0) > 0; }
+
   update() {
-    const L = this.listeners(), hits = this.hits, ends = this.ends;
+    const L = this.listeners(), hits = this.hits, ends = this.ends, T = this.terrain(), tl = !!T && this.listens(T);
     this.hits = []; this.ends = []; this.bodyParts = null;
     this.last = { hits: hits.length, ends: ends.length }; // (for tests)
-    for (const [p] of this.touching) if (!L.includes(p)) this.touching.delete(p);
+    const isL = new Set(L); if (tl) isL.add(T);
+    for (const [p] of this.touching) if (!isL.has(p)) this.touching.delete(p);
     for (const b of this.watched) if (b._isDisposed) this.watched.delete(b);
-    if (!L.length) return;
+    if (!isL.size) return;
     // Havok's hits this step, as listening part -> parts it struck.
-    const struck = new Map(), isL = new Set(L);
+    const struck = new Map();
     for (const A of L) { const b = this.bodyOf(A); if (b && !this.watched.has(b)) { b.setCollisionCallbackEnabled(true); this.watched.add(b); } }
+    if (tl && this.world && this.world.terrain) for (const e of this.world.terrain.chunks.values()) { const b = e.agg && e.agg.body; if (b && !this.watched.has(b)) { b.setCollisionCallbackEnabled(true); this.watched.add(b); } }
     const strike = (A, B) => { let s = struck.get(A); if (!s) struck.set(A, s = new Set()); s.add(B); };
+    const side = (body, pt) => body.csTerrain ? (body.csTerrain === T ? T : null) : this.nearest(this.partsOfBody(body), pt);
     // Contacts begun this step are kept (body pair -> part pairs) until Havok ends them; those ended this step still count once.
     for (const h of hits) {
       if (!h.p) continue;
       const key = this.pairKey(h.a, h.b);
       for (const [x, y] of [[h.a, h.b], [h.b, h.a]]) {
-        const A = this.nearest(this.partsOfBody(x), h.p), B = this.nearest(this.partsOfBody(y), h.p);
+        const A = side(x, h.p), B = side(y, h.p);
         if (A && B) { let c = this.contacts.get(key); if (!c) { this.contacts.set(key, c = []); c.bodies = [h.a, h.b]; } if (!c.some(([p, q]) => p === A && q === B)) c.push([A, B]); if (isL.has(A)) strike(A, B); }
       }
     }
@@ -117,6 +127,14 @@ export class PartTouches {
     const byPart = new Map(all.map(x => [x.p, x]));
     const W = this.dm.workspace.props, groups = W.TouchesUseCollisionGroups && this.dm.groups;
     const asm = p => this.dm.assemblies ? this.dm.assemblies.assemblyOf(p) : null;
+    // A part against Terrain: not a character's body (humevents'), not an anchored part (Terrain is anchored) unless a
+    // held tool's, its group colliding with Terrain's; Havok's contact, or its shape meeting the drawn surface.
+    const onTerrain = (x, struckT) => {
+      const P = x.p, r = x.role;
+      if ((r.ch && !r.tool) || (P.props.Anchored && !r.tool)) return false;
+      if (groups && !groups.collides(P.props.CollisionGroup || 'Default', T.props.CollisionGroup || 'Default')) return false;
+      return struckT || T.voxels.partHits(shapeOf(P), P.props.CFrame.m, P.props.Size, SKIN);
+    };
     for (const A of L) {
       const a = byPart.get(A);
       if (!a) continue;
@@ -132,10 +150,24 @@ export class PartTouches {
         if (groups && !groups.collides(A.props.CollisionGroup || 'Default', B.props.CollisionGroup || 'Default')) continue;
         if (struckB || solidsOverlap(S, solid(shapeOf(B), B.props.CFrame.m, [B.props.Size.x, B.props.Size.y, B.props.Size.z]), -SKIN)) now.add(B);
       }
+      if (T && onTerrain(a, !!(hit && hit.has(T)))) now.add(T);
       const was = this.touching.get(A) || new Set();
       this.touching.set(A, now);
       for (const B of now) if (!was.has(B)) this.dm.fire(A, 'Touched', [B]);
       for (const B of was) if (!now.has(B) && !A.destroyed) this.dm.fire(A, 'TouchEnded', [B]);
+    }
+    // Terrain listening: every part touching it (only those near its box are tested).
+    if (tl) {
+      const now = new Set(), hit = struck.get(T), TB = T.voxels.bounds();
+      if (TB) for (const x of all) {
+        const struckX = !!(hit && hit.has(x.p));
+        if (!struckX && !meets(x.box, { lo: TB[0], hi: TB[1] })) continue;
+        if (onTerrain(x, struckX)) now.add(x.p);
+      }
+      const was = this.touching.get(T) || new Set();
+      this.touching.set(T, now);
+      for (const B of now) if (!was.has(B)) this.dm.fire(T, 'Touched', [B]);
+      for (const B of was) if (!now.has(B) && !T.destroyed) this.dm.fire(T, 'TouchEnded', [B]);
     }
   }
 }

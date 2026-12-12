@@ -283,6 +283,37 @@ function windingBad({ P, N: Nn, T }) {
   }
   check(sides === 6, `a capsule 0.1 inside its radius of the ball's drawn surface touches it, 0.1 outside doesn't, from each of 6 sides (${sides})`);
   check(b.capsuleHits([0, -2, 0], [0, 2, 0], 1) && !b.capsuleHits([0, 13, 0], [0, 20, 0], 2) && !b.capsuleHits([0, 60, 0], [0, 70, 0], 2), 'a capsule wholly inside the ball touches it; one above it, or outside the terrain\'s box, doesn\'t');
+  // partHits (a part touching Terrain: runtime/touches.js): a turned box against every drawn triangle, clipped to the
+  // box's six faces (another method than the code's separating axes), or its centre inside.
+  const rot = (a, b2, c) => { const [ca, sa, cb, sb, cc, sc] = [Math.cos(a), Math.sin(a), Math.cos(b2), Math.sin(b2), Math.cos(c), Math.sin(c)]; return [cb * cc, -cb * sc, sb, sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb, -ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb]; };
+  const clips = (m, h, tri) => {
+    let poly = tri.map(p => { const d = [p[0] - m[0], p[1] - m[1], p[2] - m[2]]; return [0, 1, 2].map(k => m[3 + k] * d[0] + m[6 + k] * d[1] + m[9 + k] * d[2]); });
+    for (let ax = 0; ax < 3; ax++) for (const s of [1, -1]) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length], dp = s * p[ax] - h[ax], dq = s * q[ax] - h[ax];
+        if (dp <= 0) out.push(p);
+        if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) out.push(p.map((v, k) => v + (q[k] - v) * dp / (dp - dq)));
+      }
+      if (!(poly = out).length) return false;
+    }
+    return true;
+  };
+  let pAgree = 0; const pBoth = [0, 0];
+  for (let n = 0; n < 200; n++) {
+    const m = cf(R() * 14, R() * 14, R() * 14, rot(R() * 3, R() * 3, R() * 3)), size = { x: 0.5 + Math.abs(R()) * 6, y: 0.5 + Math.abs(R()) * 3, z: 0.5 + Math.abs(R()) * 6 }, h = [size.x / 2, size.y / 2, size.z / 2];
+    const want = ballTris.some(t => clips(m, h, t)) || b.inside(m[0], m[1], m[2]), got = b.partHits('Block', m, size);
+    if (got === want) pAgree++; pBoth[got ? 1 : 0]++;
+  }
+  check(pAgree === 200 && pBoth[0] > 40 && pBoth[1] > 40, `a turned box touching the ball: as clipping every drawn triangle says, ${pAgree} of 200 (${pBoth[1]} touching, ${pBoth[0]} clear)`);
+  let pSides = 0;
+  for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    const s0 = 30 - b.raycast(d.map(x => x * 30), d.map(x => -x), 40).t, at = (off, skin) => b.partHits('Block', cf(...d.map(x => x * (s0 + 1 + off))), { x: 2, y: 2, z: 2 }, skin);
+    if (at(-0.1, 0) && !at(0.1, 0) && at(0.1, 0.15)) pSides++;
+  }
+  check(pSides === 6, `a 2-stud box 0.1 into the ball's drawn surface touches it, 0.1 clear doesn't, unless grown by a 0.15 skin, from each of 6 sides (${pSides})`);
+  const top = 30 - b.raycast([0, 30, 0], [0, -1, 0], 40).t, ball = y => b.partHits('Ball', cf(0, y, 0), { x: 2, y: 3, z: 3 });
+  check(b.partHits('Block', cf(0, 0, 0), { x: 1, y: 1, z: 1 }) && !b.partHits('Block', cf(0, 40, 0), { x: 4, y: 4, z: 4 }) && ball(top + 0.9) && !ball(top + 1.1), 'a box wholly inside the ball touches it, one far above doesn\'t; a Ball part is a ball of its least side (2: touching 0.9 above the top, not 1.1)');
 }
 
 if (fail.length) { console.log(fail.length + ' failed'); process.exit(1); }

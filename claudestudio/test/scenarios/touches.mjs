@@ -7,6 +7,8 @@
 // - a part thrown at a wall touches it;
 // - a held tool's Handle in an NPC's body: its Touched names the NPC's part; never its own character's;
 // - the player walking onto a pad: one Touched (its HumanoidRootPart, humevents'), not one per limb.
+// - Terrain: a rock dropped on filled terrain touches it (both ways) and ends when lifted; an anchored post set into it
+//   doesn't; the player landing on it: Humanoid.Touched(Terrain, root) once.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -48,5 +50,21 @@ export default async function (t) {
     local c = game.Players.LocalPlayer.Character c.HumanoidRootPart.CFrame = CFrame.new(-80, 8, -80)`, 60);
   const p3 = said('pad3');
   check(p3.length === 1 && p3[0] === 'HumanoidRootPart', `the player onto a pad: one Touched, from its root (${p3})`);
+  // Terrain: a rock dropped on a filled block of grass, Terrain listening; an anchored post set into it; the player onto it.
+  await run(`local T = workspace.Terrain T:FillBlock(CFrame.new(-140, 4, -140), Vector3.new(24, 8, 24), Enum.Material.Grass)
+    T.Touched:Connect(function(o) print("terr", "touched", o.Name) end) T.TouchEnded:Connect(function(o) print("terr", "ended", o.Name) end)
+    local rock = Instance.new("Part") rock.Name = "Rock" rock.Size = Vector3.new(2, 2, 2) rock.CFrame = CFrame.new(-140, 16, -140)
+    rock.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 100) rock.Parent = workspace
+    rock.Touched:Connect(function(o) print("rock", "touched", o.Name) end) rock.TouchEnded:Connect(function(o) print("rock", "ended", o.Name) end)
+    local post = Instance.new("Part") post.Name = "Post" post.Anchored = true post.Size = Vector3.new(1, 6, 1) post.CFrame = CFrame.new(-132, 7, -132) post.Parent = workspace
+    post.Touched:Connect(function(o) print("post", o.Name) end)`, 90);
+  const rk = said('rock'), tr = said('terr');
+  check(rk.join() === 'touched Terrain' && tr.join() === 'touched Rock', `a rock lands on Terrain: Touched(Terrain) once on it, Touched(Rock) on Terrain (${rk}; ${tr})`);
+  check(!said('post').length, `an anchored post set into Terrain doesn't touch it (${said('post')})`);
+  await run(`workspace.Rock.Anchored = true workspace.Rock.CFrame = CFrame.new(-140, 40, -140)`, 3);
+  check(said('rock').slice(1).join() === 'ended Terrain' && said('terr').slice(1).join() === 'ended Rock', `lifted away: TouchEnded on both (${said('rock').slice(1)}; ${said('terr').slice(1)})`);
+  await run(`local c = game.Players.LocalPlayer.Character c.Humanoid.Touched:Connect(function(o, limb) if o:IsA("Terrain") then print("hum", o.Name, limb.Name) end end)
+    c.HumanoidRootPart.CFrame = CFrame.new(-136, 16, -136)`, 60);
+  check(said('hum').join() === 'Terrain HumanoidRootPart' && said('terr').slice(2).join() === 'touched HumanoidRootPart', `the player onto Terrain: Humanoid.Touched(Terrain, its root) once; Terrain's Touched names the root (${said('hum')}; ${said('terr').slice(2)})`);
   if (fail.length) throw new Error(fail.length + ' failed');
 }
