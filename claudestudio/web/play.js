@@ -38,6 +38,7 @@ import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
 import { Input } from './runtime/input.js';
 import { SoundPlayer } from './runtime/soundplayer.js';
+import { AudioGraph } from './runtime/audiograph.js';
 import { ExplosionDrawing } from './runtime/explosions.js';
 import { Ribbons } from './runtime/ribbons.js';
 import { LegacyEffects } from './runtime/legacyeffects.js';
@@ -290,6 +291,7 @@ async function main() {
   const audio = new Audio();
   await audio.load();
   const soundPlayer = new SoundPlayer(dm, audio); // Sound instances heard (runtime/soundplayer.js)
+  const audioGraph = new AudioGraph(dm, audio, soundPlayer); // the audio API heard: AudioPlayer, Wire, emitters (runtime/audiograph.js)
   const explosions = new ExplosionDrawing(scene, dm, { particles, localLights }); // Explosion fireballs (runtime/explosions.js)
   const ribbons = new Ribbons(scene, dm, { world, particles }); // Beams and Trails (runtime/ribbons.js)
   const legacyEffects = new LegacyEffects(dm, particles); // Fire, Smoke, Sparkles (runtime/legacyeffects.js)
@@ -435,6 +437,7 @@ async function main() {
     highlights.update();
     sounds.update(dt);
     soundPlayer.update();
+    audioGraph.update();
     explosions.update(dt);
     ribbons.update(dt);
     lastBeat = (performance.now() - beat0) / 1000;
@@ -466,7 +469,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

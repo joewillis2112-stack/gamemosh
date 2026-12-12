@@ -210,7 +210,9 @@ end end`);
 // ---------------------------------------------------------------- build
 const docs = {}, sigs = {}, fns = {}, dts = {}, extra = {}, missing = [];
 const addFn = (k, f) => { (fns[k] ||= []).push(f); };
-const put = (k, s) => { if (s) docs[k] = s; else missing.push(k); };
+// A summary the docs no longer have (they trimmed TestService's pages to Enabled, 2026-12) is kept from the last run.
+const before = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')).docs || {} : {}, kept = [];
+const put = (k, s) => { if (s) docs[k] = s; else if (before[k]) { docs[k] = before[k]; kept.push(k); } else missing.push(k); };
 
 // Classes: each class's summary, and each member the engine defines, under the engine's owner.
 for (const c of engineClasses) {
@@ -315,5 +317,6 @@ const json = JSON.stringify(out);
 fs.writeFileSync(OUT, json + '\n');
 const { gzipSync } = await import('node:zlib');
 console.log(`apidocs.json: ${Object.keys(docs).length} summaries, ${Object.keys(sigs).length} member signatures, ${Object.keys(fns).length} functions, ${Object.keys(dts).length} datatypes (${Object.keys(dts).join(' ')}), extra methods ${JSON.stringify(extra)}, ${json.length} bytes (${gzipSync(json).length} gzipped)`);
+if (kept.length) console.log(`kept from the last run, no longer in the docs (${kept.length}): ${kept.join(', ')}`);
 if (missing.length) console.log(`no summary (${missing.length}): ${missing.join(', ')}`);
 }

@@ -84,6 +84,7 @@ run --noshots --phone --scenario test/scenarios/dragdetectors.mjs
 run --noshots --scenario test/scenarios/input.mjs
 run --noshots --phone --scenario test/scenarios/input.mjs
 run --noshots --scenario test/scenarios/sounds.mjs
+run --noshots --scenario test/scenarios/audioapi.mjs
 run --noshots --scenario test/scenarios/renderstep.mjs
 run --noshots --scenario test/scenarios/humstates.mjs
 run --noshots --scenario test/scenarios/impulses.mjs
@@ -222,6 +223,7 @@ timeout 600 node test/constraintdraw.test.mjs | tail -1 | grep -q PASS && echo "
 timeout 600 node test/events.test.mjs | tail -1 | grep -q PASS && echo "events and remotes test PASS" || { echo "FAILED: events and remotes test"; fail=1; }
 timeout 600 node test/tags.test.mjs | tail -1 | grep -q PASS && echo "attributes, tags, Debris and Teams test PASS" || { echo "FAILED: attributes, tags, Debris and Teams test"; fail=1; }
 timeout 600 node test/sound.test.mjs | tail -1 | grep -q PASS && echo "sound clock test PASS" || { echo "FAILED: sound clock test"; fail=1; }
+timeout 600 node test/audioapi.test.mjs | tail -1 | grep -q PASS && echo "audio api test PASS" || { echo "FAILED: audio api test"; fail=1; }
 timeout 600 node test/apibatch.test.mjs | tail -1 | grep -q PASS && echo "HttpService, values, BindToRenderStep, Model box test PASS" || { echo "FAILED: HttpService, values, BindToRenderStep, Model box test"; fail=1; }
 timeout 600 node test/platform.test.mjs | tail -1 | grep -q PASS && echo "platform services test PASS" || { echo "FAILED: platform services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }

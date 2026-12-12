@@ -75,7 +75,7 @@ function reverb(ctx) {
   return n;
 }
 // A stereo impulse: noise decaying to -60 dB at T (at most 10 s kept), sparse at low density, smoothed by diffusion.
-function impulse(ctx, T, density, diffusion) {
+export function impulse(ctx, T, density, diffusion) {
   const rate = ctx.sampleRate, len = Math.max(1, Math.floor(rate * Math.min(T, 10))), buf = ctx.createBuffer(2, len, rate);
   const keep = 0.02 + 0.98 * density, smooth = 0.85 * diffusion;
   for (let ch = 0; ch < 2; ch++) {
@@ -138,7 +138,7 @@ function compressor(ctx) {
   return { input: comp, output: makeup, update };
 }
 
-function distortion(ctx) {
+export function distortion(ctx) {
   const shaper = ctx.createWaveShaper();
   shaper.oversample = '2x';
   let level = -1;
@@ -200,7 +200,7 @@ export function ambientReverb(ctx, name) {
 }
 
 const SWEEP = 0.1; // seconds per sweep of a delay line
-function pitchShift(ctx) {
+export function pitchShift(ctx) {
   const input = ctx.createGain(), output = ctx.createGain(), rate = ctx.sampleRate, n = Math.round(SWEEP * rate);
   // One sweep's ramp (0 to 1) and its fade (sin², so two half a sweep apart add to 1), looped.
   const ramp = ctx.createBuffer(1, n, rate), fade = ctx.createBuffer(1, n, rate), r = ramp.getChannelData(0), f = fade.getChannelData(0);

@@ -266,6 +266,9 @@ export const ENUMS = {
   ExplosionType: { NoCraters: 0, Craters: 1, CratersAndDebris: 1 },
   HumanoidStateType: { FallingDown: 0, Ragdoll: 1, GettingUp: 2, Jumping: 3, Swimming: 4, Freefall: 5, Flying: 6, Landed: 7, Running: 8, RunningNoPhysics: 10, StrafingNoPhysics: 11, Climbing: 12, Seated: 13, PlatformStanding: 14, Dead: 15, Physics: 16, None: 18 },
   RollOffMode: { Inverse: 0, Linear: 1, LinearSquare: 2, InverseTapered: 3 }, ListenerType: { Camera: 0, CFrame: 1, ObjectPosition: 2, ObjectCFrame: 3 },
+  DistanceAttenuationMode: { Custom: 0, InverseTapered: 1, Linear: 2, LinearSquared: 3, Inverse: 4 }, EmitterPositionType: { Parent: 0, Instance: 1 }, ListenerPositionType: { Parent: 0, Instance: 1 },
+  ListenerLocation: { Default: 0, None: 1, Character: 2, Camera: 3 }, AudioWindowSize: { Small: 0, Medium: 1, Large: 2 }, RolloutState: { Default: 0, Disabled: 1, Enabled: 2 },
+  AudioFilterType: { Peak: 0, LowShelf: 1, HighShelf: 2, Lowpass12dB: 3, Lowpass24dB: 4, Lowpass48dB: 5, Highpass12dB: 6, Highpass24dB: 7, Highpass48dB: 8, Bandpass: 9, Notch: 10, Lowpass6dB: 11 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
 export class EnumItem { constructor(type, name, value) { this.type = type; this.name = name; this.value = value; } }
@@ -511,6 +514,7 @@ defineClass('RunService', 'Instance', {
 // first cycle; a cycle with Reverses is there and back; tweens step once per
 // frame just before physics, so physics sees where a tween put a part.
 const enumName = v => v instanceof EnumItem ? v.name : v;
+export const enumNameOf = enumName;
 defineClass('TweenBase', 'Instance', {
   creatable: false,
   props: { PlaybackState: ['Enum.PlaybackState', 'Begin'] },
@@ -3399,8 +3403,11 @@ defineClass('SoundService', 'Instance', {
   // ListenerType, ListenerCFrame, ListenerObject: the listener SetListener sets and GetListener gives (one state;
   // runtime/soundplayer.js hears from it).
   props: { RolloffScale: ['number', 1], DistanceFactor: ['number', 3.33], DopplerScale: ['number', 1], AmbientReverb: ['Enum.ReverbType', 'NoReverb'], RespectFilteringEnabled: ['bool', false],
-    ListenerType: ['Enum.ListenerType', 'Camera'], ListenerCFrame: ['CFrame'], ListenerObject: ['Instance', null] },
+    ListenerType: ['Enum.ListenerType', 'Camera'], ListenerCFrame: ['CFrame'], ListenerObject: ['Instance', null],
+    DefaultListenerLocation: ['Enum.ListenerLocation', 'Default'], CharacterSoundsUseNewApi: ['Enum.RolloutState', 'Default'] },
   methods: {
+    // "increases as the audio engine produces output", from an arbitrary start: the DataModel's clock here (OURS).
+    GetMixerTime(self) { return [self.dm.mixerTime()]; },
     // "Plays a copy of a Sound locally": its Volume, TimePosition and PlaybackSpeed, heard once (not Looped).
     PlayLocalSound(self, sound) { if (sound instanceof Instance && sound.ClassName === 'Sound' && self.dm.hooks.sound) self.dm.hooks.sound.oneShot(sound); return []; },
     GetListener(self) { const t = enumName(self.props.ListenerType) || 'Camera'; return [enumItem('ListenerType', t), t === 'CFrame' ? self.props.ListenerCFrame : t === 'Camera' ? null : self.props.ListenerObject]; },
@@ -3413,6 +3420,124 @@ defineClass('SoundService', 'Instance', {
     },
   },
 });
+// The audio API (mashup-research/ROBLOX_AUDIO_API_2026-12-12.md; classes/Audio*.yaml, Wire.yaml; defaults: the API dump's).
+// Audio instances are joined by Wires into a graph that runtime/audiograph.js plays through Web Audio. Each class has its
+// pins (AUDIO_PINS: what Wire.SourceName and TargetName may name), GetConnectedWires(pin), GetInputPins, GetOutputPins
+// and WiringChanged(connected, pin, wire, otherInstance). A Wire is Connected when its four properties are set, both
+// pins exist and it closes no loop (DataModel.rewire; OURS: a destroyed endpoint counts as unset, and of two wires that
+// would close a loop the one connected first stays). Effects pass their stream unchanged when Bypass is true.
+// AudioPlayer keeps a clock like Sound's (DataModel.stepAudio): Play goes on "from wherever its TimePosition is", Stop
+// leaves it where it is; PlaybackRegion and LoopRegion always apply; Looped on each wrap, Ended at the end (then OURS:
+// TimePosition back to the region's start, so Play plays it again). Play(atTime) and Stop(atTime) wait for
+// SoundService:GetMixerTime() to reach atTime (OURS: to the frame) and return an id that Cancel(id) can take back.
+// Emitters and listeners: audibility from both ends' distance and angle curves (DataModel.audibility).
+const AUDIO_PINS = {};
+const WIRABLE = {
+  GetConnectedWires(self, pin) { return [self.dm.wiresAt(self, String(pin))]; },
+  GetInputPins(self) { return [AUDIO_PINS[self.ClassName][0].slice()]; },
+  GetOutputPins(self) { return [AUDIO_PINS[self.ClassName][1].slice()]; },
+};
+export const audioPins = cls => AUDIO_PINS[cls] || null;
+function defineAudio(name, { inputs = ['Input'], outputs = ['Output'], props = {}, methods = {}, events = [], effect = true } = {}) {
+  AUDIO_PINS[name] = [inputs, outputs];
+  defineClass(name, 'Instance', { props: effect ? { Bypass: ['bool', false], ...props } : props, methods: { ...WIRABLE, ...methods }, events: ['WiringChanged', ...events] });
+}
+defineClass('Wire', 'Instance', { props: { Connected: ['bool', false], SourceInstance: ['Instance', null], SourceName: ['string', 'Output'], TargetInstance: ['Instance', null], TargetName: ['string', 'Input'] } });
+const audioCurve = (t, max) => { // a script's {[key] = volume} table -> sorted [key, volume] points (at most 400)
+  if (t == null) return [];
+  if (!(t instanceof LuaTable)) throw new Error('Unable to cast value to Dictionary');
+  const pts = t.entries.filter(([k, v]) => typeof k === 'number' && typeof v === 'number' && k >= 0 && k <= max).map(([k, v]) => [k, Math.min(1, Math.max(0, v))]).sort((a, b) => a[0] - b[0]);
+  if (pts.length > 400) throw new Error('Curves can contain at most 400 points');
+  return pts;
+};
+const curveMethods = {
+  GetDistanceAttenuation(self) { return [new LuaTable((self.distCurve || []).map(p => p.slice()))]; },
+  SetDistanceAttenuation(self, t) { self.distCurve = audioCurve(t, Infinity); self.dm.notify(self, 'Attenuation'); return []; },
+  GetAngleAttenuation(self) { return [new LuaTable((self.angleCurve || []).map(p => p.slice()))]; },
+  SetAngleAttenuation(self, t) { self.angleCurve = audioCurve(t, 180); self.dm.notify(self, 'Attenuation'); return []; },
+  GetWorldCFrame(self) { return [self.dm.audioCFrame(self) || new CF()]; },
+};
+const SPATIAL = { AudioInteractionGroup: ['string', ''], AcousticSimulationEnabled: ['bool', true], OcclusionEnabled: ['Enum.RolloutState', 'Default'], DiffractionEnabled: ['Enum.RolloutState', 'Default'], ReverbEnabled: ['Enum.RolloutState', 'Default'], PositionInstance: ['Instance', null] };
+const interacting = (self, other) => [...self.dm.audioSets[other]].filter(i => !i.destroyed && self.dm.inGame(i) && i.props.AudioInteractionGroup === self.props.AudioInteractionGroup);
+defineAudio('AudioPlayer', { inputs: [], effect: false,
+  props: { Asset: ['string', ''], AutoLoad: ['bool', true], AutoPlay: ['bool', false], IsPlaying: ['bool', false], IsReady: ['bool', false], Looping: ['bool', false],
+    LoopRegion: ['NumberRange', '0 60000'], PlaybackRegion: ['NumberRange', '0 60000'], PlaybackSpeed: ['number', 1], TimeLength: ['number', 0], TimePosition: ['number', 0], Volume: ['number', 1] },
+  methods: {
+    Play(self, at) { if (typeof at === 'number') return [self.dm.audioSchedule(self, 'play', at)]; self.dm.audioState(self, true); return []; },
+    Stop(self, at) { if (typeof at === 'number') return [self.dm.audioSchedule(self, 'stop', at)]; self.dm.audioState(self, false); return []; },
+    Cancel(self, id) { const q = self.dm.audioActions || [], i = q.findIndex(a => a.id === id && a.player === self); if (i < 0) return [false]; q.splice(i, 1); return [true]; },
+  },
+  events: ['Ended', 'Looped'] });
+defineAudio('AudioDeviceOutput', { outputs: [], effect: false, props: { Player: ['Instance', null] } });
+defineAudio('AudioEmitter', { outputs: [], effect: false,
+  props: { ...SPATIAL, DistanceAttenuationMode: ['Enum.DistanceAttenuationMode', 'Custom'], DistanceAttenuationBounds: ['NumberRange', '4 10000'], PositionType: ['Enum.EmitterPositionType', 'Parent'] },
+  methods: { ...curveMethods, GetAudibilityFor(self, l) { return [l instanceof Instance && l.ClassName === 'AudioListener' ? self.dm.audibility(self, l) : 0]; }, GetInteractingListeners(self) { return [interacting(self, 'AudioListener')]; } } });
+defineAudio('AudioListener', { inputs: [], effect: false,
+  props: { ...SPATIAL, PositionType: ['Enum.ListenerPositionType', 'Parent'] },
+  methods: { ...curveMethods, GetAudibilityFor(self, e) { return [e instanceof Instance && e.ClassName === 'AudioEmitter' ? self.dm.audibility(e, self) : 0]; }, GetInteractingEmitters(self) { return [interacting(self, 'AudioEmitter')]; } } });
+defineAudio('AudioFader', { props: { Volume: ['number', 1] } });
+defineAudio('AudioEqualizer', { props: { Editor: ['bool', false], HighGain: ['number', 0], LowGain: ['number', 0], MidGain: ['number', 0], MidRange: ['NumberRange', '400 4000'] } });
+defineAudio('AudioFilter', { props: { Editor: ['bool', false], FilterType: ['Enum.AudioFilterType', 'Peak'], Frequency: ['number', 2000], Gain: ['number', 0], Q: ['number', 0.707] },
+  methods: { GetGainAt(self, f) { return [filterGainAt(self.props, +f || 0)]; } } });
+defineAudio('AudioEcho', { props: { DelayTime: ['number', 1], DryLevel: ['number', 0], Feedback: ['number', 0.5], RampTime: ['number', 0], WetLevel: ['number', 0] }, methods: { Reset(self) { self.dm.notify(self, 'Reset'); return []; } } });
+defineAudio('AudioReverb', { props: { DecayRatio: ['number', 0.5], DecayTime: ['number', 1.5], Density: ['number', 1], Diffusion: ['number', 1], DryLevel: ['number', 0], EarlyDelayTime: ['number', 0.02],
+  HighCutFrequency: ['number', 20000], LateDelayTime: ['number', 0.04], LowShelfFrequency: ['number', 250], LowShelfGain: ['number', 0], ReferenceFrequency: ['number', 5000], WetLevel: ['number', -6] }, methods: { Reset(self) { self.dm.notify(self, 'Reset'); return []; } } });
+defineAudio('AudioCompressor', { inputs: ['Input', 'Sidechain'], props: { Attack: ['number', 0.1], Editor: ['bool', false], MakeupGain: ['number', 0], Ratio: ['number', 40], Release: ['number', 0.1], Threshold: ['number', -40] } });
+defineAudio('AudioDistortion', { props: { Level: ['number', 0.5] } });
+defineAudio('AudioChorus', { props: { Depth: ['number', 0.45], Mix: ['number', 0.85], Rate: ['number', 5] } });
+defineAudio('AudioFlanger', { props: { Depth: ['number', 0.45], Mix: ['number', 0.85], Rate: ['number', 5] } });
+defineAudio('AudioPitchShifter', { props: { Pitch: ['number', 1.25], WindowSize: ['Enum.AudioWindowSize', 'Medium'] } });
+defineAudio('AudioTremolo', { props: { Depth: ['number', 1], Duty: ['number', 0.5], Frequency: ['number', 5], Shape: ['number', 0], Skew: ['number', 0], Square: ['number', 0] } });
+defineAudio('AudioLimiter', { props: { Editor: ['bool', false], MaxLevel: ['number', 0], Release: ['number', 0.01] } });
+defineAudio('AudioGate', { props: { Attack: ['number', 0.01], Release: ['number', 0.1], Threshold: ['NumberRange', '-36 -24'] }, methods: { Reset(self) { self.dm.notify(self, 'Reset'); return []; } } });
+// AudioAnalyzer: RmsLevel and PeakLevel of the last buffer (runtime/audiograph.js writes them; no Changed events) and
+// GetSpectrum (its levels, 0 to 24,000 Hz; none when SpectrumEnabled is false). Its Output passes the stream on.
+defineAudio('AudioAnalyzer', { effect: false, props: { PeakLevel: ['number', 0], RmsLevel: ['number', 0], SpectrumEnabled: ['bool', true], WindowSize: ['Enum.AudioWindowSize', 'Medium'] },
+  methods: { GetSpectrum(self) { return [self.props.SpectrumEnabled && self.spectrum ? Array.from(self.spectrum) : []]; } } });
+// AudioFilter:GetGainAt: the filter's gain at a frequency, as a factor (the response of RBJ's biquads, a 48 kHz mixer;
+// the 24 and 48 dB slopes cascade 2 and 4 of them, 6 dB one first-order stage: OURS, as runtime/audiograph.js builds it).
+export function filterGainAt(P, f) {
+  const fs = 48000, f0 = Math.min(Math.max(+P.Frequency || 2000, 20), 22000), Q = Math.min(Math.max(+P.Q || 0.707, 0.1), 10), dB = Math.min(Math.max(+P.Gain || 0, -30), 30);
+  const t = enumName(P.FilterType) || 'Peak', w0 = 2 * Math.PI * f0 / fs, cw = Math.cos(w0), sw = Math.sin(w0), A = Math.pow(10, dB / 40), al = sw / (2 * Q);
+  const mag = ([b0, b1, b2, a0, a1, a2]) => { const w = 2 * Math.PI * f / fs, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = a0 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2); return Math.hypot(nr, ni) / Math.hypot(dr, di); };
+  const lp = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + al, -2 * cw, 1 - al], hp = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al];
+  const sa = 2 * Math.sqrt(A) * sw / (2 * 0.7071);
+  switch (t) {
+    case 'Peak': return mag([1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A]);
+    case 'LowShelf': return mag([A * ((A + 1) - (A - 1) * cw + sa), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sa), (A + 1) + (A - 1) * cw + sa, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sa]);
+    case 'HighShelf': return mag([A * ((A + 1) + (A - 1) * cw + sa), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sa), (A + 1) - (A - 1) * cw + sa, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sa]);
+    case 'Lowpass6dB': { const k = Math.tan(w0 / 2); return mag([k, k, 0, 1 + k, k - 1, 0]); }
+    case 'Lowpass12dB': return mag(lp);
+    case 'Lowpass24dB': return mag(lp) ** 2;
+    case 'Lowpass48dB': return mag(lp) ** 4;
+    case 'Highpass12dB': return mag(hp);
+    case 'Highpass24dB': return mag(hp) ** 2;
+    case 'Highpass48dB': return mag(hp) ** 4;
+    case 'Bandpass': return mag([al, 0, -al, 1 + al, -2 * cw, 1 - al]);
+    case 'Notch': return mag([1, -2 * cw, 1, 1 + al, -2 * cw, 1 - al]);
+  }
+  return 1;
+}
+// A volume-over-key curve read as the docs say: linear between the points either side, the end values beyond them.
+export function curveAt(pts, x) {
+  if (!pts.length) return null;
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1; }
+  return pts[pts.length - 1][1];
+}
+// An emitter's distance roll-off (Enum.DistanceAttenuationMode over DistanceAttenuationBounds; Custom: its curve, and
+// with none "the inverse-square law", the bounds unused: (4 / d)² past 4 studs, UNSURE: the docs give no reference
+// distance; 4 is the bounds' default minimum).
+const INVERSE_SQUARE_REF = 4;
+export function emitterRolloff(P, curve, d) {
+  const mode = enumName(P.DistanceAttenuationMode) || 'Custom', B = P.DistanceAttenuationBounds, min = Math.max(0, B ? B.min : 4), max = Math.max(min, B ? B.max : 10000);
+  if (mode === 'Custom') { const c = curveAt(curve || [], d); return c !== null ? c : d <= INVERSE_SQUARE_REF ? 1 : (INVERSE_SQUARE_REF / d) ** 2; }
+  if (d <= min) return 1;
+  if (d >= max) return 0;
+  const lin = (max - d) / Math.max(1e-6, max - min), inv = min / d;
+  return mode === 'Linear' ? lin : mode === 'LinearSquared' ? lin * lin : mode === 'Inverse' ? inv : Math.min(inv, lin * lin); // (InverseTapered: the lesser, as Sound's)
+}
 // How loud a sound under a part or attachment is at `dist` studs (Enum.RollOffMode): Inverse "RollOffMinDistance /
 // distance" (with SoundService.RolloffScale: min / (min + scale (d - min)), FMOD's form, OURS); Linear between the
 // two distances (the docs print "(max / distance) / (max - min)", which isn't 1 at min: read as (max - d) / (max - min),
@@ -4238,6 +4363,7 @@ export class Instance {
     if (cls === 'BodyColors') for (const k of BODY_BRICK) Object.defineProperty(this.props, k, { enumerable: true, configurable: true, get() { return brickColorOf(this[k + '3']); }, set(v) { if (v instanceof BrickColor) this[k + '3'] = v.color; } });
     if (cls === 'Terrain') this.voxels = new Voxels();
     this.handle = dm.register(this);
+    if (dm.audioSets && dm.audioSets[cls]) dm.audioSets[cls].add(this);
   }
   get Name() { return this.props.Name; }
 }
@@ -4248,7 +4374,7 @@ export class Instance {
 const CONTENT_VIEWS = {
   Beam: { TextureContent: 'Texture' }, Trail: { TextureContent: 'Texture' }, ParticleEmitter: { TextureContent: 'Texture' },
   Pants: { PantsTemplateContent: 'PantsTemplate' }, Shirt: { ShirtTemplateContent: 'ShirtTemplate' }, ShirtGraphic: { TextureContent: 'Graphic' },
-  ClickDetector: { CursorIconContent: 'CursorIcon' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' },
+  ClickDetector: { CursorIconContent: 'CursorIcon' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' }, AudioPlayer: { AudioContent: 'Asset' },
   FileMesh: { MeshContent: 'MeshId', TextureContent: 'TextureId' }, MeshPart: { MeshContent: 'MeshId', TextureContent: 'TextureID' },
   Decal: { TextureContent: 'Texture', ColorMapContent: 'Texture', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' }, ImageLabel: { ImageContent: 'Image' }, ImageButton: { ImageContent: 'Image', HoverImageContent: 'HoverImage', PressedImageContent: 'PressedImage' },
   ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
@@ -4265,6 +4391,8 @@ export class DataModel {
     this.byHandle = [null];
     this.tagged = new Map(); // tag -> Set of instances carrying it (in the DataModel or not)
     this.playingSounds = new Set(); // Sounds whose Playing is true (stepSounds)
+    this.playingAudio = new Set(); // AudioPlayers whose IsPlaying is true (stepAudio)
+    this.audioSets = { Wire: new Set(), AudioEmitter: new Set(), AudioListener: new Set() }; // (each made, until destroyed)
     this.pendingImpulses = []; // [part, impulse, at | null, angular]: runtime/world.js applies them before physics
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
@@ -4414,6 +4542,7 @@ export class DataModel {
     if (isIn !== wasIn) {
       if (this.tagged.size > 0) this.taggedMoved(inst, isIn);
       if (!isIn) this.soundsLeft(inst);
+      else this.audioEntered(inst);
     }
     if (inst.ClassName === 'Explosion' && !inst.went && p && isDescendant(inst, this.workspace)) (this.explosions || (this.explosions = [])).push(inst);
     if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
@@ -4428,10 +4557,15 @@ export class DataModel {
   destroy(inst) {
     if (inst.destroyed) return;
     if (inst.ClassName === 'Sound') this.playingSounds.delete(inst); // (stops; no Stopped)
+    if (inst.ClassName === 'AudioPlayer') this.playingAudio.delete(inst);
+    const rewires = this.audioSets.Wire.size > 0;
     this.fire(inst, 'Destroying', []);
+    this.destroyDepth = (this.destroyDepth || 0) + 1;
     for (const c of inst.children.slice()) this.destroy(c);
+    this.destroyDepth--;
     this.setParent(inst, null);
     inst.destroyed = true;
+    if (rewires && !this.destroyDepth) this.rewire(); // (a wire, or an end of one, gone)
     if (this.onDestroy) this.onDestroy(inst); // (web/luau.js: a script's run stops)
     // Its connections end (Roblox: Connected becomes false); their Luau refs are released by the binding.
     const gone = [];
@@ -4555,6 +4689,7 @@ export class DataModel {
     if (isA(inst.ClassName, 'ValueBase')) { if (key === 'Value') this.fire(inst, 'Changed', [value]); }
     else this.fire(inst, 'Changed', [key]);
     if ((key === 'Text' || key === 'RichText') && 'ContentText' in inst.props) this.syncContentText(inst);
+    if (inst.ClassName === 'Wire' && key !== 'Name') this.rewire();
   }
   syncContentText(inst) {
     const ct = contentText(inst.props.Text, inst.props.RichText);
@@ -4936,6 +5071,110 @@ export class DataModel {
     }
   }
 
+  // ---- the audio API (AudioPlayer and the rest, above): wires, AudioPlayer clocks, audibility
+  mixerTime() { return 1000 + (this.clock || 0); }
+  audioState(a, playing) {
+    const P = a.props;
+    if (playing) { const R = P.PlaybackRegion; if (R && P.TimePosition < Math.max(0, R.min)) { P.TimePosition = Math.max(0, R.min); this.fire(a, 'Changed', ['TimePosition']); } }
+    if (playing) this.playingAudio.add(a); else this.playingAudio.delete(a);
+    if (P.IsPlaying !== playing) { P.IsPlaying = playing; this.fire(a, 'Changed', ['IsPlaying']); }
+    this.notify(a, 'Playback');
+  }
+  audioSchedule(a, kind, at) {
+    const id = this.nextAudioAction = (this.nextAudioAction || 0) + 1;
+    (this.audioActions || (this.audioActions = [])).push({ id, player: a, kind, at });
+    return id;
+  }
+  runAudioActions() {
+    const now = this.mixerTime();
+    this.audioActions = this.audioActions.filter(x => {
+      if (x.at > now) return true;
+      if (!x.player.destroyed) this.audioState(x.player, x.kind === 'play');
+      return false;
+    });
+  }
+  // An AudioPlayer entering the DataModel for the first time with AutoPlay plays.
+  audioEntered(root) {
+    const walk = i => { if (i.ClassName === 'AudioPlayer' && !i.everIn) { i.everIn = true; if (i.props.AutoPlay) this.audioState(i, true); } i.children.forEach(walk); };
+    walk(root);
+  }
+  stepAudio(dt) {
+    for (const a of this.playingAudio) {
+      if (a.destroyed) { this.playingAudio.delete(a); continue; }
+      const P = a.props, len = P.TimeLength;
+      if (!P.IsReady || !(len > 0) || !this.inGame(a)) continue; // (waits until it's loaded and in the game)
+      const R = P.PlaybackRegion, L = P.LoopRegion, start = Math.max(0, R.min), end = Math.min(len, R.max);
+      const ls = Math.max(start, L.min), le = Math.min(end, L.max);
+      let tp = Math.max(P.TimePosition, start) + dt * Math.min(20, Math.max(0, P.PlaybackSpeed));
+      if (P.Looping && tp >= le && le > ls) {
+        while (tp >= le) tp -= le - ls;
+        P.TimePosition = tp;
+        this.fire(a, 'Looped', []);
+      } else if (!P.Looping && tp >= end) {
+        P.TimePosition = start; this.fire(a, 'Changed', ['TimePosition']);
+        this.audioState(a, false);
+        this.fire(a, 'Ended', []);
+      } else P.TimePosition = tp;
+    }
+  }
+  /** Wires connected at an instance's pin. */
+  wiresAt(inst, pin) {
+    const out = [];
+    for (const w of this.audioSets.Wire) if (w.linked && ((w.linked.src === inst && w.linked.sn === pin) || (w.linked.tgt === inst && w.linked.tn === pin))) out.push(w);
+    return out;
+  }
+  // Which wires are Connected (Wire, above): those set to existing pins, in the order they connected, each refused if it
+  // would close a loop. Each change fires Changed and both ends' WiringChanged (disconnections first).
+  rewire() {
+    const W = this.audioSets.Wire, ok = w => {
+      const P = w.props, S = P.SourceInstance, T = P.TargetInstance;
+      if (w.destroyed || !S || !T || S.destroyed || T.destroyed || S === T) return null;
+      const ps = AUDIO_PINS[S.ClassName], pt = AUDIO_PINS[T.ClassName];
+      if (!ps || !pt || !ps[1].includes(P.SourceName) || !pt[0].includes(P.TargetName)) return null;
+      return { src: S, sn: P.SourceName, tgt: T, tn: P.TargetName };
+    };
+    const order = [...W].filter(w => w.linked).sort((a, b) => a.linkedAt - b.linkedAt).concat([...W].filter(w => !w.linked));
+    const next = new Map(), edges = new Map(), reaches = (from, to) => { const seen = new Set([from]), st = [from]; while (st.length) { const x = st.pop(); if (x === to) return true; for (const y of edges.get(x) || []) if (!seen.has(y)) { seen.add(y); st.push(y); } } return false; };
+    for (const w of order) {
+      const l = ok(w);
+      if (!l || reaches(l.tgt, l.src)) continue;
+      const same = w.linked && w.linked.src === l.src && w.linked.sn === l.sn && w.linked.tgt === l.tgt && w.linked.tn === l.tn;
+      next.set(w, same ? w.linked : l);
+      (edges.get(l.src) || edges.set(l.src, []).get(l.src)).push(l.tgt);
+    }
+    const off = [], on = [];
+    for (const w of order) { const n = next.get(w) || null; if (n === w.linked) continue; if (w.linked) off.push([w, w.linked]); if (n) on.push([w, n]); }
+    for (const [w, l] of off) w.linked = null;
+    for (const [w, l] of on) { w.linked = l; w.linkedAt = this.wireSerial = (this.wireSerial || 0) + 1; }
+    for (const w of W) if (w.destroyed && !w.linked) W.delete(w);
+    const tell = (w, l, c) => { this.fire(l.src, 'WiringChanged', [c, l.sn, w, l.tgt]); this.fire(l.tgt, 'WiringChanged', [c, l.tn, w, l.src]); };
+    for (const [w, l] of off) { if (!next.has(w)) this.setConnected(w, false); tell(w, l, false); }
+    for (const [w, l] of on) { this.setConnected(w, true); tell(w, l, true); }
+    if (off.length || on.length) this.notify(this.game, 'Wiring');
+  }
+  setConnected(w, c) { if (w.props.Connected === c) return; w.props.Connected = c; this.notify(w, 'Connected'); if (!w.destroyed) this.fire(w, 'Changed', ['Connected']); }
+  // Where an emitter or listener is: its PositionInstance's (PositionType Instance) or its parent's world CFrame (an
+  // Attachment, a Camera, a part or a model), or null (silent, deaf).
+  audioCFrame(i) {
+    const at = enumName(i.props.PositionType) === 'Instance' ? i.props.PositionInstance : i.parent;
+    if (!at || at.destroyed) return null;
+    if (at.ClassName === 'Attachment') return at.parent ? this.attachmentWorld(at).WorldCFrame : null;
+    if (at.ClassName === 'Camera' || isA(at.ClassName, 'BasePart')) return at.props.CFrame || null;
+    if (isA(at.ClassName, 'Model')) return modelPivot(at);
+    return null;
+  }
+  /** How loud a listener hears an emitter, 0 to 1: both ends' distance and angle curves multiplied (0 out of their
+   *  shared AudioInteractionGroup, or when either has no place). OURS: a listener's default distance curve is 1. */
+  audibility(e, l) {
+    if (e.props.AudioInteractionGroup !== l.props.AudioInteractionGroup) return 0;
+    const ec = this.audioCFrame(e), lc = this.audioCFrame(l);
+    if (!ec || !lc) return 0;
+    const d = [lc.x - ec.x, lc.y - ec.y, lc.z - ec.z], dist = Math.hypot(...d);
+    const angle = (cf, v) => { const n = Math.hypot(...v); if (n < 1e-9) return 0; const lk = [-cf.m[5], -cf.m[8], -cf.m[11]]; return Math.acos(Math.max(-1, Math.min(1, (lk[0] * v[0] + lk[1] * v[1] + lk[2] * v[2]) / n))) * 180 / Math.PI; };
+    const ea = curveAt(e.angleCurve || [], angle(ec, d)), la = curveAt(l.angleCurve || [], angle(lc, d.map(x => -x))), ld = curveAt(l.distCurve || [], dist);
+    return emitterRolloff(e.props, e.distCurve, dist) * (ea ?? 1) * (la ?? 1) * (ld ?? 1);
+  }
+
   // ---- teams: a player's Team, TeamColor and Neutral move together (Teams, above)
   teamOf(player) { const P = player.props; return P.Team && !P.Neutral && !P.Team.destroyed ? P.Team : null; }
   setTeam(player, key, value) {
@@ -5012,6 +5251,8 @@ export class DataModel {
     if (this.explosions && this.explosions.length) for (const e of this.explosions.splice(0)) { if (e.went || e.destroyed || !isDescendant(e, this.workspace)) continue; e.went = this.clock; detonate(this, e); (this.spent || (this.spent = [])).push(e); }
     if (this.spent && this.spent.length) this.spent = this.spent.filter(e => { if (this.clock - e.went < 3) return true; if (!e.destroyed && e.parent) this.setParent(e, null); return false; });
     if (this.playingSounds.size) this.stepSounds(dt);
+    if (this.audioActions && this.audioActions.length) this.runAudioActions();
+    if (this.playingAudio.size) this.stepAudio(dt);
     const d = this.debris;
     if (!d || !d.length) return;
     for (let i = 0; i < d.length;) { if (d[i].at <= this.clock) { const { inst } = d.splice(i, 1)[0]; if (!inst.destroyed) this.destroy(inst); } else i++; }
@@ -5152,6 +5393,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 const STUDIO_ONLY = new Set(['Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
+for (const k of ['Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host
