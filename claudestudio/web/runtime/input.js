@@ -310,6 +310,7 @@ export class Input {
       this.fireInput('InputBegan', o, processed);
       if (kc === 'ButtonA' && !processed && t === this.activePad() && !this.navigating()) this.fireSvc('JumpRequest', []);
       if (this.onPadButton && t === this.activePad()) this.onPadButton(kc, true, processed || (this.casSunk && this.casSunk.has(kc)));
+      if (this.dm.hooks.prompts && t === this.activePad() && !navKey(kc)) this.dm.hooks.prompts.padButton(kc, true, typing); // (a shown prompt's GamepadKeyCode)
     }
     for (const [t, kc, pos, d] of r.changed) {
       const o = this.padObj(t, kc), processed = typing || navKey(kc);
@@ -323,6 +324,7 @@ export class Input {
       this.set(o, { UserInputState: 'End', Position: new V3(0, 0, 0), Delta: new V3(0, 0, 0) });
       this.fireInput('InputEnded', o, processed);
       if (this.onPadButton && (t === this.activePad() || r.disconnected.includes(t))) this.onPadButton(kc, false, processed);
+      if (this.dm.hooks.prompts && (t === this.activePad() || r.disconnected.includes(t))) this.dm.hooks.prompts.padButton(kc, false, typing);
     }
     for (const t of r.disconnected) {
       for (const k of [...this.padObjs.keys()]) if (k.startsWith(t + '|')) this.padObjs.delete(k);

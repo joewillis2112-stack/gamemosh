@@ -778,6 +778,9 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - humevents fixed: the character's capsule touched its own held tool and accessories.
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
+    - [Studio] **Batch 10 (2026-12-12): ProximityPrompt.GamepadKeyCode.**
+      - With PreferredInput Gamepad (on a device that isn't touch), a prompt is shown for Gamepad: its Exclusivity key and its card's label use GamepadKeyCode (X, A, LB, RT and the rest, our own labels), and that button on the active pad begins and ends the hold.
+      - Test: a prompt check in the gamepads scenario.
     - [Studio] **Batch 9 (2026-12-12): gamepad GUI navigation and vibration.**
       - **Navigation** (`runtime/guinav.js`): GuiService.SelectedObject; SelectionLost and SelectionGained(direction) as it changes; it goes back to nil when its object is hidden or gone.
         - ButtonSelect selects the first selectable object shown (lowest SelectionOrder, then tree order; AutoSelectGuiEnabled) or lets go.

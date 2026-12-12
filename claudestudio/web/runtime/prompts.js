@@ -9,7 +9,10 @@
 //   (Keyboard, or Touch on a touch screen); PromptHidden when it stops.
 // - Indicators: farther than MaxActivationDistance but within MaxIndicatorDistance (0: none), at most
 //   MaxIndicatorsVisible (0 to 64): IndicatorShown / IndicatorHidden.
-// - A hold: the prompt's KeyboardKeyCode pressed while it's shown (not while typing), or InputHoldBegin (its UI's
+// - The input it's shown for: Touch on a touch screen, Gamepad while UserInputService.PreferredInput is Gamepad, else
+//   Keyboard (PromptShown's inputType; OnePerButton compares GamepadKeyCode then).
+// - A hold: the prompt's KeyboardKeyCode pressed while it's shown (not while typing), its GamepadKeyCode on the active
+//   gamepad (runtime/input.js; default ButtonX), or InputHoldBegin (its UI's
 //   click or tap). HoldDuration 0: Triggered at once. Otherwise PromptButtonHoldBegan, and Triggered once it has been
 //   held HoldDuration seconds. Let go (or InputHoldEnd, or the prompt hidden): PromptButtonHoldEnded (with a
 //   HoldDuration), and TriggerEnded if it triggered. Each with the local player, on the prompt and the service.
@@ -70,7 +73,7 @@ export class Prompts {
       let others = 0, global = false; // (prompts shown that aren't AlwaysShow; one of them OneGlobally)
       for (const [, p] of near) {
         if (want.size >= Math.max(0, S.MaxPromptsVisible)) break;
-        const ex = en(p.props.Exclusivity), key = en(p.props.KeyboardKeyCode);
+        const ex = en(p.props.Exclusivity), key = en(this.padMode() ? p.props.GamepadKeyCode : p.props.KeyboardKeyCode);
         if (ex === 'OneGlobally' ? others > 0 : ex === 'OnePerButton' ? global || keys.has(key) : false) continue;
         want.add(p);
         if (ex !== 'AlwaysShow') { others++; keys.add(key); }
@@ -88,7 +91,8 @@ export class Prompts {
       if (!h.triggered && h.t >= p.props.HoldDuration) { h.triggered = true; this.fire(p, 'Triggered', [this.player()], 'PromptTriggered'); }
     }
   }
-  inputType() { const n = this.isTouch ? 'Touch' : 'Keyboard'; return new EnumItem('ProximityPromptInputType', n, ENUMS.ProximityPromptInputType[n]); }
+  padMode() { if (this.isTouch) return false; const s = this.dm.services.UserInputService, p = s && s.props.PreferredInput; return (en(p) || '') === 'Gamepad'; }
+  inputType() { const n = this.isTouch ? 'Touch' : this.padMode() ? 'Gamepad' : 'Keyboard'; return new EnumItem('ProximityPromptInputType', n, ENUMS.ProximityPromptInputType[n]); }
 
   holdBegin(p, key = null) {
     if (this.holds.has(p) || !this.shown.has(p)) return;
@@ -109,5 +113,10 @@ export class Prompts {
   key(kc, down, typing) {
     if (down && typing) return;
     for (const p of this.shown) if (en(p.props.KeyboardKeyCode) === kc) { if (down) this.holdBegin(p, kc); else if (this.holds.has(p)) this.holdEnd(p); }
+  }
+  // A button on the active gamepad (runtime/input.js): the shown prompts it's the GamepadKeyCode of.
+  padButton(kc, down, typing) {
+    if (down && typing) return;
+    for (const p of this.shown) if (en(p.props.GamepadKeyCode) === kc) { if (down) this.holdBegin(p, kc); else if (this.holds.has(p)) this.holdEnd(p); }
   }
 }

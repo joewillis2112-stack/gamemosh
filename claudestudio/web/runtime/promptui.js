@@ -6,6 +6,8 @@
 import { UI, injectKit, esc } from './uikit.js';
 
 const en = v => (v && v.name) || v;
+// A gamepad button's label (OURS: the button's own letter or a short name, in our badge; no console artwork).
+const PAD_LABEL = { ButtonA: 'A', ButtonB: 'B', ButtonX: 'X', ButtonY: 'Y', ButtonL1: 'LB', ButtonR1: 'RB', ButtonL2: 'LT', ButtonR2: 'RT', ButtonL3: 'LS', ButtonR3: 'RS', ButtonStart: 'Start', ButtonSelect: 'Back', DPadUp: 'Up', DPadDown: 'Down', DPadLeft: 'Left', DPadRight: 'Right' };
 // Key labels (OURS).
 const KEY_LABEL = { Return: 'Enter', LeftShift: 'Shift', RightShift: 'Shift', LeftControl: 'Ctrl', RightControl: 'Ctrl', LeftAlt: 'Alt', RightAlt: 'Alt', Space: 'Space', Tab: 'Tab', Backspace: 'Bksp', Escape: 'Esc', Delete: 'Del', PageUp: 'PgUp', PageDown: 'PgDn', Home: 'Home', End: 'End', Insert: 'Ins',
   One: '1', Two: '2', Three: '3', Four: '4', Five: '5', Six: '6', Seven: '7', Eight: '8', Nine: '9', Zero: '0', Minus: '-', Equals: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", LeftBracket: '[', RightBracket: ']', BackSlash: '\\', Backquote: '`' };
@@ -58,7 +60,8 @@ export class PromptUI {
       let c = this.cards.get(p);
       if (c && c.out) { c.el.remove(); this.cards.delete(p); c = null; }
       if (!c) this.cards.set(p, c = this.card(p));
-      const P = p.props, touch = this.prompts.isTouch, key = touch ? 'tap' : keyLabel(en(P.KeyboardKeyCode));
+      const P = p.props, touch = this.prompts.isTouch, pad = !touch && this.prompts.padMode && this.prompts.padMode();
+      const key = touch ? 'tap' : pad ? PAD_LABEL[en(P.GamepadKeyCode)] || String(en(P.GamepadKeyCode)) : keyLabel(en(P.KeyboardKeyCode));
       if (c.keyShown !== key) { c.keyShown = key; if (touch) c.key.innerHTML = TAP; else c.key.textContent = key; }
       if (c.action.textContent !== P.ActionText) c.action.textContent = P.ActionText;
       if (c.object.textContent !== P.ObjectText) { c.object.textContent = P.ObjectText; c.object.style.display = P.ObjectText ? '' : 'none'; }

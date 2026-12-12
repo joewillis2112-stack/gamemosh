@@ -7,6 +7,7 @@
 // - Thumbstick2 full right for a quarter second turns the camera 60 degrees;
 // - a ContextActionService action on ButtonX hears it (and sinks it);
 // - R1 / L1 move along the hotbar, both together unequip, ButtonR2 activates the held tool; ButtonStart opens and closes the menu;
+// - a ProximityPrompt in reach is shown for Gamepad (PreferredInput), its card shows X, and ButtonX (its GamepadKeyCode) triggers it;
 // - unplugged: GamepadDisconnected, GamepadEnabled false.
 export default async function (t) {
   const fail = [];
@@ -74,6 +75,13 @@ export default async function (t) {
   await press('ButtonStart', true); await t.sim(2); await press('ButtonStart', false); await t.sim(2);
   const closed = await t.eval(() => window.studio.menu.open);
   check(opened === true && closed === false, `ButtonStart opens the menu (${opened}) and closes it (${closed})`);
+  // A ProximityPrompt in reach, triggered by its GamepadKeyCode (ButtonX: the action on it unbound first).
+  await run(`game:GetService("ContextActionService"):UnbindAction("Shoot")
+    local r = game.Players.LocalPlayer.Character.HumanoidRootPart local p = Instance.new("Part") p.Name = "Sign" p.Anchored = true p.Size = Vector3.new(2, 2, 2) p.CFrame = r.CFrame * CFrame.new(0, 0, -4) p.Parent = workspace
+    local pp = Instance.new("ProximityPrompt") pp.ActionText = "Read" pp.Parent = p pp.PromptShown:Connect(function(it) print("shown", it.Name) end) pp.Triggered:Connect(function() print("trig", 1) end)`, 5);
+  const label = await t.eval(() => { const S = window.studio, p = S.dm.workspace.children.find(c => c.props.Name === 'Sign').children[0], c = S.promptUI.cards.get(p); return c ? c.key.textContent : null; });
+  await press('ButtonX', true); await t.sim(2); await press('ButtonX', false); await t.sim(2);
+  check(said('shown')[0] === 'Gamepad' && label === 'X' && said('trig').length === 1, `a prompt shown for Gamepad (${said('shown')}), its card shows ${label}, ButtonX triggers it (${said('trig').length})`);
   // Unplugged.
   await t.eval(() => { navigator.getGamepads = () => []; }); await t.sim(2);
   check(said('disc')[0] === 'Gamepad1 false', `unplugged: GamepadDisconnected, GamepadEnabled false (${said('disc')})`);
