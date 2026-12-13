@@ -68,6 +68,33 @@ export default async function (t) {
     check(lvl[0] > 0.005 && lvl[1] >= lvl[0] && lvl[2] > 100 && +said('lvl2') < 1e-4, `an AudioAnalyzer reads the looping wind (rms ${lvl[0].toFixed(4)}, peak ${lvl[1].toFixed(4)}, ${lvl[2]} spectrum bins); after a Fader at Volume 0, nothing (${said('lvl2')})`);
   } else console.log(`skip the analyzer's live level: the page's audio is ${running}`);
 
+  // AudioChannelMixer and AudioChannelSplitter, offline: a left-only stereo tone split (Left has it, Right none); a tone on
+  // the mixer's Right pin (the output's right channel only); a mono tone split to 5.1 (speaker up-mixing: Center only);
+  // and their pins from Luau.
+  const ch = await t.eval(async () => {
+    const { makeChannelMixer, makeChannelSplitter } = await import('./runtime/audiograph.js');
+    const rms = (b, c) => { const d = b.getChannelData(c); let s = 0; for (const v of d) s += v * v; return Math.sqrt(s / d.length); };
+    let ctx = new OfflineAudioContext(2, 24000, 48000);
+    const buf = ctx.createBuffer(2, 24000, 48000), L0 = buf.getChannelData(0);
+    for (let i = 0; i < 24000; i++) L0[i] = Math.sin(i * 2 * Math.PI * 440 / 48000) * 0.5;
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const sp = makeChannelSplitter(ctx, 'Stereo'); src.connect(sp.inputs.Input);
+    const m = ctx.createChannelMerger(2); sp.outputs.Left.connect(m, 0, 0); sp.outputs.Right.connect(m, 0, 1); m.connect(ctx.destination); src.start();
+    const r1 = await ctx.startRendering();
+    ctx = new OfflineAudioContext(2, 24000, 48000);
+    const osc = ctx.createOscillator(), mx = makeChannelMixer(ctx, 'Stereo'); osc.connect(mx.inputs.Right); mx.output.connect(ctx.destination); osc.start();
+    const r2 = await ctx.startRendering();
+    ctx = new OfflineAudioContext(2, 24000, 48000);
+    const osc2 = ctx.createOscillator(), one = ctx.createGain(); one.channelCount = 1; one.channelCountMode = 'explicit'; osc2.connect(one);
+    const sp2 = makeChannelSplitter(ctx, 'Surround_5_1'); one.connect(sp2.inputs.Input);
+    const m2 = ctx.createChannelMerger(2); sp2.outputs.Center.connect(m2, 0, 0); sp2.outputs.Left.connect(m2, 0, 1); m2.connect(ctx.destination); osc2.start();
+    const r3 = await ctx.startRendering();
+    return [rms(r1, 0), rms(r1, 1), rms(r2, 0), rms(r2, 1), rms(r3, 0), rms(r3, 1)].map(x => +x.toFixed(4));
+  });
+  check(ch[0] > 0.3 && ch[1] < 1e-4 && ch[2] < 1e-4 && ch[3] > 0.5 && ch[4] > 0.5 && ch[5] < 1e-4, `channel splitter and mixer: Left carries a left-only tone, Right nothing; the mixer's Right pin fills only the right channel; mono split to 5.1 is Center only (${ch})`);
+  await run(`print("pins", #Instance.new("AudioChannelSplitter"):GetOutputPins(), #Instance.new("AudioChannelMixer"):GetInputPins(), Instance.new("AudioChannelMixer").Layout.Name)`); await t.sim(2);
+  check(said('pins') === '13 13 Stereo', `the channel pins: Output or Input and the twelve channels; Layout Stereo (${said('pins')})`);
+
   // The effects, offline: a tone through each.
   const fx = await t.eval(async () => {
     const { makeAudioEffect } = await import('./runtime/audiofx.js'), { filterGainAt } = await import('./datamodel.js');

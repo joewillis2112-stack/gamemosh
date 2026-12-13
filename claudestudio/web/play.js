@@ -60,6 +60,8 @@ import { GuiNavigator } from './runtime/guinav.js';
 import { ScreenOrientationSync } from './runtime/orientation.js';
 import { Purchases } from './runtime/purchases.js';
 import { Captures } from './runtime/captures.js';
+import { VideoFrames } from './runtime/videoframes.js';
+import { Haptics } from './runtime/haptics.js';
 import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
@@ -324,6 +326,8 @@ async function main() {
   const vehicleHud = new VehicleHud(dm, players, gui.root); // VehicleSeat.HeadsUpDisplay's speed bar (runtime/vehiclehud.js)
   const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
   const captures = new Captures(dm, { canvas, scene, gui }); // CaptureService's screenshots and video (runtime/captures.js)
+  const videoFrames = new VideoFrames(dm, gui); // VideoFrames' <video> elements (runtime/videoframes.js)
+  const haptics = new Haptics(dm, input.pads); // HapticEffects on pads and phones (runtime/haptics.js)
   const disconnect = new Disconnect(dm, gui.root); // Player:Kick's notice; the game stops (runtime/disconnect.js)
   // Input marks the player active (Player.Idled, runtime/players.js); the page going away ends the session (BindToClose).
   for (const ev of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']) addEventListener(ev, () => { dm.lastActive = dm.clock || 0; }, { passive: true, capture: true });
@@ -455,6 +459,8 @@ async function main() {
     constraintDrawing.update();
     adornments.update();
     handleSet.update();
+    videoFrames.update();
+    haptics.update();
     lighting.update();
     localLights.update();
     legacyEffects.update();
@@ -495,7 +501,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

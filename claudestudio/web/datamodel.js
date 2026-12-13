@@ -174,6 +174,8 @@ export const ENUMS = {
   CompressionAlgorithm: { Zstd: 0 },
   CaptureType: { Screenshot: 1, Video: 2 },
   KeyInterpolationMode: { Constant: 0, Linear: 1, Cubic: 2 },
+  HapticEffectType: { Custom: 0, UIHover: 1, UIClick: 2, UINotification: 3, GameplayExplosion: 4, GameplayCollision: 5 },
+  AudioChannelLayout: { Mono: 0, Stereo: 1, Quad: 2, Surround_5: 3, Surround_5_1: 4, Surround_7_1: 5, Surround_7_1_4: 6 },
   CompositeValueCurveType: { ColorRGB: 0, ColorHSV: 1, NumberRange: 2, Rect: 3, UDim: 4, UDim2: 5, Vector2: 6, Vector3: 7 },
   ConfigSnapshotErrorState: { None: 0, LoadFailed: 1 },
   ScreenshotCaptureResult: { Success: 0, OtherError: 1, NoDeviceSupport: 2, NoSpaceOnDevice: 3 },
@@ -1391,6 +1393,22 @@ const IMAGE = {
 defineClass('GuiLabel', 'GuiObject', { creatable: false });
 defineClass('TextLabel', 'GuiLabel', { props: { ...TEXT }, aliases: TEXT_ALIASES });
 defineClass('ImageLabel', 'GuiLabel', { props: { ...IMAGE } });
+// VideoFrame (classes/VideoFrame.yaml): a frame showing a video, by URL (a path in the game, https, data: or blob:;
+// Roblox's ids aren't fetched), played on the page (runtime/videoframes.js). Playing (or Play / Pause) starts and pauses
+// it from TimePosition, firing Played and Paused; at the end it stops and fires Ended, or with Looped starts again and
+// fires DidLoop. IsLoaded, TimeLength and Resolution once it has loaded (Loaded fires). Volume 0 to 10 (OURS: as
+// Sound's, at most full volume). OURS: its sound is "global" everywhere (no 3D sound under a SurfaceGui: RollOff* kept).
+defineClass('VideoFrame', 'GuiObject', {
+  props: {
+    Video: ['string', ''], Playing: ['bool', false], Looped: ['bool', false], TimePosition: ['number', 0], TimeLength: ['number', 0], IsLoaded: ['bool', false],
+    Resolution: ['Vector2', [0, 0]], Volume: ['number', 1], RollOffMaxDistance: ['number', 10000], RollOffMinDistance: ['number', 1], RollOffMode: ['Enum.RollOffMode', 'Inverse'],
+  },
+  methods: {
+    Play(self) { self.dm.set(self, 'Playing', true); return []; },
+    Pause(self) { self.dm.set(self, 'Playing', false); return []; },
+  },
+  events: ['DidLoop', 'Ended', 'Loaded', 'Paused', 'Played'],
+});
 // Buttons: Active by default; Activated fires on a press and release inside (only while Active).
 // The right button: MouseButton2Down / Up, and MouseButton2Click and SecondaryActivated(input) for a press and release
 // inside (OURS: a touch's long press isn't one). Modal, Selected, Style, the haptic effects: kept.
@@ -4390,6 +4408,12 @@ defineAudio('AudioLimiter', { props: { Editor: ['bool', false], MaxLevel: ['numb
 defineAudio('AudioGate', { props: { Attack: ['number', 0.01], Release: ['number', 0.1], Threshold: ['NumberRange', '-36 -24'] }, methods: { Reset(self) { self.dm.notify(self, 'Reset'); return []; } } });
 // AudioAnalyzer: RmsLevel and PeakLevel of the last buffer (runtime/audiograph.js writes them; no Changed events) and
 // GetSpectrum (its levels, 0 to 24,000 Hz; none when SpectrumEnabled is false). Its Output passes the stream on.
+// AudioChannelMixer and AudioChannelSplitter (classes/AudioChannelMixer.yaml, AudioChannelSplitter.yaml): Input passes
+// to Output as it is; the mixer's channel pins (Left, Right, Center ...) each fill that channel of Output, and the
+// splitter's each carry that channel of Input, for the pins its Layout has (runtime/audiograph.js).
+export const CHANNEL_PINS = ['Left', 'Right', 'Center', 'SurroundLeft', 'SurroundRight', 'Sub', 'BackLeft', 'BackRight', 'TopLeft', 'TopRight', 'TopBackLeft', 'TopBackRight'];
+defineAudio('AudioChannelMixer', { inputs: ['Input', ...CHANNEL_PINS], effect: false, props: { Layout: ['Enum.AudioChannelLayout', 'Stereo'] } });
+defineAudio('AudioChannelSplitter', { outputs: ['Output', ...CHANNEL_PINS], effect: false, props: { Layout: ['Enum.AudioChannelLayout', 'Stereo'] } });
 defineAudio('AudioAnalyzer', { effect: false, props: { PeakLevel: ['number', 0], RmsLevel: ['number', 0], SpectrumEnabled: ['bool', true], WindowSize: ['Enum.AudioWindowSize', 'Medium'] },
   methods: { GetSpectrum(self) { return [self.props.SpectrumEnabled && self.spectrum ? Array.from(self.spectrum) : []]; } } });
 // AudioFilter:GetGainAt: the filter's gain at a frequency, as a factor (the response of RBJ's biquads, a 48 kHz mixer;
@@ -5663,6 +5687,40 @@ defineClass('VRService', 'Instance', {
 });
 // HapticService (classes/HapticService.yaml): a gamepad's motors (runtime/gamepad.js, through runtime/input.js); GetMotor
 // "will not return anything if SetMotor() has not been called prior". OURS: no phone vibration, no VR hands.
+// HapticEffect (classes/HapticEffect.yaml): a rumble on the local player's devices (runtime/haptics.js). Type picks the
+// waveform: Custom is SetWaveformKeys' FloatCurveKeys (times in milliseconds, values 0 to 1; written in Luau,
+// luau/lib_callbacks.h), the others ours (HAPTIC_WAVES: short and light for UIHover, crisp for UIClick, three pulses
+// for UINotification, a long strong fade for GameplayExplosion, a sharp shorter one for GameplayCollision). Play starts
+// it from the beginning, Stop ends it (no Ended); Looped repeats it; Ended fires at its end otherwise. Position and
+// Radius weigh the motors (OURS: a gamepad's Large motor at X -0.5 and Small at X 0.5, each full within Radius of
+// Position and fading to nothing a Radius further). UNSURE: the defaults (Type UIClick, Radius 1).
+export const HAPTIC_WAVES = {
+  UIHover: [[0, 0.25, 'Constant'], [30, 0, 'Constant']], UIClick: [[0, 0.6, 'Constant'], [45, 0, 'Constant']],
+  UINotification: [[0, 0.7, 'Constant'], [80, 0, 'Constant'], [160, 0.7, 'Constant'], [240, 0, 'Constant'], [320, 0.7, 'Constant'], [400, 0, 'Constant']],
+  GameplayExplosion: [[0, 1, 'Linear'], [700, 0, 'Linear']], GameplayCollision: [[0, 0.9, 'Linear'], [250, 0, 'Linear']],
+};
+export function hapticKeys(fx) {
+  const type = enumName(fx.props.Type);
+  return type === 'Custom' ? (fx.curveKeys || []) : (HAPTIC_WAVES[type] || []).map(([t, v, mode]) => ({ t, v, mode, lt: null, rt: null }));
+}
+defineClass('HapticEffect', 'Instance', {
+  props: { Type: ['Enum.HapticEffectType', 'UIClick'], Looped: ['bool', false], Position: ['Vector3', [0, 0, 0]], Radius: ['number', 1] },
+  methods: {
+    Play(self) { self.hapticStart = self.dm.clock || 0; self.dm.haptics = (self.dm.haptics || new Set()).add(self); return []; },
+    Stop(self) { self.hapticStart = null; if (self.dm.haptics) self.dm.haptics.delete(self); return []; },
+    SetWaveformKeys() { return []; }, GetWaveformKeys() { return []; }, // (written in Luau: luau/lib_callbacks.h; these stubs name them)
+    __HapticKeys(self) {
+      if (enumName(self.props.Type) !== 'Custom') throw new Error('HapticEffect.Type is not Custom');
+      return [(self.curveKeys || []).map(k => [k.t, k.v, k.mode, k.lt, k.rt])];
+    },
+    __HapticSetKeys(self, list) {
+      const raw = list instanceof LuaTable ? list.entries.map(([, v]) => v) : list;
+      self.curveKeys = sortedKeys(raw.map(e => { const a = e instanceof LuaTable ? e.entries.map(([, v]) => v) : e; if (typeof a[0] !== 'number' || typeof a[1] !== 'number') throw new Error('SetWaveformKeys: each key must be a FloatCurveKey'); const m = enumName(a[2]); return { t: a[0], v: Math.max(0, Math.min(1, a[1])), mode: MODES.includes(m) ? m : 'Cubic', lt: typeof a[3] === 'number' ? a[3] : null, rt: typeof a[4] === 'number' ? a[4] : null }; }));
+      return [];
+    },
+  },
+  events: ['Ended'],
+});
 defineClass('HapticService', 'Instance', { creatable: false, service: true, methods: {
   IsVibrationSupported(self, t) { return [!!uis(self, 'vibrationSupported', enumName(t))]; },
   IsMotorSupported(self, t, m) { return [!!uis(self, 'motorSupported', enumName(t), enumName(m))]; },
@@ -5975,7 +6033,7 @@ export class Instance {
 const CONTENT_VIEWS = {
   Beam: { TextureContent: 'Texture' }, Trail: { TextureContent: 'Texture' }, ParticleEmitter: { TextureContent: 'Texture' },
   Pants: { PantsTemplateContent: 'PantsTemplate' }, Shirt: { ShirtTemplateContent: 'ShirtTemplate' }, ShirtGraphic: { TextureContent: 'Graphic' },
-  ClickDetector: { CursorIconContent: 'CursorIcon' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' }, AudioPlayer: { AudioContent: 'Asset' },
+  ClickDetector: { CursorIconContent: 'CursorIcon' }, VideoFrame: { VideoContent: 'Video' }, DragDetector: { ActivatedCursorIconContent: 'ActivatedCursorIcon' }, AudioPlayer: { AudioContent: 'Asset' },
   FileMesh: { MeshContent: 'MeshId', TextureContent: 'TextureId' }, MeshPart: { MeshContent: 'MeshId', TextureContent: 'TextureID' },
   Decal: { TextureContent: 'Texture', ColorMapContent: 'Texture', NormalMapContent: 'NormalMap', RoughnessMapContent: 'RoughnessMap', MetalnessMapContent: 'MetalnessMap' }, ImageLabel: { ImageContent: 'Image' }, ImageButton: { ImageContent: 'Image', HoverImageContent: 'HoverImage', PressedImageContent: 'PressedImage' },
   ScrollingFrame: { BottomImageContent: 'BottomImage', MidImageContent: 'MidImage', TopImageContent: 'TopImage' }, ImageHandleAdornment: { ImageContent: 'Image' },
@@ -6299,6 +6357,7 @@ export class DataModel {
     }
     if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
     if (inst.ClassName === 'Sound' && key === 'Playing') return this.soundState(inst, !!value);
+    if (inst.ClassName === 'VideoFrame' && key === 'Playing' && !!value !== !!inst.props.Playing) this.fire(inst, value ? 'Played' : 'Paused', [inst.props.Video]); // (Play, Pause or a script setting Playing)
     if (inst.ClassName === 'Sound' && key === 'TimePosition') inst.startAt = value; // (Play starts from the last TimePosition a script set)
     // A new Asset isn't ready until it has loaded (runtime/audiograph.js): the old one's buffer, IsReady and TimeLength go.
     if (inst.ClassName === 'AudioPlayer' && key === 'Asset' && value !== inst.props.Asset) {
@@ -7162,7 +7221,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 const STUDIO_ONLY = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
-for (const k of ['FloatCurve.Length', 'RotationCurve.Length', 'ValueCurve.Length', 'ValueCurve.ValueType', 'MarkerCurve.Length', 'ConfigSnapshot.Error', 'ConfigSnapshot.Outdated', 'Capture.CaptureTime', 'Capture.CaptureType', 'Capture.FilePathString', 'Capture.LocalId', 'Capture.SourcePlaceId', 'Capture.SourceUniverseId', 'VideoCapture.TimeLength', 'Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
+for (const k of ['VideoFrame.TimeLength', 'VideoFrame.IsLoaded', 'VideoFrame.Resolution', 'FloatCurve.Length', 'RotationCurve.Length', 'ValueCurve.Length', 'ValueCurve.ValueType', 'MarkerCurve.Length', 'ConfigSnapshot.Error', 'ConfigSnapshot.Outdated', 'Capture.CaptureTime', 'Capture.CaptureType', 'Capture.FilePathString', 'Capture.LocalId', 'Capture.SourcePlaceId', 'Capture.SourceUniverseId', 'VideoCapture.TimeLength', 'Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host

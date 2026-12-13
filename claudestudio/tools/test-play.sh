@@ -112,6 +112,7 @@ run --scenario test/scenarios/notifications.mjs
 run --scenario test/scenarios/purchases.mjs
 run --phone --scenario test/scenarios/purchases.mjs
 run --scenario test/scenarios/captures.mjs
+run --scenario test/scenarios/videoframe.mjs
 run --scenario test/scenarios/session.mjs
 run --page editor --scenario test/scenarios/editor-store.mjs
 run --page editor --phone --scenario test/scenarios/editor-store.mjs
@@ -248,6 +249,7 @@ timeout 600 node test/inputactions.test.mjs | tail -1 | grep -q PASS && echo "In
 timeout 600 node test/handles.test.mjs | tail -1 | grep -q PASS && echo "Axes, Faces and Handles test PASS" || { echo "FAILED: Axes, Faces and Handles test"; fail=1; }
 timeout 600 node test/encoding.test.mjs | tail -1 | grep -q PASS && echo "EncodingService test PASS" || { echo "FAILED: EncodingService test"; fail=1; }
 timeout 600 node test/curves.test.mjs | tail -1 | grep -q PASS && echo "animation curves test PASS" || { echo "FAILED: animation curves test"; fail=1; }
+timeout 600 node test/haptics.test.mjs | tail -1 | grep -q PASS && echo "HapticEffect test PASS" || { echo "FAILED: HapticEffect test"; fail=1; }
 timeout 600 node test/services20.test.mjs | tail -1 | grep -q PASS && echo "capture, notification and camera services test PASS" || { echo "FAILED: capture, notification and camera services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }

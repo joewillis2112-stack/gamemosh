@@ -12,6 +12,9 @@
 //   balance, no HRTF; no acoustic simulation).
 // - AudioAnalyzer passes its stream on and measures it each frame: RmsLevel, PeakLevel (no Changed events) and the
 //   spectrum (levels 0 Hz to half the sample rate; WindowSize Small, Medium, Large: 512, 1024, 2048 samples, OURS).
+// - AudioChannelMixer: Input straight to Output; each channel pin its Layout has, mixed down to one channel, fills that
+//   channel of Output (a ChannelMerger). AudioChannelSplitter: Input straight to Output, and spread to its Layout's
+//   channels (speaker up-mixing), each channel on its pin (a ChannelSplitter). A Layout change makes them again.
 // - The effects: runtime/audiofx.js.
 // - SoundService.DefaultListenerLocation: Camera makes an AudioListener under the CurrentCamera, an AudioDeviceOutput
 //   under SoundService and a Wire under the listener joining them; Character puts the listener on an Attachment in the
@@ -19,6 +22,30 @@
 //   makes one only "in experiences that enable voice chat" (the Audio objects guide), and this engine has none, so it
 //   makes nothing, as None. OURS: a script setting it at run time is followed too.
 import { Instance, audioPins, enumNameOf } from '../datamodel.js';
+
+// Each AudioChannelLayout's channels, in Web Audio's order for it (Left, Right, Center, Sub (LFE), then the rest).
+const LAYOUT = {
+  Mono: ['Center'], Stereo: ['Left', 'Right'], Quad: ['Left', 'Right', 'BackLeft', 'BackRight'], Surround_5: ['Left', 'Right', 'Center', 'BackLeft', 'BackRight'],
+  Surround_5_1: ['Left', 'Right', 'Center', 'Sub', 'BackLeft', 'BackRight'], Surround_7_1: ['Left', 'Right', 'Center', 'Sub', 'BackLeft', 'BackRight', 'SurroundLeft', 'SurroundRight'],
+  Surround_7_1_4: ['Left', 'Right', 'Center', 'Sub', 'BackLeft', 'BackRight', 'SurroundLeft', 'SurroundRight', 'TopLeft', 'TopRight', 'TopBackLeft', 'TopBackRight'],
+};
+/** An AudioChannelMixer's nodes: Input straight to output; each of the layout's channel pins, mixed to one channel, fills
+ *  that channel of the output. */
+export function makeChannelMixer(ctx, layout) {
+  const L = LAYOUT[layout] || LAYOUT.Stereo, input = ctx.createGain(), out = ctx.createGain(), merge = ctx.createChannelMerger(L.length), inputs = { Input: input };
+  input.connect(out); merge.connect(out);
+  L.forEach((pin, i) => { const g = ctx.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; g.channelInterpretation = 'speakers'; g.connect(merge, 0, i); inputs[pin] = g; });
+  return { inputs, output: out };
+}
+/** An AudioChannelSplitter's nodes: Input straight to Output, and spread to the layout's channels (speaker up-mixing),
+ *  each on its pin. */
+export function makeChannelSplitter(ctx, layout) {
+  const L = LAYOUT[layout] || LAYOUT.Stereo, input = ctx.createGain(), out = ctx.createGain(), wide = ctx.createGain(), split = ctx.createChannelSplitter(L.length), outputs = { Output: out };
+  wide.channelCount = L.length; wide.channelCountMode = 'explicit'; wide.channelInterpretation = 'speakers';
+  input.connect(out); input.connect(wide); wide.connect(split);
+  L.forEach((pin, i) => { const g = ctx.createGain(); split.connect(g, i); outputs[pin] = g; });
+  return { inputs: { Input: input }, output: out, outputs };
+}
 import { isAudioEffect, makeAudioEffect } from './audiofx.js';
 
 const RESTART = new Set(['TimePosition', 'PlaybackSpeed', 'Looping', 'LoopRegion', 'PlaybackRegion', 'Asset']);
@@ -42,6 +69,7 @@ export class AudioGraph {
         if (RESTART.has(key)) this.stale.add(inst);
       }
       if (key === 'Reset' && this.nodes.has(inst)) { this.drop(inst); this.dirty = true; return; }
+      if (key === 'Layout' && this.nodes.has(inst)) { this.drop(inst); this.dirty = true; return; } // (a mixer's or splitter's channels: made again)
       const n = this.nodes.get(inst);
       if (n && n.update && key !== 'Parent') n.update(inst.props);
     });
@@ -79,7 +107,9 @@ export class AudioGraph {
       const input = ctx.createGain(), an = ctx.createAnalyser();
       input.connect(an);
       n = { inputs: { Input: input }, output: input, an, update: P => { an.fftSize = WINDOW[enumNameOf(P.WindowSize)] || 1024; }, tick: () => this.measure(inst, an) };
-    } else return null;
+    } else if (cls === 'AudioChannelMixer') n = makeChannelMixer(ctx, enumNameOf(inst.props.Layout));
+    else if (cls === 'AudioChannelSplitter') n = makeChannelSplitter(ctx, enumNameOf(inst.props.Layout));
+    else return null;
     if (n.update) n.update(inst.props);
     this.nodes.set(inst, n);
     return n;
@@ -98,8 +128,8 @@ export class AudioGraph {
     for (const [inst] of this.nodes) if (inst.destroyed) this.drop(inst);
     for (const w of this.dm.audioSets.Wire) {
       const l = w.linked; if (!l) continue;
-      const a = this.node(l.src), b = this.node(l.tgt), to = b && b.inputs[l.tn];
-      if (a && a.output && to) { a.output.connect(to); this.links.push([a.output, to]); }
+      const a = this.node(l.src), b = this.node(l.tgt), to = b && b.inputs[l.tn], from = a && (a.outputs ? a.outputs[l.sn] : a.output);
+      if (from && to) { from.connect(to); this.links.push([from, to]); }
     }
   }
   measure(inst, an) {

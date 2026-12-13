@@ -910,6 +910,22 @@ function lib.methods.SetKeys(self, keys)
   return self:__CurveSet(raw)
 end
 
+-- HapticEffect:SetWaveformKeys(keys) and GetWaveformKeys() (classes/HapticEffect.yaml): FloatCurveKeys, times in
+-- milliseconds, values 0 to 1; GetWaveformKeys only for Type Custom (web/datamodel.js __HapticKeys, __HapticSetKeys).
+function lib.methods.SetWaveformKeys(self, keys)
+  member(self, "HapticEffect", "SetWaveformKeys")
+  if type(keys) ~= "table" then error("SetWaveformKeys: keys must be an array of FloatCurveKey", 2) end
+  local raw = {}
+  for i, k in ipairs(keys) do raw[i] = { keyParts(k, "FloatCurveKey", "SetWaveformKeys") } end
+  self:__HapticSetKeys(raw)
+end
+function lib.methods.GetWaveformKeys(self)
+  member(self, "HapticEffect", "GetWaveformKeys")
+  local out = {}
+  for i, k in ipairs(self:__HapticKeys()) do out[i] = makeKey("FloatCurveKey", k[1], k[2], k[3], k[4], k[5]) end
+  return out
+end
+
 -- CaptureService's callbacks (classes/CaptureService.yaml; the capturing is web/datamodel.js __CaptureShot and the rest,
 -- and web/runtime/captures.js): each call gets a token, and its callback runs when __CaptureDone carries that token.
 local function captureDone(self, token, f)

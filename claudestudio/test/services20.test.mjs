@@ -9,6 +9,9 @@
 // - Camera:Interpolate: an error unless Scriptable; halfway there at half the duration, facing Focus; another call stops
 //   the first without InterpolationFinished; the second ends where asked and fires it once.
 // - Players:GetProfileConfigurationFromUserIdAsync: an empty dictionary (no profile decorations here).
+// - VideoFrame (batch 21; the playing is runtime/videoframes.js, test/scenarios/videoframe.mjs): Play / Pause and setting
+//   Playing fire Played and Paused once per change, with the Video; VideoContent mirrors Video; the loaded state is
+//   read-only.
 // - ConfigService: a snapshot of the place's configs (numbers, text, JSON as tables; nil for a missing key); testing
 //   values over them and cleared; Refresh reads them again and fires the changed key's signal only.
 import createLuau from '../web/luau.mjs';
@@ -144,6 +147,14 @@ frame(3);
 check(last('cfg') === 'ConfigSnapshot 12 hi 2 b nil false None', `GetConfigAsync: the place's configs; JSON as tables; nil for a missing key (${last('cfg')})`);
 check(last('cfgt') === 'test! test!' && last('cfgc') === 'hi', `SetTestingValue overrides GetValue (any snapshot); ClearTestingValue (${last('cfgt')} | ${last('cfgc')})`);
 check(said('cfgchg').join() === 'MaxPlayers 20', `Refresh: the changed key's signal fires, with the new value; the others don't (${said('cfgchg')})`);
+vm.run('vf', `local v = Instance.new("VideoFrame")
+v.Video = "assets/video/testcard.webm"
+for _, e in { "Played", "Paused" } do v[e]:Connect(function(id) print("vfev", e, id) end) end
+v:Play() v.Playing = true v.Playing = false v:Pause() v.Playing = true
+print("vfc", v.VideoContent.Uri, v.IsLoaded, v.TimeLength, pcall(function() v.TimeLength = 3 end))`);
+frame(3);
+check(said('vfev').join() === 'Played assets/video/testcard.webm,Paused assets/video/testcard.webm,Played assets/video/testcard.webm', `VideoFrame: Played and Paused once per change, with the Video (${said('vfev')})`);
+check(/^assets\/video\/testcard\.webm false 0 false/.test(last('vfc') || ''), `VideoContent mirrors Video; TimeLength read-only (${last('vfc')})`);
 check(!out.some(l => l.startsWith('ERR ')), `no script errors (${out.filter(l => l.startsWith('ERR ')).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');
 process.exit(fails ? 1 : 0);
