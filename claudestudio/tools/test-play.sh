@@ -184,6 +184,8 @@ run --quality low --place places/styles-lab.luau --scenario test/scenarios/style
 run --place places/atmosphere-lab.luau --scenario test/scenarios/atmosphere.mjs
 run --quality low --place places/atmosphere-lab.luau --scenario test/scenarios/atmosphere.mjs
 run --scenario test/scenarios/unions.mjs
+run --scenario test/scenarios/geometry.mjs
+run --scenario test/scenarios/clouds.mjs
 run --noshots --scenario test/scenarios/stress.mjs
 run --scenario test/scenarios/fonts.mjs
 run --quality auto --place places/lighting-lab.luau --scenario test/scenarios/graphics.mjs
@@ -251,6 +253,7 @@ timeout 600 node test/encoding.test.mjs | tail -1 | grep -q PASS && echo "Encodi
 timeout 600 node test/curves.test.mjs | tail -1 | grep -q PASS && echo "animation curves test PASS" || { echo "FAILED: animation curves test"; fail=1; }
 timeout 600 node test/haptics.test.mjs | tail -1 | grep -q PASS && echo "HapticEffect test PASS" || { echo "FAILED: HapticEffect test"; fail=1; }
 timeout 600 node test/services20.test.mjs | tail -1 | grep -q PASS && echo "capture, notification and camera services test PASS" || { echo "FAILED: capture, notification and camera services test"; fail=1; }
+timeout 600 node test/services22.test.mjs | tail -1 | grep -q PASS && echo "batch 22 services test PASS" || { echo "FAILED: batch 22 services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }
@@ -278,7 +281,7 @@ timeout 600 node test/animation.test.mjs | tail -1 | grep -q PASS && echo "anima
 timeout 600 node test/terrain.test.mjs | tail -1 | grep -q PASS && echo "terrain test PASS" || { echo "FAILED: terrain test"; fail=1; }
 timeout 600 node test/terrainvoxels.test.mjs | tail -1 | grep -q PASSED && echo "terrain voxels test PASS" || { echo "FAILED: terrain voxels test"; fail=1; }
 timeout 600 node test/placefile.test.mjs | tail -1 | grep -q PASS && echo "place file test PASS" || { echo "FAILED: place file test"; fail=1; }
-vt=$(timeout 900 npx vitest run web/modeling/kernel test/modeling.test.mjs test/csg.test.mjs 2>&1); echo "$vt" | grep -q "Tests .*passed" && ! echo "$vt" | grep -q "failed" && echo "modeling tests PASS ($(echo "$vt" | grep -o "Tests .*passed[^)]*"))" || { echo "FAILED: modeling tests"; fail=1; }
+vt=$(timeout 900 npx vitest run web/modeling/kernel test/modeling.test.mjs test/csg.test.mjs test/geometry.test.mjs 2>&1); echo "$vt" | grep -q "Tests .*passed" && ! echo "$vt" | grep -q "failed" && echo "modeling tests PASS ($(echo "$vt" | grep -o "Tests .*passed[^)]*"))" || { echo "FAILED: modeling tests"; fail=1; }
 timeout 600 node test/paint.test.mjs | tail -1 | grep -q PASS && echo "brush engine test PASS" || { echo "FAILED: brush engine test"; fail=1; }
 timeout 600 node test/vector.test.mjs | tail -1 | grep -q PASS && echo "vector geometry test PASS" || { echo "FAILED: vector geometry test"; fail=1; }
 timeout 600 node test/vector-ops.test.mjs | tail -1 | grep -q PASS && echo "vector booleans/gradients/trace test PASS" || { echo "FAILED: vector booleans/gradients/trace test"; fail=1; }

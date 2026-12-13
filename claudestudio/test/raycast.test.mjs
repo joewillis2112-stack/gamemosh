@@ -114,5 +114,42 @@ print(pcall(function() ray.Origin = Vector3.zero end))
 check(line('unit') === 'unit 1 true' && line('closest') === 'closest 4 0 0' && line('dist') === 'dist 3 5', `Ray: Unit, ClosestPoint, Distance (behind the origin it measures to the origin) (${line('unit')}; ${line('closest')}; ${line('dist')})`);
 check(line('str') === 'str {0, 0, 0}, {10, 0, 0}' && r.some(l => /false.*Origin cannot be assigned to/.test(l)), `Ray: tostring and immutability (${line('str')})`);
 
+// Meshes and unions (web/raycast.js rayTriangles): the renderer's triangles, in the part's space over its Size.
+{
+  const { rayTriangles } = await import('../web/raycast.js');
+  const { CF } = await import('../web/cframe.js');
+  // A unit cube, each face wound to face out ((b - a) x (c - a)).
+  const q = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d], P = (x, y, z) => [x / 2, y / 2, z / 2];
+  const cube = new Float32Array([
+    ...q(P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)), ...q(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1)),
+    ...q(P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1)), ...q(P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1)),
+    ...q(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)), ...q(P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), P(1, -1, -1)),
+  ]);
+  // Size (4, 2, 6), turned a quarter about Y at (10, 1, 0): its local X runs along world -Z, so it spans x 7..13, z -2..2.
+  const size = { x: 4, y: 2, z: 6 };
+  const turned = new CF([10, 1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0]);
+  const down = rayTriangles([11, 10, 1], [0, -1, 0], 20, turned, size, cube, true);
+  const side = rayTriangles([0, 1, 1], [1, 0, 0], 20, turned, size, cube, true);
+  const inside = rayTriangles([10, 1, 0], [1, 0, 0], 20, turned, size, cube, true);
+  const short = rayTriangles([0, 1, 1], [1, 0, 0], 5, turned, size, cube, true);
+  check(down && Math.abs(down.t - 8) < 1e-5 && near(down.normal, [0, 1, 0]), `a mesh's top is entered from above at its height, facing up (${down && down.t}, ${down && down.normal})`);
+  check(side && Math.abs(side.t - 7) < 1e-5 && near(side.normal, [-1, 0, 0]), `its side, turned with the part: x 7, facing -X (${side && side.t}, ${side && side.normal})`);
+  check(inside === null && short === null, 'a ray from inside a closed mesh, or too short, hits nothing');
+  // An open mesh (one triangle, no inside): hit from either side, the normal facing the ray.
+  const tri = new Float32Array([-0.5, 0, -0.5, 0.5, 0, -0.5, 0, 0, 0.5]), flat = new CF([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), one = { x: 1, y: 1, z: 1 };
+  const up = rayTriangles([0, -3, 0], [0, 1, 0], 10, flat, one, tri, false), dn = rayTriangles([0, 3, 0], [0, -1, 0], 10, flat, one, tri, false);
+  check(up && dn && Math.abs(up.t - 3) < 1e-6 && Math.abs(dn.t - 3) < 1e-6 && near(up.normal, [0, -1, 0]) && near(dn.normal, [0, 1, 0]), 'an open mesh is hit from either side, its normal toward the ray');
+  // With no renderer (no hook), a mesh is its box, where its mesh sits (MeshOffset): Raycast misses its CFrame's centre.
+  run(`local m = Instance.new("MeshPart") m.Name = "Offset" m.Anchored = true m.Size = Vector3.new(2, 2, 2) m.CFrame = CFrame.new(0, 10, 100) m.Parent = workspace`);
+  const off = dm.workspace.children.find(c => c.props.Name === 'Offset');
+  off.props.MeshSize = new (off.props.Size.constructor)(2, 2, 2); off.props.MeshOffset = new (off.props.Size.constructor)(4, 0, 0);
+  r = run(`
+  local a = workspace:Raycast(Vector3.new(4, 20, 100), Vector3.new(0, -15, 0))
+  local b = workspace:Raycast(Vector3.new(0, 20, 100), Vector3.new(0, -15, 0))
+  print("offset", a and a.Instance.Name, b and b.Instance.Name or "none")
+  `);
+  check(line('offset') === 'offset Offset none', `a mesh off its CFrame (MeshOffset) is hit where it sits, not at its CFrame (${line('offset')})`);
+}
+
 console.log(fail.length ? `FAIL (${fail.length})` : 'PASS');
 process.exit(fail.length ? 1 : 0);

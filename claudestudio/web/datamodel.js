@@ -172,6 +172,15 @@ export const ENUMS = {
   NotificationButtonType: { Primary: 0, Secondary: 1 },
   HashAlgorithm: { Blake2b: 0, Blake3: 1, Md5: 2, Sha1: 3, Sha256: 4 },
   CompressionAlgorithm: { Zstd: 0 },
+  WeldConstraintPreserve: { All: 0, None: 1, Touching: 2 },
+  ActivePayerStatus: { Unknown: 0, Never: 1, Lapsed: 2, Casual50Percent: 3, Intermediate35Percent: 4, Top15Percent: 5 },
+  WhenUserFirstPlayed: { Unknown: 0, Days0To30: 1, Days31To90: 2, Days91To180: 3, Days181To365: 4, Days366Plus: 5 },
+  PlayerPlatformSpenderStatus: { Unknown: 0, Active: 1, OtherPayer: 2 },
+  ExperienceActivationStatus: { Unknown: 0, New: 1, Active: 2, Lapsed: 3, Reactivated: 4 },
+  EngagementLevel: { Unknown: 0, Inactive: 1, Low: 2, Medium: 3, High: 4 },
+  PlayerPlatformActivationStatus: { Unknown: 0, New: 1, Active: 2, Lapsed: 3, Reactivated: 4 },
+  UserNewReturningStatus: { Unknown: 0, New: 1, Returning: 2 },
+  UserAcquisitionSource: { Unknown: 0, PendingAttribution: 1, HomeRecommendation: 2, ContinueToPlay: 3, Curation: 4, Friends: 5, Search: 6, Teleport: 7, Ads: 8, HomeOther: 9, Other: 10 },
   CaptureType: { Screenshot: 1, Video: 2 },
   KeyInterpolationMode: { Constant: 0, Linear: 1, Cubic: 2 },
   HapticEffectType: { Custom: 0, UIHover: 1, UIClick: 2, UINotification: 3, GameplayExplosion: 4, GameplayCollision: 5 },
@@ -1631,7 +1640,7 @@ function centerOfMass(p) {
   const S = p.props.Size, sh = enumName(p.props.Shape);
   if (p.ClassName === 'WedgePart' || sh === 'Wedge') return [0, -S.y / 6, S.z / 6];
   if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 8, -S.y / 4, S.z / 8];
-  return [0, 0, 0];
+  return meshOffset(p); // (OURS: a mesh's as its box's centre)
 }
 // Adds no mass to its assembly: Massless, or in an Accoutrement (an Accessory's parts, worn: Accoutrement's page), unless
 // it's the assembly's root.
@@ -1688,7 +1697,7 @@ function modelPivot(model) {
   if (!parts.length) return new CF();
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of parts) {
-    const m = p.props.CFrame.m, s = p.props.Size;
+    const m = boxCFrame(p).m, s = p.props.Size;
     for (let r = 0; r < 3; r++) {
       const ext = (Math.abs(m[3 + r * 3]) * s.x + Math.abs(m[4 + r * 3]) * s.y + Math.abs(m[5 + r * 3]) * s.z) / 2;
       lo[r] = Math.min(lo[r], m[r] - ext); hi[r] = Math.max(hi[r], m[r] + ext);
@@ -1902,7 +1911,7 @@ defineClass('WorldModel', 'WorldRoot', { props: { UseWorkspaceCollisionGroups: [
 function worldBox(parts) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of parts) {
-    const m = p.props.CFrame.m, s = p.props.Size;
+    const m = boxCFrame(p).m, s = p.props.Size;
     for (let r = 0; r < 3; r++) { const e = (Math.abs(m[3 + r * 3]) * s.x + Math.abs(m[4 + r * 3]) * s.y + Math.abs(m[5 + r * 3]) * s.z) / 2; lo[r] = Math.min(lo[r], m[r] - e); hi[r] = Math.max(hi[r], m[r] + e); }
   }
   return parts.length ? { lo, hi } : null;
@@ -1913,7 +1922,7 @@ function modelBox(model) {
   if (!parts.length) return { cf: piv, size: new V3(0, 0, 0) };
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of parts) {
-    const local = inv.mul(p.props.CFrame), m = local.m, s = p.props.Size;
+    const local = inv.mul(boxCFrame(p)), m = local.m, s = p.props.Size;
     for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
       const x = sx * s.x, y = sy * s.y, z = sz * s.z;
       for (let r = 0; r < 3; r++) { const v = m[r] + m[3 + r * 3] * x + m[4 + r * 3] * y + m[5 + r * 3] * z; lo[r] = Math.min(lo[r], v); hi[r] = Math.max(hi[r], v); }
@@ -1923,6 +1932,18 @@ function modelBox(model) {
   const R = piv.m;
   const centre = [0, 1, 2].map(r => R[r] + R[3 + r * 3] * c[0] + R[4 + r * 3] * c[1] + R[5 + r * 3] * c[2]);
   return { cf: new CF([...centre, ...R.slice(3, 12)]), size: new V3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
+}
+/** A part's MeshOffset (TriangleMeshPart) as Size stretches it, [x, y, z] in its own space; zeros for most parts. */
+export function meshOffset(p) {
+  const o = p.props.MeshOffset;
+  if (!o || (!o.x && !o.y && !o.z)) return [0, 0, 0];
+  const S = p.props.Size, M = p.props.MeshSize, k = (a, b) => b ? a / b : 1;
+  return [o.x * k(S.x, M.x), o.y * k(S.y, M.y), o.z * k(S.z, M.z)];
+}
+/** The CFrame at the centre of a part's box: its CFrame, unless its mesh sits off centre (MeshOffset). */
+export function boxCFrame(p) {
+  const o = meshOffset(p), cf = p.props.CFrame;
+  return o[0] || o[1] || o[2] ? cf.mul(new CF([o[0], o[1], o[2], 1, 0, 0, 0, 1, 0, 0, 0, 1])) : cf;
 }
 defineClass('BasePart', 'PVInstance', {
   creatable: false,
@@ -2268,7 +2289,12 @@ export function trussSize(v) {
 // the simplest collision mesh", 1 "maximum precision" (runtime/world.js: below 0.5 a hull, else as Default; OURS, as
 // is the default 0.5); written only by Studio. FluidFidelity: the geometry aerodynamic forces use (OURS: kept; the
 // fluid forces here use the part's box).
-defineClass('TriangleMeshPart', 'BasePart', { creatable: false, props: { CollisionFidelity: ['Enum.CollisionFidelity', 'Default'], MeshSize: ['Vector3', [0, 0, 0]], CollisionPrecision: ['number', 0.5], FluidFidelity: ['Enum.FluidFidelity', 'Automatic'] } });
+// MeshOffset (OURS, hidden like MeshData): where the mesh's box sits in the part's own space, at MeshSize's scale (Size
+// stretches it with the mesh). Zero for every part but GeometryService's results, which keep the main part's CFrame
+// with their geometry where it was ("their PVInstance.Origin positions are the same as the main part's ... the (0, 0, 0)
+// of a returned part is not necessarily at the center of its body": create.roblox.com/docs/parts/solid-modeling).
+// boxCFrame(part) is the centre of the part's box.
+defineClass('TriangleMeshPart', 'BasePart', { creatable: false, props: { CollisionFidelity: ['Enum.CollisionFidelity', 'Default'], MeshSize: ['Vector3', [0, 0, 0]], CollisionPrecision: ['number', 0.5], FluidFidelity: ['Enum.FluidFidelity', 'Automatic'], MeshOffset: ['Vector3', [0, 0, 0]] } });
 // MeshData is the studio's own (Roblox's nearest is EditableMesh): an editable
 // mesh from the modeling kernel (web/modeling/), drawn instead of MeshId's file.
 // ApplyMesh(source) (classes/MeshPart.yaml): "Overwrites the MeshContent, TextureContent, and collision geometry
@@ -2276,12 +2302,12 @@ defineClass('TriangleMeshPart', 'BasePart', { creatable: false, props: { Collisi
 // CollisionFidelity, FluidFidelity and MeshSize; here also MeshData (the studio's editable mesh). The part keeps its
 // Size (the mesh scales to it); its collision geometry follows (runtime/world.js rebuilds the body).
 defineClass('MeshPart', 'TriangleMeshPart', {
-  props: { MeshId: ['string', ''], TextureID: ['string', ''], DoubleSided: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], MeshData: ['string', ''] },
+  props: { MeshId: ['string', ''], TextureID: ['string', ''], DoubleSided: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], MeshData: ['string', ''], PartColors: ['string', ''] },
   methods: {
     ApplyMesh(self, src) {
       if (!(src instanceof Instance) || src.ClassName !== 'MeshPart') throw new Error('ApplyMesh: a MeshPart was expected');
       self.userSized = true;
-      for (const k of ['MeshId', 'TextureID', 'RenderFidelity', 'CollisionFidelity', 'FluidFidelity', 'MeshData']) self.dm.set(self, k, scriptValue(src, k));
+      for (const k of ['MeshId', 'TextureID', 'RenderFidelity', 'CollisionFidelity', 'FluidFidelity', 'MeshData', 'MeshOffset', 'PartColors']) self.dm.set(self, k, scriptValue(src, k));
       for (const k of ['MeshContent', 'TextureContent']) { const o = src.contentObj && src.contentObj[k]; if (o) (self.contentObj || (self.contentObj = {}))[k] = o; else if (self.contentObj) delete self.contentObj[k]; }
       const ms = src.props.MeshSize;
       if (ms && !sameValue(self.props.MeshSize, ms)) { self.props.MeshSize = new V3(ms.x, ms.y, ms.z); self.dm.notify(self, 'MeshSize'); self.dm.fire(self, 'Changed', ['MeshSize']); }
@@ -2293,7 +2319,21 @@ defineClass('MeshPart', 'TriangleMeshPart', {
 // from MeshData (the result in studs, about its extent's centre; Roblox keeps its own MeshData and
 // ChildData hidden too). ChildData holds the source parts, for Studio's Separate; PartColors (ours)
 // each source part's colour, shown unless UsePartColor.
-defineClass('PartOperation', 'TriangleMeshPart', { creatable: false, props: { UsePartColor: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], SmoothingAngle: ['number', 0], TriangleCount: ['number', 0], MeshData: ['string', ''], ChildData: ['string', ''], PartColors: ['string', ''] } });
+// SubstituteGeometry(source) (classes/PartOperation.yaml): this operation takes another's geometry, keeping its own
+// properties, attributes, tags and children (GeometryService's results swapped in without "flicker"). Here: the mesh,
+// its colours and source parts, and the Size it's drawn at (OURS: Size goes with the geometry, so it draws as the source
+// does).
+defineClass('PartOperation', 'TriangleMeshPart', {
+  creatable: false,
+  props: { UsePartColor: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], SmoothingAngle: ['number', 0], TriangleCount: ['number', 0], MeshData: ['string', ''], ChildData: ['string', ''], PartColors: ['string', ''] },
+  methods: {
+    SubstituteGeometry(self, src) {
+      if (!(src instanceof Instance) || !isA(src.ClassName, 'PartOperation')) throw new Error('SubstituteGeometry: a PartOperation was expected');
+      for (const k of ['MeshSize', 'MeshOffset', 'Size', 'PartColors', 'ChildData', 'TriangleCount', 'MeshData']) self.dm.set(self, k, src.props[k]);
+      return [];
+    },
+  },
+});
 defineClass('UnionOperation', 'PartOperation');
 defineClass('NegateOperation', 'PartOperation');
 defineClass('IntersectOperation', 'PartOperation');
@@ -2307,6 +2347,42 @@ function solidModel(self, op, parts, cf, rf) {
   const result = self.dm.hooks.csg(op, self, list, opts);
   return self.dm.async(self, Promise.resolve([result]));
 }
+// GeometryService (classes/GeometryService.yaml; the work: web/modeling/geometry.js, through dm.hooks.geometry, set by
+// runtime/world.js as hooks.csg is). The Async calls yield and return their results when the thread resumes; a bad
+// input is an error in the calling script. Options come as dictionaries (enum items, booleans, numbers, Vector3s).
+const geometryOf = self => { if (!self.dm.hooks.geometry) throw new Error('Solid modelling is not available here'); return self.dm.hooks.geometry; };
+const optionsOf = o => {
+  const out = {};
+  if (o == null) return out;
+  if (!(o instanceof LuaTable)) throw new Error('options must be a dictionary');
+  for (const [k, v] of o.entries) if (typeof k === 'string') out[k] = v instanceof EnumItem ? v.name : v;
+  return out;
+};
+const partsArg = (v, what) => { if (!(v instanceof LuaTable) && !Array.isArray(v)) throw new Error(`${what}: an array of parts was expected`); return listOf(v); };
+const geoList = a => new LuaTable(a.map((v, i) => [i + 1, Array.isArray(v) ? geoList(v) : v]));
+const geoDict = o => new LuaTable(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+const geoLater = (self, v) => self.dm.async(self, Promise.resolve([v]));
+defineClass('GeometryService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    UnionAsync(self, part, parts, o) { return geoLater(self, geoList(geometryOf(self).operateAll(self.dm, 'union', part, partsArg(parts, 'UnionAsync'), optionsOf(o)))); },
+    SubtractAsync(self, part, parts, o) { return geoLater(self, geoList(geometryOf(self).operateAll(self.dm, 'subtract', part, partsArg(parts, 'SubtractAsync'), optionsOf(o)))); },
+    IntersectAsync(self, part, parts, o) { return geoLater(self, geoList(geometryOf(self).operateAll(self.dm, 'intersect', part, partsArg(parts, 'IntersectAsync'), optionsOf(o)))); },
+    SplitApartAsync(self, parts, o) { return geoLater(self, geoList(geometryOf(self).splitApart(self.dm, partsArg(parts, 'SplitApartAsync'), optionsOf(o)).map(geoDict))); },
+    FragmentAsync(self, part, sites, o) {
+      const list = partsArg(sites, 'FragmentAsync').map(s => s instanceof LuaTable ? listOf(s) : s);
+      return geoLater(self, geoList(geometryOf(self).fragment(self.dm, part, list, optionsOf(o)).map(geoDict)));
+    },
+    GenerateFragmentSites(self, part, o) {
+      const opts = optionsOf(o);
+      return [geoList(geometryOf(self).fragmentSites(part, opts, Math.random, w => self.dm.output ? self.dm.output(w, 1) : console.warn(w)))];
+    },
+    SweepPartAsync(self, part, cframes, o) { return geoLater(self, geometryOf(self).sweep(self.dm, part, partsArg(cframes, 'SweepPartAsync'), optionsOf(o))); },
+    CalculateConstraintsToPreserve(self, source, dest, o) {
+      return [geoList(geometryOf(self).constraintsToPreserve(self.dm, source, partsArg(dest, 'CalculateConstraintsToPreserve'), optionsOf(o)).map(geoDict))];
+    },
+  },
+});
 // EditableImage (classes/EditableImage.yaml): an image made and drawn by scripts (the pixels and drawing: web/editable/
 // image.js), shown wherever an image Content property takes Content.fromObject(it). Size (read-only) in pixels; Draw*
 // take a Color3 and a transparency; Read/WritePixelsBuffer RGBA bytes (with alpha). Destroy frees it; afterwards its
@@ -2672,6 +2748,10 @@ defineClass('ToonEffect', 'PostEffect', { props: { Bands: ['number', 3], Softnes
 defineClass('OutlineEffect', 'PostEffect', { props: { Color: ['Color3', [0, 0, 0]], Transparency: ['number', 0], Thickness: ['number', 1], DepthSensitivity: ['number', 0.5], NormalSensitivity: ['number', 0.5] } });
 defineClass('PixelEffect', 'PostEffect', { props: { PixelSize: ['number', 4], Colors: ['number', 0], Dither: ['bool', false] } });
 defineClass('ColorGradingEffect', 'PostEffect', { props: { TonemapperPreset: ['Enum.TonemapperPreset', 'Default'] } });
+// Clouds (classes/Clouds.yaml; create.roblox.com/docs/environment/clouds): drawn only while under the Terrain
+// (runtime/clouds.js). Defaults: Color white, Cover 0.5, Density 0.7 (robloxapi.github.io/ref/class/Clouds.html, read
+// 2026-12-13), Enabled.
+defineClass('Clouds', 'Instance', { props: { Color: ['Color3', [1, 1, 1]], Cover: ['number', 0.5], Density: ['number', 0.7], Enabled: ['bool', true] } });
 defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
 // Sky (classes/Sky.yaml; defaults from the API dump): a place's own skybox (six images, drawn by runtime/sky.js when all
 // six are loadable; Roblox's built-in rbxasset:// faces leave our sky photo) turned by SkyboxOrientation.
@@ -5733,9 +5813,19 @@ defineClass('GamepadService', 'Instance', {
   methods: { EnableGamepadCursor(self) { self.props.GamepadCursorEnabled = true; self.dm.notify(self, 'GamepadCursorEnabled'); return []; }, DisableGamepadCursor(self) { self.props.GamepadCursorEnabled = false; self.dm.notify(self, 'GamepadCursorEnabled'); return []; } },
 });
 // AnalyticsService: its events report to the Creator Dashboard; there's none here, so they're accepted and dropped.
+// GetPlayerSegmentsAsync (classes/AnalyticsService.yaml): "If segment data is unavailable, this method does not throw.
+// Instead, it returns HasData = false and all enum fields are set to Unknown": so it always is here (no segment data
+// leaves Roblox); it yields a frame. An argument that isn't a Player is an error.
+const SEGMENTS = { ActivePayerStatus: 'ActivePayerStatus', WhenUserFirstPlayed: 'WhenUserFirstPlayed', PlatformSpenderStatus: 'PlayerPlatformSpenderStatus', ExperienceActivationStatus: 'ExperienceActivationStatus', EngagementLevel: 'EngagementLevel', PlatformActivationStatus: 'PlayerPlatformActivationStatus', UserNewReturningStatus: 'UserNewReturningStatus', UserAcquisitionSource: 'UserAcquisitionSource' };
 defineClass('AnalyticsService', 'Instance', {
   creatable: false, service: true,
-  methods: Object.fromEntries(['LogCustomEvent', 'LogEconomyEvent', 'LogFunnelStepEvent', 'LogOnboardingFunnelStepEvent', 'LogProgressionEvent', 'LogProgressionStartEvent', 'LogProgressionCompleteEvent', 'LogProgressionFailEvent'].map(n => [n, () => []])),
+  methods: {
+    ...Object.fromEntries(['LogCustomEvent', 'LogEconomyEvent', 'LogFunnelStepEvent', 'LogOnboardingFunnelStepEvent', 'LogProgressionEvent', 'LogProgressionStartEvent', 'LogProgressionCompleteEvent', 'LogProgressionFailEvent', 'LogJourneyEvent'].map(n => [n, () => []])),
+    GetPlayerSegmentsAsync(self, player) {
+      if (!(player instanceof Instance) || player.ClassName !== 'Player') throw new Error('GetPlayerSegmentsAsync: a Player was expected');
+      return self.dm.defer(self, [new LuaTable([['HasData', false], ...Object.entries(SEGMENTS).map(([k, e]) => [k, enumItem(e, 'Unknown')])])]);
+    },
+  },
 });
 // Actor (classes/Actor.yaml): a Model whose scripts may use task.synchronize / desynchronize (Parallel Luau; OURS: they
 // run serially, as every script here does). Its messages (SendMessage, BindToMessage, BindToMessageParallel) and
@@ -6515,7 +6605,7 @@ export class DataModel {
       else if (key === 'Mass') inst.props.Mass = partMass(inst);
       else if (key === 'CenterOfMass') inst.props.CenterOfMass = new V3(...centerOfMass(inst));
       else if (key === 'AssemblyCenterOfMass') inst.props.AssemblyCenterOfMass = new V3(...assemblyCOM(inst));
-      else if (key === 'ExtentsCFrame') inst.props.ExtentsCFrame = inst.props.CFrame;
+      else if (key === 'ExtentsCFrame') inst.props.ExtentsCFrame = boxCFrame(inst);
       else if (key === 'ExtentsSize') inst.props.ExtentsSize = inst.props.Size;
       else if (key === 'CurrentPhysicalProperties') inst.props.CurrentPhysicalProperties = inst.props.CustomPhysicalProperties || PhysicalProperties.of(inst.props.Material) || PhysicalProperties.of('Plastic');
     }
@@ -6743,7 +6833,7 @@ export class DataModel {
       for (const c of inst.children) {
         if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanQuery !== false && !(respectCanCollide && !c.props.CanCollide) && inList(c) === include && this.inGroup(c, group)) {
           const shape = c.ClassName === 'WedgePart' ? 'Wedge' : isA(c.ClassName, 'TriangleMeshPart') ? 'Mesh' : (c.props.Shape || 'Block');
-          cands.push({ inst: c, cf: c.props.CFrame, size: c.props.Size, shape, mesh: shape === 'Mesh' });
+          cands.push({ inst: c, cf: shape === 'Mesh' ? boxCFrame(c) : c.props.CFrame, size: c.props.Size, shape, mesh: shape === 'Mesh' });
         }
         walk(c);
       }
@@ -6807,7 +6897,7 @@ export class DataModel {
     let A, self = null;
     if (kind === 'block') A = solid('Block', a.m, [b.x, b.y, b.z]);
     else if (kind === 'sphere') A = solid('Ball', [a.x, a.y, a.z, ...I], [2 * b, 2 * b, 2 * b]);
-    else { self = a; const o = b instanceof LuaTable ? new Map(b.entries) : new Map(), cf = o.get(1) instanceof CF ? o.get(1) : a.props.CFrame, sz = o.get(2) instanceof V3 ? o.get(2) : a.props.Size; A = solid(shapeOf(a), cf.m, [sz.x, sz.y, sz.z]); }
+    else { self = a; const o = b instanceof LuaTable ? new Map(b.entries) : new Map(), cf = o.get(1) instanceof CF ? o.get(1) : boxCFrame(a), sz = o.get(2) instanceof V3 ? o.get(2) : a.props.Size; A = solid(shapeOf(a), cf.m, [sz.x, sz.y, sz.z]); }
     // The path's box: A's box at the start and at the end.
     const ext = [0, 1, 2].map(k => { const e = [0, 0, 0]; e[k] = 1; const hi = A.support(e)[k], lo = A.support(e.map(x => -x))[k]; return [lo, hi]; });
     const lo = ext.map(([l], k) => Math.min(l, l + u[k] * len)), hi = ext.map(([, h], k) => Math.max(h, h + u[k] * len));
@@ -6816,7 +6906,7 @@ export class DataModel {
     const walk = inst => {
       for (const c of inst.children) {
         if (c !== self && isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && (respectCanCollide ? c.props.CanCollide !== false : c.props.CanQuery !== false) && inList(c) === include && this.inGroup(c, group)) {
-          const m = c.props.CFrame.m, S = c.props.Size;
+          const m = boxCFrame(c).m, S = c.props.Size;
           const e = [0, 1, 2].map(k => (Math.abs(m[3 + k * 3]) * S.x + Math.abs(m[4 + k * 3]) * S.y + Math.abs(m[5 + k * 3]) * S.z) / 2);
           if ([0, 1, 2].every(k => m[k] + e[k] >= lo[k] && m[k] - e[k] <= hi[k])) {
             const h = castSolid(A, u, best ? best.t : len, solid(shapeOf(c), m, [S.x, S.y, S.z]));
@@ -6835,9 +6925,9 @@ export class DataModel {
     const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
     const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
     let test, centre;
-    if (kind === 'box') { const h = half(b).map(v => v + tolerance); test = p => obbOverlap(m(a), h, m(p.props.CFrame), half(p.props.Size)); centre = [a.x, a.y, a.z]; }
-    else if (kind === 'sphere') { const c = [a.x, a.y, a.z], r = b + tolerance; test = p => sphereObb(c, r, m(p.props.CFrame), half(p.props.Size)); centre = c; }
-    else { const A = solid(shapeOf(a), m(a.props.CFrame), [a.props.Size.x, a.props.Size.y, a.props.Size.z]); test = p => p !== a && solidsOverlap(A, solid(shapeOf(p), m(p.props.CFrame), [p.props.Size.x, p.props.Size.y, p.props.Size.z]), shrink); centre = [a.props.CFrame.x, a.props.CFrame.y, a.props.CFrame.z]; }
+    if (kind === 'box') { const h = half(b).map(v => v + tolerance); test = p => obbOverlap(m(a), h, m(boxCFrame(p)), half(p.props.Size)); centre = [a.x, a.y, a.z]; }
+    else if (kind === 'sphere') { const c = [a.x, a.y, a.z], r = b + tolerance; test = p => sphereObb(c, r, m(boxCFrame(p)), half(p.props.Size)); centre = c; }
+    else { const ac = boxCFrame(a), A = solid(shapeOf(a), m(ac), [a.props.Size.x, a.props.Size.y, a.props.Size.z]); test = p => p !== a && solidsOverlap(A, solid(shapeOf(p), m(boxCFrame(p)), [p.props.Size.x, p.props.Size.y, p.props.Size.z]), shrink); centre = [ac.x, ac.y, ac.z]; }
     const out = [];
     const walk = inst => {
       for (const c of inst.children) {

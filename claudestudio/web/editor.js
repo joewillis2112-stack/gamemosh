@@ -25,6 +25,7 @@ import { Highlights } from './runtime/highlights.js';
 import { Styles } from './runtime/styles.js';
 import { LightingController } from './runtime/lighting.js';
 import { Sky } from './runtime/sky.js';
+import { CloudLayer } from './runtime/clouds.js';
 import { Commands, allParts, centre } from './editor/commands.js';
 import { EditorCamera } from './editor/camera.js';
 import { Gizmos } from './editor/gizmos.js';
@@ -84,6 +85,7 @@ async function main() {
   const sky = new Sky(scene, '../assets/sky/sky_1k_nosun.hdr', { quality });
   sky.attach(createSkybox(scene, sky.env));
   const lighting = new LightingController(R, scene, dm, camera.cam, sky, quality);
+  const clouds = new CloudLayer(dm, scene, sky); // a Clouds under the Terrain (runtime/clouds.js)
   lighting.update();
   const localLights = new LocalLights(scene, dm, world, { quality, sunShadows: R.shadows });
   localLights.update();
@@ -297,7 +299,7 @@ async function main() {
   explorer.onOpen = inst => { if (ScriptEditor.isScript(inst)) scriptEditor.open(inst); };
   properties.onEdit = inst => scriptEditor.open(inst);
   const fixed = !!q.get('test');
-  const step = dt => { camera.update(dt); anim.update(dt); rigs.update(dt); anim.afterPose(); lighting.update(); localLights.update(); legacyEffects.update(); particles.update(dt); ribbons.update(dt); styles.update(); highlights.update(); explorer.update(); properties.update(); };
+  const step = dt => { camera.update(dt); anim.update(dt); rigs.update(dt); anim.afterPose(); lighting.update(); clouds.update(dt); localLights.update(); legacyEffects.update(); particles.update(dt); ribbons.update(dt); styles.update(); highlights.update(); explorer.update(); properties.update(); };
   scene.onBeforeRenderObservable.add(() => { step(fixed ? 1 / 60 : Math.min(engine.getDeltaTime() / 1000, 0.05)); if (!fixed) graphics.frame(); });
   await scene.whenReadyAsync();
   setTool('select');

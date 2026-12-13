@@ -67,6 +67,7 @@ import { LightingController } from './runtime/lighting.js';
 import { Graphics } from './runtime/graphics.js';
 import { Menu } from './runtime/menu.js';
 import { Sky } from './runtime/sky.js';
+import { CloudLayer } from './runtime/clouds.js';
 import { Audio } from './runtime/audio.js';
 import { CharacterSounds } from './runtime/charsounds.js';
 
@@ -260,6 +261,7 @@ async function main() {
   const sky = new Sky(scene, '../assets/sky/sky_1k_nosun.hdr', { quality });
   sky.attach(createSkybox(scene, sky.env)); // the same cube you see is the one that lights the scene
   const lighting = new LightingController(R, scene, dm, camera.cam, sky, quality);
+  const clouds = new CloudLayer(dm, scene, sky); // a Clouds under the Terrain (runtime/clouds.js)
   lighting.update();
   const localLights = new LocalLights(scene, dm, world, { quality, sunShadows: R.shadows });
   localLights.update();
@@ -462,6 +464,7 @@ async function main() {
     videoFrames.update();
     haptics.update();
     lighting.update();
+    clouds.update(dt);
     localLights.update();
     legacyEffects.update();
     particles.update(dt);
@@ -501,7 +504,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

@@ -18,7 +18,7 @@ import { BMesh } from './kernel/mesh';
 import { vec3 } from './kernel/math';
 import { createUVSphere, createCylinder } from './kernel/primitives/index';
 import { loadMesh, saveMesh, extent, boxMesh } from './editable.js';
-import { V3, C3, isA } from '../datamodel.js';
+import { V3, C3, isA, meshOffset } from '../datamodel.js';
 import { CF } from '../cframe.js';
 import { saveInstance, loadInstance } from '../placefile.js';
 
@@ -26,20 +26,25 @@ export const OPERATIONS = ['UnionOperation', 'NegateOperation', 'IntersectOperat
 const INHERITED = ['Color', 'Material', 'Reflectance', 'Transparency', 'CanCollide', 'Anchored'];
 
 // ---- CFrame helpers (CF.m: position, then the rotation matrix row by row)
-const toWorld = (cf, l) => { const m = cf.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * l[0] + m[4 + r * 3] * l[1] + m[5 + r * 3] * l[2]); };
-const toLocal = (cf, w) => { const m = cf.m, d = [w[0] - m[0], w[1] - m[1], w[2] - m[2]]; return [0, 1, 2].map(c => m[3 + c] * d[0] + m[6 + c] * d[1] + m[9 + c] * d[2]); };
+export const toWorld = (cf, l) => { const m = cf.m; return [0, 1, 2].map(r => m[r] + m[3 + r * 3] * l[0] + m[4 + r * 3] * l[1] + m[5 + r * 3] * l[2]); };
+export const toLocal = (cf, w) => { const m = cf.m, d = [w[0] - m[0], w[1] - m[1], w[2] - m[2]]; return [0, 1, 2].map(c => m[3 + c] * d[0] + m[6 + c] * d[1] + m[9 + c] * d[2]); };
 const shifted = (cf, l) => cf.withPosition(...toWorld(cf, l));
 
 /** Whether a part can take part in a solid-modelling operation (Parts, WedgeParts and operations; not MeshParts or Terrain). */
 export function canOperate(p) { return !!p && (p.ClassName === 'Part' || p.ClassName === 'WedgePart' || p.ClassName === 'SpawnLocation' || OPERATIONS.includes(p.ClassName)); }
 
-/** A part's solid in its own space, in studs, centred on it: { mesh (BMesh), palette (C3[]) }. Every face's materialIndex indexes the palette. */
+/** A part's solid in its own space, in studs, where it's drawn (centred on it, unless MeshOffset): { mesh (BMesh), palette (C3[]) }. Every face's materialIndex indexes the palette. */
 export function partSolid(p) {
   const P = p.props, S = P.Size;
-  if (OPERATIONS.includes(p.ClassName)) {
-    const mesh = loadMesh(P.MeshData), ex = extent(mesh), k = [S.x / ex.size[0], S.y / ex.size[1], S.z / ex.size[2]];
-    for (const v of mesh.verts.values()) v.co = vec3((v.co.x - ex.centre[0]) * k[0], (v.co.y - ex.centre[1]) * k[1], (v.co.z - ex.centre[2]) * k[2]);
+  if (OPERATIONS.includes(p.ClassName) || (p.ClassName === 'MeshPart' && P.MeshData)) {
+    const mesh = loadMesh(P.MeshData), ex = extent(mesh), k = [S.x / ex.size[0], S.y / ex.size[1], S.z / ex.size[2]], o = meshOffset(p);
+    for (const v of mesh.verts.values()) v.co = vec3((v.co.x - ex.centre[0]) * k[0] + o[0], (v.co.y - ex.centre[1]) * k[1] + o[1], (v.co.z - ex.centre[2]) * k[2] + o[2]);
     mesh.computeNormals();
+    if (p.ClassName === 'MeshPart') { // (its face colours, tinted by its Color; else all its Color)
+      const c = P.Color;
+      if (!P.PartColors) { for (const f of mesh.faces.values()) f.materialIndex = 0; return { mesh, palette: [c] }; }
+      return { mesh, palette: colorsOf(p).map(f => new C3(f.r * c.r, f.g * c.g, f.b * c.b)) };
+    }
     const palette = colorsOf(p);
     if (P.UsePartColor) for (const f of mesh.faces.values()) f.materialIndex = 0;
     return { mesh, palette: P.UsePartColor ? [P.Color] : palette };
@@ -71,7 +76,7 @@ function wedgeSolid(S) {
   }
   return m;
 }
-function colorsOf(p) {
+export function colorsOf(p) {
   try { const a = JSON.parse(p.props.PartColors || '[]'); if (a.length) return a.map(c => new C3(c[0], c[1], c[2])); } catch { /* fall through */ }
   return [p.props.Color];
 }
@@ -117,7 +122,7 @@ function makeOperation(dm, cls, from, mesh, palette, sources, { collisionFidelit
   P.TriangleCount = triangleCount(mesh);
   return out;
 }
-const triangleCount = mesh => { let n = 0; for (const f of mesh.faces.values()) n += Math.max(0, mesh.facePoints(f).length - 2); return n; };
+export const triangleCount = mesh => { let n = 0; for (const f of mesh.faces.values()) n += Math.max(0, mesh.facePoints(f).length - 2); return n; };
 
 /** Studio's Negate: a part becomes a NegateOperation (same place, geometry and look), which a union cuts with. */
 export function negate(dm, part) {
@@ -141,7 +146,7 @@ export function separate(dm, op) {
 
 /** Per-triangle colours for drawing (renderArrays' faceIds -> the kernel face's materialIndex -> PartColors), or null. */
 export function faceColors(inst, mesh, faceIds) {
-  if (inst.props.UsePartColor || !isA(inst.ClassName, 'PartOperation')) return null;
+  if (inst.ClassName === 'MeshPart' ? !inst.props.PartColors : inst.props.UsePartColor || !isA(inst.ClassName, 'PartOperation')) return null;
   const pal = colorsOf(inst), byId = new Map([...mesh.faces.values()].map(f => [f.id, f.materialIndex]));
   return faceIds.map(id => pal[Math.min(byId.get(id) ?? 0, pal.length - 1)] || inst.props.Color);
 }

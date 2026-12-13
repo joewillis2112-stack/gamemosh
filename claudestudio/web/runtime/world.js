@@ -16,7 +16,7 @@ import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShap
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { partShape } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3, physicalOf, variantOf } from '../datamodel.js';
+import { isA, CF, V3, physicalOf, variantOf, meshOffset } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent, smoothNormals } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -25,7 +25,9 @@ import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase
 import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
+import * as geometry from '../modeling/geometry.js';
 import { characterOf } from './charforces.js';
+import { rayTriangles, rayPart } from '../raycast.js';
 import { objectImage, objectImageUrl, imageCurrent, captureUrl } from './editableimages.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
@@ -154,6 +156,12 @@ export class World {
     if (this.main) {
       dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
       dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
+      dm.hooks.geometry = geometry; // GeometryService (modeling/geometry.js)
+      // WorldRoot:Raycast against MeshParts and unions: their collision triangles (colliderGeometry), once loaded.
+      dm.hooks.meshRaycast = (c, origin, dir, len) => {
+        const e = this.parts.get(c.inst), mp = e && e.meshPart;
+        return mp && mp.tris ? rayTriangles(origin, dir, len, c.inst.props.CFrame, c.inst.props.Size, mp.tris, mp.closed) : rayPart(origin, dir, len, { ...c, shape: 'Block' });
+      };
       dm.hooks.meshTriangles = url => this.meshTriangles(url); // AssetService:CreateEditableMeshAsync from a mesh file
       dm.hooks.imagePixels = url => this.imagePixels(url); // AssetService:CreateEditableImageAsync from an image
       // ContentProvider:PreloadAsync's fetches: a file the page can get (Roblox's own ids can't be fetched: the asset gate).
@@ -216,8 +224,9 @@ export class World {
     }
     const ff = P.Material === 'ForceField' && target === e.mesh;
     if (ff || m.ffLook) (m.ffLook || (m.ffLook = new ForceFieldLook(m, () => this.dm.clock || 0))).set(ff);
-    // A union showing its parts' own colours: they're in the vertex colours, the material stays white.
-    if (target !== e.mesh && e.meshPart.colored) { m.albedoColor = Color3.White(); if (r.emissive) m.emissiveColor = Color3.White().scale(r.emissive * 0.5); }
+    // A union showing its parts' own colours: they're in the vertex colours, the material stays white. (A MeshPart from
+    // GeometryService keeps its Color, which tints its face colours: solid-modeling's "Colors and UVs".)
+    if (target !== e.mesh && e.meshPart.colored && !(inst.ClassName === 'MeshPart' && inst.props.PartColors)) { m.albedoColor = Color3.White(); if (r.emissive) m.emissiveColor = Color3.White().scale(r.emissive * 0.5); }
     // A negated part shows as Studio shows it: pink and see-through.
     if (inst.ClassName === 'NegateOperation') { m.albedoColor = new Color3(1, 0.4, 0.75).toLinearSpace(); m.alpha = 0.5; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; }
     else if (ff) { m.alpha = 0.999; m.transparencyMode = PBRMaterial.MATERIAL_ALPHABLEND; } // blended: its alpha is the shader's
@@ -743,7 +752,8 @@ export class World {
     mp.fit = new TransformNode(inst.Name + '/fit', this.scene);
     mp.fit.parent = e.mesh;
     mp.fit.scaling.set(1 / s[0], 1 / s[1], 1 / s[2]);
-    mp.fit.position.set(-c[0] / s[0], -c[1] / s[1], -c[2] / s[2]);
+    const o = inst.props.MeshOffset || { x: 0, y: 0, z: 0 }; // (GeometryService's results: the mesh off the part's centre)
+    mp.fit.position.set((o.x - c[0]) / s[0], (o.y - c[1]) / s[1], (o.z - c[2]) / s[2]);
     r.parent = mp.fit;
     mp.inst = { dispose: () => r.dispose() };
     mp.render = [r];
@@ -845,6 +855,11 @@ export class World {
     const vd = new VertexData(); vd.positions = pos; vd.indices = idx; vd.applyToMesh(e.mesh, true);
     // An open mesh (no inside) has no meaningful volume: weigh it as its box.
     e.meshPart.volume = Math.abs(vol) > 0.02 ? Math.min(Math.abs(vol), 1) : 1;
+    // Raycasts' triangles (the hook in the constructor): each wound to face out (the signed volume says which way the
+    // file's winding runs), in the holder's space (the part's divided by its Size).
+    const tris = new Float32Array(idx.length * 3), flip = vol < 0;
+    for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { const j = idx[i + (flip && k ? 3 - k : k)] * 3; tris.set([pos[j], pos[j + 1], pos[j + 2]], (i + k) * 3); }
+    e.meshPart.tris = tris; e.meshPart.closed = Math.abs(vol) > 0.02;
   }
   // DoubleSided and TextureID, on this part's own copies of the file's materials.
   meshLook(inst, e) {
@@ -1121,7 +1136,7 @@ export class World {
           return;
         }
         return this.body(inst, e); // teleporting an unanchored part
-      case 'MeshId': case 'MeshData': case 'UsePartColor': case 'PartColors': case 'SmoothingAngle': return this.build(inst);
+      case 'MeshId': case 'MeshData': case 'UsePartColor': case 'PartColors': case 'SmoothingAngle': case 'MeshOffset': return this.build(inst);
       case 'DoubleSided': case 'TextureID': return e.meshPart && e.meshPart.editable ? this.updateMaterial(inst, e) : this.meshLook(inst, e);
       case 'CollisionFidelity': case 'CollisionPrecision': return this.body(inst, e);
       case 'Size':
@@ -1214,7 +1229,7 @@ export class World {
     let s;
     if (P.Shape === 'Ball') s = new PhysicsShapeSphere(Vector3.Zero(), Math.min(S.x, S.y, S.z) / 2, this.scene);
     else if (wedge || P.Shape === 'Cylinder' || (e.meshPart && e.meshPart.render.length && P.CollisionFidelity !== 'Box')) { e.mesh.computeWorldMatrix(true); s = new PhysicsShapeConvexHull(e.mesh, this.scene); }
-    else s = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(S.x, S.y, S.z), this.scene);
+    else s = new PhysicsShapeBox(Vector3.FromArray(meshOffset(inst)), Quaternion.Identity(), new Vector3(S.x, S.y, S.z), this.scene);
     s.density = P.Massless ? 1e-6 : density;
     s.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
     this.groupMasks(inst, s);

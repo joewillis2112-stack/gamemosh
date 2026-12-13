@@ -10,7 +10,7 @@ const SHOWN = ['Workspace', 'Players', 'Lighting', 'MaterialService', 'Replicate
 // Properties the panel doesn't offer (engine-written, or shown another way).
 // (A ...Content property is a view of its string property, which is shown.)
 const CONTENT_KEYS = ['TextureContent', 'PantsTemplateContent', 'ShirtTemplateContent', 'CursorIconContent', 'ActivatedCursorIconContent', 'MeshContent', 'ImageContent', 'HoverImageContent', 'PressedImageContent', 'BottomImageContent', 'MidImageContent', 'TopImageContent', 'IconContent', 'AudioContent', 'MouseIconContent', 'AnimationContent', 'ColorMapContent', 'NormalMapContent', 'RoughnessMapContent', 'MetalnessMapContent', 'EmissiveMaskContent'];
-const HIDDEN = new Set([...CONTENT_KEYS, 'FontSize', 'CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData', 'BasePart.Rotation', 'BaseScript.Disabled', 'BaseScript.LinkedSource']); // MeshData: edited in Edit Mode, not as text; a part's Rotation: Orientation shows its turn (as in Studio); a script's Disabled (Enabled shows it) and deprecated LinkedSource; Owner.Name hides one class's
+const HIDDEN = new Set([...CONTENT_KEYS, 'FontSize', 'CFrame', 'WorldCFrame','AssemblyLinearVelocity', 'AssemblyAngularVelocity', 'Focus', 'MeshData', 'MeshOffset', 'MeshPart.PartColors', 'BasePart.Rotation', 'BaseScript.Disabled', 'BaseScript.LinkedSource']); // MeshData: edited in Edit Mode, not as text; a part's Rotation: Orientation shows its turn (as in Studio); a script's Disabled (Enabled shows it) and deprecated LinkedSource; Owner.Name hides one class's
 
 export class Explorer {
   constructor(el, dm, commands) {

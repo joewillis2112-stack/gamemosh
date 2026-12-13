@@ -19,7 +19,7 @@ import { PointerDragBehavior } from '@babylonjs/core/Behaviors/Meshes/pointerDra
 import '@babylonjs/core/Shaders/color.vertex.js'; // the line shader the selection boxes use (not pulled in by the builder)
 import '@babylonjs/core/Shaders/color.fragment.js';
 import { CF } from '../cframe.js';
-import { V3, isA } from '../datamodel.js';
+import { V3, isA, boxCFrame } from '../datamodel.js';
 import { SNAP, allParts, centre } from './commands.js';
 
 export const SELECT_COLOR = new Color3(0.95, 0.42, 0.25); // Claude Studio's coral (OURS; not Roblox Studio's blue)
@@ -73,7 +73,7 @@ export class Gizmos {
     if (this.hidden) { this.move.attachedNode = this.rotate.attachedNode = null; this.placeHandles(null); return; } // Edit Mode draws its own
     const sel = this.commands.selection.items;
     for (const s of sel) {
-      if (isA(s.ClassName, 'BasePart')) this.boxes.push(this.box(s.props.CFrame, s.props.Size));
+      if (isA(s.ClassName, 'BasePart')) this.boxes.push(this.box(boxCFrame(s), s.props.Size));
       else { const ps = allParts([s]); if (ps.length) { const b = bounds(ps); this.boxes.push(this.box(new CF([b.c.x, b.c.y, b.c.z, 1, 0, 0, 0, 1, 0, 0, 0, 1]), b.size)); } }
     }
     const ps = this.parts();
@@ -119,7 +119,7 @@ export class Gizmos {
     const delta = Matrix.Invert(this.pivotStart).multiply(this.pivot.getWorldMatrix());
     for (const s of this.start) this.dm.set(s.inst, 'CFrame', fromMatrix(toMatrix(s.cf).multiply(delta)));
     for (const b of this.boxes) b.dispose();
-    this.boxes = this.start.map(s => this.box(s.inst.props.CFrame, s.inst.props.Size));
+    this.boxes = this.start.map(s => this.box(boxCFrame(s.inst), s.inst.props.Size));
   }
   end(label) {
     if (!this.dragging) return;
@@ -163,7 +163,7 @@ export class Gizmos {
     this.dm.set(p, 'CFrame', h.cf.withPosition(h.cf.x + dir[0] * shift, h.cf.y + dir[1] * shift, h.cf.z + dir[2] * shift));
     this.placeHandles(p, h);
     for (const b of this.boxes) b.dispose();
-    this.boxes = [this.box(p.props.CFrame, p.props.Size)];
+    this.boxes = [this.box(boxCFrame(p), p.props.Size)];
   }
   placeHandles(part, active = null) {
     this.handlePart = part;

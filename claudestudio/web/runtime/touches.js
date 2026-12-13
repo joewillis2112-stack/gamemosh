@@ -14,7 +14,7 @@
 // Terrain (a BasePart) touches the same way: a part against solid terrain as drawn (voxels.partHits, grown by the skin;
 // a terrain chunk's Havok contacts count as Terrain's), Touched(Terrain) on the part and Touched(part) on Terrain when a
 // script listens there; a character's body against it is humevents'. OURS: water doesn't touch.
-import { isA } from '../datamodel.js';
+import { isA, boxCFrame } from '../datamodel.js';
 import { solid, solidsOverlap } from '../overlap.js';
 import { characterOf } from './charforces.js';
 
@@ -133,12 +133,12 @@ export class PartTouches {
       const P = x.p, r = x.role;
       if ((r.ch && !r.tool) || (P.props.Anchored && !r.tool)) return false;
       if (groups && !groups.collides(P.props.CollisionGroup || 'Default', T.props.CollisionGroup || 'Default')) return false;
-      return struckT || T.voxels.partHits(shapeOf(P), P.props.CFrame.m, P.props.Size, SKIN);
+      return struckT || T.voxels.partHits(shapeOf(P), boxCFrame(P).m, P.props.Size, SKIN);
     };
     for (const A of L) {
       const a = byPart.get(A);
       if (!a) continue;
-      const now = new Set(), S = solid(shapeOf(A), A.props.CFrame.m, [A.props.Size.x, A.props.Size.y, A.props.Size.z]), aAsm = asm(A), hit = struck.get(A);
+      const now = new Set(), S = solid(shapeOf(A), boxCFrame(A).m, [A.props.Size.x, A.props.Size.y, A.props.Size.z]), aAsm = asm(A), hit = struck.get(A);
       for (const b of all) {
         const B = b.p, struckB = !!(hit && hit.has(B));
         if (B === A || (!struckB && !meets(a.box, b.box))) continue;
@@ -148,7 +148,7 @@ export class PartTouches {
         if (A.props.Anchored && B.props.Anchored && !ra.tool && !rb.tool) continue; // (no physical movement)
         if (!ra.ch && !rb.ch && aAsm && aAsm === asm(B)) continue; // (one rigid assembly)
         if (groups && !groups.collides(A.props.CollisionGroup || 'Default', B.props.CollisionGroup || 'Default')) continue;
-        if (struckB || solidsOverlap(S, solid(shapeOf(B), B.props.CFrame.m, [B.props.Size.x, B.props.Size.y, B.props.Size.z]), -SKIN)) now.add(B);
+        if (struckB || solidsOverlap(S, solid(shapeOf(B), boxCFrame(B).m, [B.props.Size.x, B.props.Size.y, B.props.Size.z]), -SKIN)) now.add(B);
       }
       if (T && onTerrain(a, !!(hit && hit.has(T)))) now.add(T);
       const was = this.touching.get(A) || new Set();

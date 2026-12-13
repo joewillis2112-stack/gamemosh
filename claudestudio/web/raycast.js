@@ -11,7 +11,8 @@
 //   Material, Distance.
 // Shapes are exact: Block and the boxes of other classes as boxes, Ball as a
 // sphere (the smallest size axis is its diameter), Cylinder along X, Wedge as
-// its five planes. MeshParts go to a hook (the renderer's triangles).
+// its five planes. MeshParts and unions go to a hook (rayTriangles over the renderer's collision triangles), or
+// without one (Node; a mesh not loaded yet) are their box, where the mesh sits (boxCFrame: MeshOffset).
 
 // Rotation columns of a CFrame (m = [x, y, z, R00..R22], rows): right, up, back.
 const col = (m, k) => [m[3 + k], m[6 + k], m[9 + k]];
@@ -98,6 +99,38 @@ export function rayPart(origin, dir, len, part) {
   if (!hit) return null;
   const n = dirToWorld(part.cf, hit.n), l = Math.hypot(...n);
   return { t: hit.t, normal: [n[0] / l, n[1] / l, n[2] / l] };
+}
+
+/** The nearest entry into a part's triangles, or null. tris: flat [x, y, z] x 3 per triangle in the part's own space
+ *  divided by its Size (the renderer's collision geometry), wound so that (b - a) x (c - a) faces out when closed; a
+ *  closed mesh is entered only through a face turned toward the ray (so a ray from inside it doesn't hit it, as with the
+ *  exact shapes); an open one (no inside) through either side. */
+export function rayTriangles(origin, dir, len, cf, size, tris, closed) {
+  const s = [size.x, size.y, size.z], ol = toLocal(cf, origin), vl = dirToLocal(cf, dir);
+  // Into the unit space the triangles are in (an affine map: t along the ray is kept).
+  const o = [ol[0] / s[0], ol[1] / s[1], ol[2] / s[2]], v = [vl[0] / s[0], vl[1] / s[1], vl[2] / s[2]];
+  let best = null, bn = null;
+  for (let i = 0; i < tris.length; i += 9) {
+    const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+    const e1 = [tris[i + 3] - ax, tris[i + 4] - ay, tris[i + 5] - az], e2 = [tris[i + 6] - ax, tris[i + 7] - ay, tris[i + 8] - az];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const facing = dot(n, v);
+    if (closed ? facing >= 0 : facing === 0) continue;
+    // Moller-Trumbore.
+    const p = [v[1] * e2[2] - v[2] * e2[1], v[2] * e2[0] - v[0] * e2[2], v[0] * e2[1] - v[1] * e2[0]], det = dot(e1, p);
+    if (Math.abs(det) < 1e-14) continue;
+    const tv = [o[0] - ax, o[1] - ay, o[2] - az], u = dot(tv, p) / det;
+    if (u < 0 || u > 1) continue;
+    const q = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], w = dot(v, q) / det;
+    if (w < 0 || u + w > 1) continue;
+    const t = dot(e2, q) / det;
+    if (t < 0 || t > len || (best !== null && t >= best)) continue;
+    best = t; bn = facing < 0 ? n : [-n[0], -n[1], -n[2]];
+  }
+  if (best === null) return null;
+  // The normal back to the part's space (a normal scales by the inverse of the stretch), then to the world.
+  const n = dirToWorld(cf, [bn[0] / s[0], bn[1] / s[1], bn[2] / s[2]]), l = Math.hypot(...n);
+  return { t: best, normal: [n[0] / l, n[1] / l, n[2] / l] };
 }
 
 /** Cast against candidates [{ inst, cf, size, shape, mesh? }]. dir is a unit vector, len its
