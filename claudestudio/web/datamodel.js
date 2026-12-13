@@ -273,6 +273,11 @@ export const ENUMS = {
   SensorUpdateType: { OnRead: 0, Manual: 1 },
   SensorMode: { Floor: 0, Ladder: 1, ClassicFloor: 2, ClassicLadder: 3 }, // (Enum/SensorMode.yaml)
   AccessModifierType: { Allow: 0, Deny: 1 },
+  // AvatarRules' enums (the API dump's items).
+  AvatarSettingsAccessoryLimitMethod: { Scale: 0, Remove: 1, PreviewScale: 2, PreviewRemove: 3 }, AvatarSettingsAccessoryMode: { PlayerChoice: 0, CustomLimit: 1 },
+  AvatarSettingsAnimationPacksMode: { PlayerChoice: 0, StandardR15: 1, StandardR6: 2 }, AvatarSettingsBuildMode: { PlayerChoice: 0, CustomBuild: 1 },
+  AvatarSettingsClothingMode: { PlayerChoice: 0, CustomLimit: 1 }, AvatarSettingsCollisionMode: { Default: 0, SingleCollider: 1, Legacy: 2 },
+  AvatarSettingsScaleMode: { PlayerChoice: 0, CustomScale: 1 }, AvatarSettingsTouchAndQueryDetectionMode: { UseParts: 0, UseCollider: 1, UseHitbox: 2 }, GameAvatarType: { R6: 0, R15: 1, PlayerChoice: 2 },
   SurfaceGuiSizingMode: { FixedSize: 0, PixelsPerStud: 1 }, // (API dump)
   // Constraints' (API dump).
   ActuatorType: { None: 0, Motor: 1, Servo: 2 }, ActuatorRelativeTo: { Attachment0: 0, Attachment1: 1, World: 2 }, ForceLimitMode: { Magnitude: 0, PerAxis: 1 },
@@ -741,6 +746,7 @@ defineClass('StarterPlayer', 'Instance', {
     EnableMouseLockOption: ['bool', true], DevCameraOcclusionMode: ['Enum.DevCameraOcclusionMode', 'Zoom'], DevComputerCameraMovementMode: ['Enum.DevComputerCameraMovementMode', 'UserChoice'],
     DevComputerMovementMode: ['Enum.DevComputerMovementMode', 'UserChoice'], DevTouchCameraMovementMode: ['Enum.DevTouchCameraMovementMode', 'UserChoice'], DevTouchMovementMode: ['Enum.DevTouchMovementMode', 'UserChoice'],
     HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], LoadCharacterAppearance: ['bool', true], UserEmotesEnabled: ['bool', true], ClassicDeath: ['bool', true],
+    AllowCustomAnimations: ['bool', true], // (Hidden, read-only to scripts; AvatarRules' AnimationPacksMode sets it: applyAvatarRules)
   },
 });
 // StarterGui also switches Roblox's own UI on and off; `All` sets every type.
@@ -2915,6 +2921,29 @@ const idsOf = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean)
 const tableOf = v => v instanceof LuaTable ? Object.fromEntries(v.entries) : v && typeof v === 'object' ? v : {};
 const listOf = v => Array.isArray(v) ? v : v instanceof LuaTable ? v.entries.filter(([k]) => typeof k === 'number').sort((a, b) => a[0] - b[0]).map(([, x]) => x) : [];
 function emotesTable(h) { return new LuaTable(Object.entries(h.emotes || {}).map(([k, ids]) => [k, ids.slice()])); }
+// AvatarRules (classes/AvatarRules.yaml and its five categories' pages; defaults from them): a tree of avatar settings a
+// script applies to one character (Humanoid:ApplyAvatarRulesAsync, Player:LoadCharacterWithAvatarRulesAsync, or as a
+// HumanoidDescription's child with UseAvatarSettings): applyAvatarRules, below. Overrides: -1 not overridden, 0 nothing
+// (the standard part, or the slot emptied), an asset id that asset.
+const OVERRIDE = ['number', -1];
+const ACCESSORY_SLOTS = { HeadAccessoryOverride: 'Hat', HairAccessoryOverride: 'Hair', FaceAccessoryOverride: 'Face', NeckAccessoryOverride: 'Neck', ShoulderAccessoryOverride: 'Shoulder', FrontAccessoryOverride: 'Front', BackAccessoryOverride: 'Back', WaistAccessoryOverride: 'Waist' };
+const CLOTHING_SLOTS = { TShirtAccessoryOverride: 'TShirt', ShirtAccessoryOverride: 'Shirt', PantsAccessoryOverride: 'Pants', JacketAccessoryOverride: 'Jacket', SweaterAccessoryOverride: 'Sweater', ShortsAccessoryOverride: 'Shorts', LeftShoeAccessoryOverride: 'LeftShoe', RightShoeAccessoryOverride: 'RightShoe', DressSkirtAccessoryOverride: 'DressSkirt' };
+const BODY_PART_OVERRIDES = { HeadOverride: 'Head', TorsoOverride: 'Torso', LeftArmOverride: 'LeftArm', RightArmOverride: 'RightArm', LeftLegOverride: 'LeftLeg', RightLegOverride: 'RightLeg' };
+const ANIMATION_OVERRIDES = ['Cheer', 'Dance', 'Dance2', 'Dance3', 'Laugh', 'Point', 'Wave'].map(k => k + 'EmoteOverride').concat(['Climb', 'Fall', 'IdleAlt', 'Idle', 'Jump', 'Mood', 'Run', 'SwimIdle', 'Swim', 'Walk'].map(k => k + 'AnimationOverride'));
+const RULE_CLASSES = {
+  AvatarBodyRules: { AvatarType: ['Enum.GameAvatarType', 'R15'], BuildMode: ['Enum.AvatarSettingsBuildMode', 'PlayerChoice'], ScaleMode: ['Enum.AvatarSettingsScaleMode', 'PlayerChoice'],
+    CustomBuildHeight: ['NumberRange', '0.9 1.05 '], CustomBuildWidth: ['NumberRange', '0.7 1 '], CustomBuildHead: ['NumberRange', '0.95 1 '], CustomBuildBodyType: ['NumberRange', '0 1 '], CustomBuildProportions: ['NumberRange', '0 1 '],
+    CustomWorldHeight: ['NumberRange', '5.5 5.5 '], ...Object.fromEntries(Object.keys(BODY_PART_OVERRIDES).map(k => [k, OVERRIDE])) },
+  AvatarAnimationRules: { AnimationPacksMode: ['Enum.AvatarSettingsAnimationPacksMode', 'PlayerChoice'], ...Object.fromEntries(ANIMATION_OVERRIDES.map(k => [k, OVERRIDE])) },
+  AvatarCollisionRules: { BodyPartsCollidableOnDeath: ['bool', true], CollisionMode: ['Enum.AvatarSettingsCollisionMode', 'Default'], HitboxSize: ['Vector3', [2, 5.5, 1]], SingleColliderSize: ['Vector3', [2, 3, 1]],
+    TouchAndQueryDetectionMode: ['Enum.AvatarSettingsTouchAndQueryDetectionMode', 'UseParts'] },
+  AvatarAccessoryRules: { AccessoryMode: ['Enum.AvatarSettingsAccessoryMode', 'PlayerChoice'], LimitBounds: ['Vector3', [0, 0, 0]], LimitMethod: ['Enum.AvatarSettingsAccessoryLimitMethod', 'Remove'],
+    EnableEmissives: ['bool', true], EnableSound: ['bool', true], EnableSpawnEffects: ['bool', true], EnableVFX: ['bool', true], ...Object.fromEntries(Object.keys(ACCESSORY_SLOTS).map(k => [k, OVERRIDE])) },
+  AvatarClothingRules: { ClothingMode: ['Enum.AvatarSettingsClothingMode', 'PlayerChoice'], LimitBounds: ['Vector3', [0, 0, 0]], ClassicShirtOverride: OVERRIDE, ClassicPantsOverride: OVERRIDE, ClassicTShirtOverride: OVERRIDE,
+    ...Object.fromEntries(Object.keys(CLOTHING_SLOTS).map(k => [k, OVERRIDE])) },
+};
+defineClass('AvatarRules', 'Instance', {});
+for (const [name, props] of Object.entries(RULE_CLASSES)) defineClass(name, 'Instance', { props });
 defineClass('HumanoidDescription', 'Instance', {
   props: {
     BodyTypeScale: ['number', 0.3], DepthScale: ['number', 1], HeadScale: ['number', 1], HeightScale: ['number', 1], ProportionScale: ['number', 1], WidthScale: ['number', 1],
@@ -3464,6 +3493,16 @@ defineClass('Player', 'Instance', {
     // passed in HumanoidDescription": a new character, then the description applied to its Humanoid (as
     // ApplyDescriptionAsync; it yields until that's done).
     LoadCharacterWithHumanoidDescriptionAsync(self, desc) { return loadWithDescription(self, desc); },
+    // LoadCharacterWithAvatarRulesAsync(rules): spawns the character, then applies the rules to it (this spawn only); not
+    // when LoadCharacterAppearance or CanLoadCharacterAppearance is off (classes/Player.yaml).
+    LoadCharacterWithAvatarRulesAsync(self, rules) {
+      if (rules == null) throw new Error('LoadCharacterWithAvatarRulesAsync: avatar rules are required');
+      const R = avatarRulesOf(self.dm, rules, 'LoadCharacterWithAvatarRulesAsync'), dm = self.dm;
+      if (dm.hooks.loadCharacter) dm.hooks.loadCharacter(self);
+      const ch = self.props.Character, hum = ch && !ch.destroyed && ch.children.find(c => c.ClassName === 'Humanoid'), sp = dm.services.StarterPlayer;
+      if (!hum || (sp && sp.props.LoadCharacterAppearance === false) || self.props.CanLoadCharacterAppearance === false) return dm.defer(self, []);
+      return dm.async(self, applyAvatarRules(hum, R).then(() => []));
+    },
     LoadCharacterWithHumanoidDescription(self, desc) { return loadWithDescription(self, desc); }, // (deprecated for the Async one)
     // ClearCachedAvatarAppearance: nothing is cached from a backend here (the avatar is this machine's own).
     ClearCachedAvatarAppearance() { return []; },
@@ -3908,6 +3947,13 @@ defineClass('Humanoid', 'Instance', {
     // ApplyDescriptionResetAsync: "even after external changes". This engine's apply always works from the body as it is
     // (web/play.js applyDescription), never from the last description, so the reset is the same apply.
     ApplyDescriptionResetAsync(self, desc) { return applyDescription(self, desc); },
+    // ApplyAvatarRulesAsync(rules): an AvatarRules tree, a table describing one, or nil (the experience's Avatar Settings:
+    // here every category's defaults) applied to its character (applyAvatarRules).
+    ApplyAvatarRulesAsync(self, rules) {
+      const R = avatarRulesOf(self.dm, rules ?? null, 'ApplyAvatarRulesAsync');
+      if (enumName(self.props.RigType) === 'R15' && !(self.parent && self.parent.children.some(c => c.props.Name === 'HumanoidRootPart'))) throw new Error('ApplyAvatarRulesAsync: the character has no HumanoidRootPart');
+      return self.dm.async(self, applyAvatarRules(self, R).then(() => []));
+    },
     GetAppliedDescription(self) { const d = self.children.find(c => c.ClassName === 'HumanoidDescription'); return [(d && self.dm.clone(d)) || new Instance(self.dm, 'HumanoidDescription')]; },
   },
   events: ['Died', 'HealthChanged', 'Jumping', 'Running', 'FreeFalling', 'Climbing', 'Swimming', 'Touched', 'ApplyDescriptionFinished', 'MoveToFinished', 'StateChanged', 'StateEnabledChanged', 'PlatformStanding', 'Seated', 'FallingDown', 'GettingUp', 'Ragdoll', 'Strafing'],
@@ -3928,11 +3974,180 @@ function loadWithDescription(player, desc) {
 function applyDescription(self, desc) {
   if (!(desc instanceof Instance) || desc.ClassName !== 'HumanoidDescription') throw new Error('Argument 1 missing or nil'); // UNSURE: Roblox's wording
   const copy = self.dm.clone(desc), hook = self.dm.hooks.applyDescription;
+  // UseAvatarSettings: its own AvatarRules child, else the experience's Avatar Settings (every category's defaults here),
+  // applied after it (classes/AvatarRules.yaml).
+  const trees = desc.children.filter(c => c.ClassName === 'AvatarRules');
+  if (desc.props.UseAvatarSettings && trees.length > 1) throw new Error('ApplyDescriptionAsync: a HumanoidDescription can have at most one AvatarRules');
+  const rules = desc.props.UseAvatarSettings ? avatarRulesOf(self.dm, trees[0] || null, 'ApplyDescriptionAsync') : null;
   return self.dm.async(self, Promise.resolve(hook ? hook(self, copy) : null).then(() => {
     keepDescription(self, copy);
+    return rules ? applyAvatarRules(self, rules) : null;
+  }).then(() => {
     self.dm.fire(self, 'ApplyDescriptionFinished', [self.dm.clone(copy)]);
     return [];
   }));
+}
+// AvatarRules: the settings a tree (or a table with its shape, keyed by class and property name) gives, every category's
+// defaults where it has none: { AvatarBodyRules: props, ... }. An invalid tree raises one error listing every problem
+// (an instance: a child that isn't a category, a second of one, a category with children, no category; a table: an
+// unknown key, a value of the wrong type; enums as an EnumItem, its name or its value). nil: the experience's Avatar
+// Settings, every category's defaults here (OURS: this engine has no Avatar Settings window). UNSURE: the errors' wording.
+function avatarRulesOf(dm, arg, what) {
+  const out = {}, problems = [];
+  for (const cls of Object.keys(RULE_CLASSES)) out[cls] = { ...new Instance(dm, cls).props };
+  if (arg == null) return out;
+  const set = (cls, key, v, where) => {
+    const spec = RULE_CLASSES[cls][key];
+    if (!spec) { problems.push(`${where}: ${cls} has no property ${key}`); return; }
+    const [ty] = spec, bad = () => problems.push(`${where}.${key}: ${ty.replace('Enum.', 'Enum.')} expected`);
+    if (ty.startsWith('Enum.')) {
+      const en = ty.slice(5), items = ENUMS[en];
+      const name = v instanceof EnumItem ? (v.type === en ? v.name : null) : typeof v === 'string' ? (v in items ? v : null) : typeof v === 'number' ? Object.keys(items).find(k => items[k] === v) : null;
+      if (name == null) bad(); else out[cls][key] = name;
+    } else if (ty === 'NumberRange') { if (v instanceof NumberRange) out[cls][key] = v; else bad(); }
+    else if (ty === 'Vector3') { if (v instanceof V3) out[cls][key] = v; else bad(); }
+    else if (ty === 'bool') { if (typeof v === 'boolean') out[cls][key] = v; else bad(); }
+    else if (typeof v === 'number' && Number.isInteger(v)) out[cls][key] = v; else bad();
+  };
+  if (arg instanceof Instance) {
+    if (arg.ClassName !== 'AvatarRules') problems.push(`an AvatarRules was expected, got a ${arg.ClassName}`);
+    else {
+      const seen = new Set();
+      for (const c of arg.children) {
+        if (!(c.ClassName in RULE_CLASSES)) { problems.push(`${c.props.Name} (a ${c.ClassName}) can't be a child of AvatarRules`); continue; }
+        if (seen.has(c.ClassName)) problems.push(`AvatarRules has more than one ${c.ClassName}`);
+        seen.add(c.ClassName);
+        if (c.children.length) problems.push(`${c.ClassName} can't have children`);
+        for (const k of Object.keys(RULE_CLASSES[c.ClassName])) out[c.ClassName][k] = enumName(c.props[k]);
+      }
+      if (!seen.size) problems.push('AvatarRules has no rules (it needs at least one category)');
+    }
+  } else if (arg instanceof LuaTable) {
+    const top = tableOf(arg), root = top.AvatarRules;
+    for (const k of Object.keys(top)) if (k !== 'AvatarRules') problems.push(`unknown key ${k} (the table's one key is AvatarRules)`);
+    if (!(root instanceof LuaTable)) problems.push('AvatarRules: a table was expected');
+    else {
+      const cats = tableOf(root);
+      if (!Object.keys(cats).length) problems.push('AvatarRules has no rules (it needs at least one category)');
+      for (const [cls, body] of Object.entries(cats)) {
+        if (!(cls in RULE_CLASSES)) { problems.push(`AvatarRules.${cls}: not a category of avatar rules`); continue; }
+        if (!(body instanceof LuaTable)) { problems.push(`AvatarRules.${cls}: a table was expected`); continue; }
+        for (const [k, v] of Object.entries(tableOf(body))) set(cls, k, v, `AvatarRules.${cls}`);
+      }
+    }
+  } else problems.push(`an AvatarRules or a table was expected, got a ${typeof arg}`);
+  if (problems.length) throw new Error(`${what}: invalid avatar rules: ${problems.join('; ')}`);
+  return out;
+}
+// Applies rules to a humanoid's character (an R15 one; on R6 they do nothing): its body (CustomBuild clamps its scales,
+// then CustomScale scales it whole to within CustomWorldHeight; body-part overrides set its description's parts), its
+// accessories and clothing (slot overrides empty their slot: OURS, an asset id can't be fetched here, so it empties it
+// too; CustomLimit removes or shrinks a rigid accessory sticking out of the bounds; EnableVFX, EnableSound and
+// EnableEmissives), its collision (SingleCollider: an invisible CollisionPart welded to the HumanoidRootPart, the rest not
+// colliding; which parts touch and are queried; UseHitbox's hitbox) and StarterPlayer.AllowCustomAnimations.
+// OURS: the player's own body still moves as its capsule (runtime/players.js), whatever the collision mode; a rules'
+// application replaces the last one's collider and flags, and isn't merged with it.
+async function applyAvatarRules(hum, R) {
+  const dm = hum.dm, ch = hum.parent;
+  if (!ch || enumName(hum.props.RigType) !== 'R15') return;
+  const sp = dm.service('StarterPlayer'), allow = enumName(R.AvatarAnimationRules.AnimationPacksMode) !== 'StandardR15';
+  if (sp.props.AllowCustomAnimations !== allow) dm.set(sp, 'AllowCustomAnimations', allow);
+  // The body.
+  const B = R.AvatarBodyRules, cur = hum.children.find(c => c.ClassName === 'HumanoidDescription'), d = cur ? dm.clone(cur) : new Instance(dm, 'HumanoidDescription'), D = d.props;
+  if (B.BuildMode === 'CustomBuild') for (const [k, r] of [['HeightScale', 'CustomBuildHeight'], ['WidthScale', 'CustomBuildWidth'], ['HeadScale', 'CustomBuildHead'], ['BodyTypeScale', 'CustomBuildBodyType'], ['ProportionScale', 'CustomBuildProportions']]) D[k] = Math.min(B[r].max, Math.max(B[r].min, D[k]));
+  for (const [k, part] of Object.entries(BODY_PART_OVERRIDES)) if (B[k] >= 0) D[part] = B[k];
+  if (B.ScaleMode === 'CustomScale') {
+    const h = bodyHeightOf(hum, d), lo = B.CustomWorldHeight.min, hi = B.CustomWorldHeight.max, k = h > 0 ? (h < lo ? lo / h : h > hi ? hi / h : 1) : 1;
+    if (k !== 1) for (const n of ['HeightScale', 'WidthScale', 'DepthScale', 'HeadScale']) D[n] *= k;
+  }
+  if (dm.hooks.applyDescription) await dm.hooks.applyDescription(hum, d);
+  if (hum.destroyed || hum.parent !== ch) return;
+  keepDescription(hum, d);
+  // Accessories and clothing.
+  const A = R.AvatarAccessoryRules, C = R.AvatarClothingRules, accessories = () => ch.children.filter(c => c.ClassName === 'Accessory' && !c.destroyed);
+  const empty = (slots, rules) => { for (const [k, type] of Object.entries(slots)) if (rules[k] >= 0) for (const a of accessories()) if (enumName(a.props.AccessoryType) === type) dm.destroy(a); };
+  empty(ACCESSORY_SLOTS, A); empty(CLOTHING_SLOTS, C);
+  for (const [k, cls, prop] of [['ClassicShirtOverride', 'Shirt', 'Shirt'], ['ClassicPantsOverride', 'Pants', 'Pants'], ['ClassicTShirtOverride', 'ShirtGraphic', 'GraphicTShirt']]) if (C[k] >= 0) { D[prop] = C[k]; for (const c of ch.children.filter(c => c.ClassName === cls)) dm.destroy(c); }
+  const under = (roots, test) => { const out = []; const walk = i => { for (const c of i.children) { if (test(c)) out.push(c); walk(c); } }; roots.forEach(walk); return out; };
+  if (!A.EnableVFX) for (const c of under(accessories(), c => ['ParticleEmitter', 'Sparkles', 'Smoke', 'Trail', 'Fire'].includes(c.ClassName) || isA(c.ClassName, 'Light'))) if (!c.destroyed) dm.destroy(c);
+  if (!A.EnableSound) for (const c of under(accessories(), c => c.ClassName === 'Sound' || c.ClassName === 'Script' || c.ClassName === 'LocalScript')) if (!c.destroyed) dm.destroy(c);
+  if (!A.EnableEmissives) for (const c of under([ch], c => c.ClassName === 'SurfaceAppearance')) dm.set(c, 'EmissiveStrength', 0);
+  const root = ch.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart'));
+  if (A.AccessoryMode === 'CustomLimit' && root) limitAccessories(dm, ch, root, accessories(), A);
+  // Collision.
+  setCollision(dm, hum, ch, root, R.AvatarCollisionRules);
+}
+// A body's height in studs for a description: the runtime's (the player's own body: web/play.js), else our generated body's.
+function bodyHeightOf(hum, d) {
+  const h = hum.dm.hooks.bodyHeight && hum.dm.hooks.bodyHeight(hum, d);
+  if (h > 0) return h;
+  const sh = d.children.find(c => c.ClassName === 'BodyShape');
+  return makeBody(describedBody(d.props, sh && sh.props)).height;
+}
+// The box around a character's body (its parts but the root, accessories and colliders) in its root's frame: [lo, hi].
+function bodyBox(ch, root) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], inv = root.props.CFrame.inverse();
+  for (const p of ch.children) if (isA(p.ClassName, 'BasePart') && p !== root && !p.avatarRulesMade && p.props.CFrame) for (const c of boxCorners(inv.mul(p.props.CFrame), p.props.Size)) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], c[k]); hi[k] = Math.max(hi[k], c[k]); }
+  return lo[0] <= hi[0] ? [lo, hi] : [[-1, -2.5, -0.5], [1, 2.5, 0.5]];
+}
+function boxCorners(cf, S) {
+  const out = [];
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) { const v = cf.mul(new CF([x * S.x / 2, y * S.y / 2, z * S.z / 2, 1, 0, 0, 0, 1, 0, 0, 0, 1])); out.push([v.x, v.y, v.z]); }
+  return out;
+}
+// CustomLimit: each rigid accessory whose Handle's box (in the root's frame) reaches outside the body's box, grown by
+// LimitBounds percent of its size on each side, is removed, or with LimitMethod Scale shrunk toward its attachment point
+// until it fits (removed if that point is outside, or it would shrink below 5% or 0.01 studs on any axis).
+function limitAccessories(dm, ch, root, list, A) {
+  const [blo, bhi] = bodyBox(ch, root), L = A.LimitBounds, grow = [L.x, L.y, L.z].map((g, k) => (bhi[k] - blo[k]) * Math.max(0, g) / 100);
+  const lo = blo.map((v, k) => v - grow[k]), hi = bhi.map((v, k) => v + grow[k]), inv = root.props.CFrame.inverse();
+  const inside = c => c.every((v, k) => v >= lo[k] - 1e-6 && v <= hi[k] + 1e-6);
+  for (const a of list) {
+    const h = a.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart'));
+    if (!h || !h.props.CFrame) continue;
+    const corners = boxCorners(inv.mul(h.props.CFrame), h.props.Size);
+    if (corners.every(inside)) continue;
+    const att = h.children.find(c => c.ClassName === 'Attachment');
+    if (A.LimitMethod !== 'Scale' || !att) { dm.destroy(a); continue; }
+    const w = inv.mul(h.props.CFrame.mul(att.props.CFrame)), p = [w.x, w.y, w.z];
+    if (!inside(p)) { dm.destroy(a); continue; }
+    let s = 1;
+    for (const c of corners) for (let k = 0; k < 3; k++) { const d = c[k] - p[k]; if (d > 1e-9) s = Math.min(s, (hi[k] - p[k]) / d); else if (d < -1e-9) s = Math.min(s, (lo[k] - p[k]) / d); }
+    const S = h.props.Size;
+    if (s < 0.05 || S.x * s < 0.01 || S.y * s < 0.01 || S.z * s < 0.01) { dm.destroy(a); continue; }
+    // Shrunk about the attachment: the Handle's size, its attachments' offsets and its mesh's scale, by s.
+    dm.set(h, 'Size', new V3(S.x * s, S.y * s, S.z * s));
+    for (const c of h.children) {
+      if (c.ClassName === 'Attachment') { const cf = c.props.CFrame; dm.set(c, 'CFrame', new CF([cf.x * s, cf.y * s, cf.z * s, ...cf.m.slice(3)])); }
+      else if (c.ClassName === 'SpecialMesh' || isA(c.ClassName, 'DataModelMesh')) { const k = c.props.Scale; if (k) dm.set(c, 'Scale', new V3(k.x * s, k.y * s, k.z * s)); }
+    }
+  }
+}
+// The collision rules: the last application's collider and hitbox go and its flags come back first.
+function setCollision(dm, hum, ch, root, K) {
+  for (const p of hum.avatarCollider || []) if (!p.destroyed) dm.destroy(p);
+  for (const [p, flags] of hum.avatarFlags || []) if (!p.destroyed) for (const [k, v] of Object.entries(flags)) dm.set(p, k, v);
+  hum.avatarCollider = []; hum.avatarFlags = new Map();
+  hum.partsCollidableOnDeath = K.BodyPartsCollidableOnDeath;
+  if (K.CollisionMode !== 'SingleCollider' || !root) return;
+  const flag = (p, k, v) => { if (p.props[k] === v) return; if (!hum.avatarFlags.has(p)) hum.avatarFlags.set(p, {}); const f = hum.avatarFlags.get(p); if (!(k in f)) f[k] = p.props[k]; dm.set(p, k, v); };
+  const parts = []; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && !c.avatarRulesMade) parts.push(c); walk(c); } }; walk(ch);
+  const [lo, hi] = bodyBox(ch, root), S = K.SingleColliderSize, mode = K.TouchAndQueryDetectionMode;
+  // Its top level with the body's; one taller than the body reaches down to the floor instead.
+  const y = S.y > hi[1] - lo[1] ? lo[1] + S.y / 2 : hi[1] - S.y / 2;
+  const make = (name, size, y, collide) => {
+    const p = new Instance(dm, 'Part'); p.avatarRulesMade = true;
+    Object.assign(p.props, { Name: name, Size: size, Transparency: 1, CanCollide: collide, Massless: true, Anchored: false });
+    dm.set(p, 'CFrame', root.props.CFrame.mul(new CF([0, y, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])));
+    const w = new Instance(dm, 'WeldConstraint'); w.props.Part0 = root; w.props.Part1 = p; dm.setParent(w, p);
+    dm.setParent(p, ch); hum.avatarCollider.push(p);
+    return p;
+  };
+  for (const p of parts) flag(p, 'CanCollide', false);
+  const collider = make('CollisionPart', new V3(S.x, S.y, S.z), y, true);
+  if (mode === 'UseParts') { flag(collider, 'CanTouch', false); flag(collider, 'CanQuery', false); return; }
+  for (const p of parts) { flag(p, 'CanTouch', false); flag(p, 'CanQuery', false); }
+  if (mode === 'UseHitbox') { const H = K.HitboxSize; flag(collider, 'CanTouch', false); flag(collider, 'CanQuery', false); make('Hitbox', new V3(H.x, H.y, H.z), (lo[1] + hi[1]) / 2, false); } // (OURS: its name, and centred on the body)
 }
 /** The description a Humanoid wears is its HumanoidDescription child, as Roblox keeps it (an NPC rig draws
  *  from it: runtime/rigs.js); the one before goes. */
@@ -7428,7 +7643,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

@@ -23,7 +23,7 @@ import { FollowCamera, CameraSync, viewHalfHeight } from './runtime/camera.js';
 import { Controls } from './runtime/controls.js';
 import { Players } from './runtime/players.js';
 import { characterOf } from './runtime/charforces.js';
-import { BODY_PRESETS, describedBody, bodyColors, bodyFile as makeBodyFile } from './runtime/bodygen.js';
+import { BODY_PRESETS, describedBody, bodyColors, makeBody, bodyFile as makeBodyFile } from './runtime/bodygen.js';
 import { Rigs } from './runtime/rigs.js';
 import { animatedJoints } from './animation.js';
 import { Gui } from './runtime/gui.js';
@@ -168,6 +168,12 @@ async function main() {
     const bc = players.body.bodyColors;
     for (const [g, c] of Object.entries(bodyColors(next))) if (bc && !bc.destroyed) dm.set(bc, g + 'Color3', new C3(...c)); else player.setColors({ [g]: c }); // (BodyColors recolours the body: players.js)
     syncScales(hum, desc); // (its body scale values follow the description)
+  };
+  // The player's body's height for a description (AvatarRules' CustomScale: datamodel.js applyAvatarRules).
+  dm.hooks.bodyHeight = (hum, desc) => {
+    if (hum !== players.humanoid || !player.bodyParams) return 0;
+    const shape = desc.children.find(c => c.ClassName === 'BodyShape');
+    return makeBody(describedBody(desc.props, shape && shape.props, player.bodyParams)).height;
   };
   // The player's body scale values (datamodel.js BODY_SCALES): kept in step with what's applied, and a script's change
   // to one re-applies the description with it (once for all a script's changes in one run), unless
