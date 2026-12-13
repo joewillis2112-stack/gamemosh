@@ -190,6 +190,7 @@ run --scenario test/scenarios/controllers.mjs
 run --scenario test/scenarios/micinput.mjs
 run --noshots --scenario test/scenarios/animconstraint.mjs
 run --scenario test/scenarios/cornerwedge.mjs
+run --noshots --scenario test/scenarios/avatarrules.mjs
 run --noshots --scenario test/scenarios/stress.mjs
 run --scenario test/scenarios/fonts.mjs
 run --quality auto --place places/lighting-lab.luau --scenario test/scenarios/graphics.mjs
