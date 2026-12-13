@@ -71,3 +71,10 @@ in many places. So:
 - GetStyled reads `props`.
 Style resolution runs when sheets, rules, tags, names, states, parents or queries change, using web/selector.js with
 GuiState and @query pseudo-filters added. Transitions tween the shown value.
+
+## Built (batch 13, 2026-12-12) [Studio]
+`web/uistyles.js` (the engine, with every Studio decision marked OURS or UNSURE in its header), `web/selector.js` (style
+mode), the Style* classes in `web/datamodel.js`, `runtime/gui.js` (phantom components), `play.js` (once a frame, before the
+layout). The open questions above were settled there: equal priorities, the later rule; derived sheets below the sheet's own
+rules; a nested rule starting with a class, .Tag or #Name is a descendant; a missing token leaves the property alone.
+

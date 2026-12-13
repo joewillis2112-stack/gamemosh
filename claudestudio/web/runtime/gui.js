@@ -44,7 +44,9 @@ const FONTS = Object.values(FAMILIES).flatMap(f => f.files.map(x => [f.family, x
 // FONT_MAP: the same for each Enum.Font (RichText's face=, the fonts the CoreGui uses).
 const FONT_MAP = Object.fromEntries(Object.keys(ENUM_FONTS).map(n => [n, cssFont(fontFromEnum(n))]));
 const css = (c, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
-const child = (inst, cls) => inst.children.find(c => c.ClassName === cls);
+// A GUI object's UI components: its children, then the phantoms its styles made (web/uistyles.js: "Frame::UICorner").
+const comps = inst => inst.phantoms && inst.phantoms.length ? [...inst.children, ...inst.phantoms] : inst.children;
+const child = (inst, cls) => comps(inst).find(c => c.ClassName === cls);
 const guiRelevant = (inst, key) => {
   if (key === 'Parent' || !inst) return true;
   for (let i = inst; i; i = i.parent) if (isA(i.ClassName, 'GuiBase2d') || i.ClassName === 'Player') return true; // (a player's leaderstats: the player list)
@@ -470,7 +472,7 @@ export class Gui {
       rects.set(c, { x: ox + cw * Pp.xs + Pp.xo - A.x * sw, y: oy + ch * Pp.ys + Pp.yo - A.y * sh, w: sw, h: sh });
     }
     const shown = kids.filter(c => c.props.Visible);
-    const layout = parent.children.find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout' || c.ClassName === 'UIPageLayout');
+    const layout = comps(parent).find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout' || c.ClassName === 'UIPageLayout');
     const content = !layout ? null : layout.ClassName === 'UIGridLayout' ? this.gridLayout(layout.props, shown, rects, ox, oy, cw, ch) : layout.ClassName === 'UIPageLayout' ? this.pageLayout(layout, rects, ox, oy, cw, ch) : this.listLayout(layout.props, shown, rects, ox, oy, cw, ch);
     let ex = 0, ey = 0;
     if (content) { ex = l + content.x + rt; ey = t + content.y + b; }
@@ -967,7 +969,7 @@ export class Gui {
     const hover = e.hover && P.AutoButtonColor && P.Interactable !== false ? (e.down ? 0.7 : 0.85) : 1; // ours: Roblox's tint amounts are undocumented
     // GuiState (read-only): a button's Hover and Press; NonInteractable while Interactable is false.
     const gs = P.Interactable === false ? 'NonInteractable' : isA(inst.ClassName, 'GuiButton') && e.down ? 'Press' : isA(inst.ClassName, 'GuiButton') && e.hover ? 'Hover' : 'Idle';
-    if (en(P.GuiState) !== gs) { P.GuiState = gs; this.dm.fire(inst, 'Changed', ['GuiState']); }
+    if (en(P.GuiState) !== gs) { P.GuiState = gs; this.dm.notify(inst, 'GuiState'); this.dm.fire(inst, 'Changed', ['GuiState']); } // (watchers too: styles' :Hover, web/uistyles.js)
     const bg = P.BackgroundColor3, bgc = { r: bg.r * hover, g: bg.g * hover, b: bg.b * hover };
     // A UIGradient blends into the background, the text and the image (not the children): the background
     // becomes the gradient itself.
@@ -1296,8 +1298,8 @@ export class Gui {
 // CSS linear-gradient with stops at every keypoint and between them (CSS mixes premultiplied).
 const GRADIENT_ON = new Set(['Frame', 'TextLabel', 'TextButton', 'ImageLabel', 'ImageButton']); // not ScrollingFrame or TextBox (the docs)
 // UIScale: its Scale (none: 1; below 0: 0, OURS).
-function scaleOf(inst) { const u = inst.children.find(c => c.ClassName === 'UIScale'); return u ? Math.max(0, u.props.Scale) : 1; }
-function gradientOf(inst) { if (!GRADIENT_ON.has(inst.ClassName)) return null; const g = inst.children.find(c => c.ClassName === 'UIGradient'); return g && g.props.Enabled ? g.props : null; }
+function scaleOf(inst) { const u = comps(inst).find(c => c.ClassName === 'UIScale'); return u ? Math.max(0, u.props.Scale) : 1; }
+function gradientOf(inst) { if (!GRADIENT_ON.has(inst.ClassName)) return null; const g = comps(inst).find(c => c.ClassName === 'UIGradient'); return g && g.props.Enabled ? g.props : null; }
 function seqAt(k, t, val) {
   if (t <= k[0][0]) return val(k[0]);
   for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const a = k[i - 1], b = k[i], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 1, x = val(a), y = val(b); return x.map((v, j) => v + (y[j] - v) * f); }

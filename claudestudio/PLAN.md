@@ -778,6 +778,32 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - humevents fixed: the character's capsule touched its own held tool and accessories.
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
+    - [Studio] **Batch 13 (2026-12-12): UI styling** (`mashup-research/ROBLOX_UI_STYLING_2026-12-12.md`; `web/uistyles.js`, the Style* classes in `datamodel.js`):
+      - **Classes:** StyleSheet, StyleRule, StyleLink, StyleDerive, StyleQuery, and StyleBase's GetStyleRules, InsertStyleRule, SetStyleRules and StyleRulesChanged. Also SetDerives/GetDerives, a rule's properties and transitions, and a query's conditions (invalid names silently fail; a wrong type is an Output error and the script goes on).
+      - **Instance:** GetStyled(prop, phantom selector?), GetStyledPropertyChangedSignal, StyledPropertiesChanged.
+      - **What scripts see:**
+        - A style shows only on a property still at its default. Scripts read the value set or the default, while the screen and GetStyled show the style.
+        - A script's write takes the property back; ResetPropertyToDefault lets the style back.
+        - Clone and the place file keep what scripts see.
+      - **Selectors** (`web/selector.js`, style mode):
+        - :Idle, :Hover, :Press and :NonInteractable; @Query (a child StyleQuery, or the built-ins: ViewportDisplaySize, PreferredInput, PreferredTextSize, ReducedMotionEnabled);
+        - ::Class [#Name] phantoms, nested with ::A::B;
+        - the root is in its own tree.
+      - **Rules:** Priority (equal priorities: the later wins); derived sheets rank below a sheet's own rules; nested rules merge (> and >> continue, :State and @Query narrow, ::Class makes a phantom).
+      - **Tokens:** $Name, through the rule chain, the sheet and the sheets it derives from; a token can name another; a missing one leaves the property alone.
+      - **Phantoms:** made under each match, outside the children. Scripts don't see them; `gui.js` draws them (`comps`). UICorner's CornerRadius sets its four corners; Font and FontFace follow each other.
+      - **StyleQuery:** MaxSize, MinSize, AspectRatioRange (against the parent's AbsoluteSize; looked at each frame while any query has one), PreferredInput, PreferredTextSize, ViewportDisplaySize, ReducedMotionEnabled. `::StyleQuery #Name` makes one from a rule.
+      - **Transitions:** Time, EasingStyle, EasingDirection and DelayTime. Numbers, colours, UDims and Vector2s tween. Not on a property's first style.
+      - **Also:**
+        - GuiService.ReducedMotionEnabled follows the browser's prefers-reduced-motion (`play.js`).
+        - `gui.js` now tells watchers when GuiState changes.
+        - Folder.IconTint and ExplorerIconContent.
+        - `gen-apidocs` falls back to a description's first sentence when a page's summary is empty.
+      - **Not yet:**
+        - phantoms matched by other rules;
+        - the editor's Properties panel marking styled values;
+        - a styled Text's ContentText (it follows what's shown).
+      - **Tests:** `test/uistyles.test.mjs` (Luau; mutation-checked) and the `gui-uistyles` scenario (desktop and phone).
     - [Studio] **Batch 12 (2026-12-12): Instance's own members, selectors, Collections, fixed bindings, and what non-creatable classes lacked** (`mashup-research/ROBLOX_COLLECTIONS_2026-12-12.md`):
       - **How these were found:** `tools/api-gaps.mjs` stopped at Instance, so Instance's own members were never checked, and it only tries classes it can create. It now lists Instance once. A probe of non-creatable classes (a DataStore, an AnimationTrack, a Player, PlayerGui) found the rest.
       - **Instance:** FindFirstAncestorOfClass and FindFirstAncestorWhichIsA were missing; our own `task.synchronize` called the second one. Also GetActor, IsPropertyModified and ResetPropertyToDefault (against Instance.new's value, `datamodel.js defaultOf`), and QueryDescendants.
