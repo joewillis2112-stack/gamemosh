@@ -3,7 +3,8 @@
 // IsAncestorOf, Players:GetPlayerByUserId, Model:GetBoundingBox / GetExtentsSize / MoveTo, ContentProvider:PreloadAsync,
 // GuiService:GetGuiInset.
 import createLuau from '../web/luau.mjs';
-import { DataModel, Instance } from '../web/datamodel.js';
+import fs from 'node:fs';
+import { DataModel, Instance, allClasses, membersOf } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
 import SETCORE_SCRIPT from '../web/corescripts/setcore.js';
 import { currentOrientation, ScreenOrientationSync } from '../web/runtime/orientation.js';
@@ -363,6 +364,21 @@ frame(2);
 check(said('join')[0] === 'JFloor 1 true true 0 0', `JoinToOutsiders: All welds a touching part; Surface only where a surface joins (Weld on the bottom); None nothing; not to parts it doesn't touch (${said('join')[0]})`);
 check(said('unjoin')[0] === 'true true', `UnjoinFromOutsiders breaks the joints to outside parts (${said('unjoin')[0]})`);
 check(said('settings')[0] === '0 Default Default RBXScriptSignal', `Workspace's kept settings and PersistentLoaded (${said('settings')[0]})`);
+// RunService's prediction: one machine, nothing predicted.
+vm.run('pred', `local rs, p = game:GetService("RunService"), Instance.new("Part")
+local before = rs:GetPredictionStatus(p).Name rs:SetPredictionMode(p, Enum.PredictionMode.Off)
+print("pred", before, rs:GetPredictionStatus(p).Name, rs:IsResimulating(), typeof(rs.Misprediction), typeof(rs.Rollback), (pcall(function() rs:SetPredictionMode(p, Enum.FontStyle.Normal) end)))`);
+frame(1);
+check(said('pred')[0] === 'Authoritative None false RBXScriptSignal RBXScriptSignal false', `RunService prediction: Authoritative, None when Off, never resimulating; the events exist (${said('pred')[0]})`);
+// A method written in Luau (lib.methods) stands in for every class's method of that name (luau/binding.cpp): a name two
+// engine classes both have needs handling there. Known: UpdateAsync (one Luau method serves all three), SetPosition.
+{
+  const src = ['lib_callbacks.h', 'lib_chat.h'].map(f => fs.readFileSync(new URL('../luau/' + f, import.meta.url), 'utf8')).join('\n');
+  const names = new Set([...src.matchAll(/lib\.methods\.([A-Za-z_]+)/g)].map(m => m[1])), owners = new Map();
+  for (const c of allClasses()) for (const m of membersOf(c.name).methods) if (m.owner === c.name && names.has(m.name)) owners.set(m.name, [...(owners.get(m.name) || []), c.name]);
+  const clash = [...owners].filter(([n, cs]) => cs.length > 1 && n !== 'UpdateAsync' && n !== 'SetPosition').map(([n, cs]) => n + ': ' + cs.join(', '));
+  check(!clash.length, `no Luau-written method shares its name with another class's engine method (${clash.join('; ')})`);
+}
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops|^ERR Missed Bo$/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

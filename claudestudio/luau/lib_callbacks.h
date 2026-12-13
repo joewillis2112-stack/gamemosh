@@ -583,7 +583,12 @@ function lib.methods.GetAllBoundActionInfo(self) casMember(self, "GetAllBoundAct
 function lib.methods.GetButton(self, name) casMember(self, "GetButton") local a = cas.actions[name] return a and a.button or nil end
 function lib.methods.SetTitle(self, name, text) casMember(self, "SetTitle") local a = cas.actions[name] if not a then return end a.title = text if a.button then a.button.ActionTitle.Text = tostring(text) end end
 function lib.methods.SetImage(self, name, image) casMember(self, "SetImage") local a = cas.actions[name] if not a then return end a.image = image if a.button then a.button.ActionIcon.Image = tostring(image) end end
-function lib.methods.SetPosition(self, name, pos) casMember(self, "SetPosition") local a = cas.actions[name] if a and a.button and typeof(pos) == "UDim2" then a.button.Position = pos end end
+-- (A method written here stands in for every class's method of its name: EditableMesh:SetPosition is the engine's, reached
+-- by its own name, __SetPosition. test/apibatch.test.mjs fails on a new such clash.)
+function lib.methods.SetPosition(self, name, pos)
+  if typeof(self) == "Instance" and self:IsA("EditableMesh") then return self:__SetPosition(name, pos) end
+  casMember(self, "SetPosition") local a = cas.actions[name] if a and a.button and typeof(pos) == "UDim2" then a.button.Position = pos end
+end
 function lib.methods.SetDescription(self, name, text) casMember(self, "SetDescription") local a = cas.actions[name] if a then a.description = text end end
 function lib.methods.BindActivate(self, inputType, ...) casMember(self, "BindActivate") cas.activate[tostring(inputType)] = { ... } end
 function lib.methods.UnbindActivate(self, inputType) casMember(self, "UnbindActivate") cas.activate[tostring(inputType)] = nil end

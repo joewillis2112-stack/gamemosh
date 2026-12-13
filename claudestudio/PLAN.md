@@ -779,16 +779,26 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
     - [Studio] **Batch 15 (2026-12-13): EditableImage and EditableMesh** (`mashup-research/ROBLOX_EDITABLES_2026-12-12.md`):
-      - **Done:**
-        - Luau buffers cross the binding both ways (`luau/binding.cpp` T_BUFFER, `datamodel.js` BufferV).
-        - EditableImage (`web/editable/image.js`): Size, DrawRectangle, DrawCircle, DrawLine, DrawImage, DrawImageTransformed, every ImageCombineType, ImageAlphaType locks, anti-aliasing, Read/WritePixelsBuffer, Destroy.
-        - AssetService:CreateEditableImage and CreateEditableImageAsync (from another image; from a URI through the page's decoder).
+      - **Luau buffers** cross the binding both ways (`luau/binding.cpp` T_BUFFER, `datamodel.js` BufferV).
+      - **EditableImage** (`web/editable/image.js`):
+        - Size; DrawRectangle, DrawCircle, DrawLine, DrawImage and DrawImageTransformed (scale, rotation, pivot, sampling);
+        - every ImageCombineType, the ImageAlphaType locks, anti-aliasing;
+        - Read/WritePixelsBuffer; Destroy.
         - OURS: a new image is clear; pixel centres at integer coordinates.
-      - **Next:**
-        - drawing an EditableImage where an image Content shows it (GUI images, decals, textures, MeshPart.TextureContent);
-        - EditableMesh, with its MeshPart;
-        - DrawImageProjected and SampleImageProjected.
-      - **Tests:** `test/editable.test.mjs`.
+      - **Showing an image** (`runtime/editableimages.js`): an image in a Content property shows in GUI images (Image, Hover, Pressed), on Decals and Textures, and as a MeshPart's TextureContent. A changed image is encoded again, one a frame (as Roblox).
+      - **EditableMesh** (`web/editable/mesh.js`):
+        - vertices, triangle and quad faces, per-corner normals, UVs and colours (the docs' automatic assignment), automatic normals;
+        - adjacency, RaycastLocal, FindClosestPointOnSurface, closest and within-sphere vertices;
+        - MergeVertices, RemoveUnused, Triangulate, IdDebugString, the batch methods, FixedSize;
+        - bones kept as data.
+        - Shown by `CreateMeshPartAsync(Content.fromObject(mesh))` and ApplyMesh (`runtime/world.js` attachEditMesh), redrawn when it changes.
+        - From a mesh file: its triangles wound as EditableMesh winds faces (counter-clockwise from the front; a mirroring transform in the file is undone), at the size CreateMeshPartAsync gives the file.
+        - UNSURE: which way v runs. Ours runs up (UV (0, 0) the picture's bottom-left); Roblox's docs don't say.
+      - **AssetService:** CreateEditableImage(Async) and CreateEditableMesh(Async) (from another one, or from an image or mesh file through the page).
+      - **Fixed:** a Luau-written method stood in for every class's method of its name (ContextActionService's SetPosition took EditableMesh's). `test/apibatch.test.mjs` now catches a clash.
+      - **Also:** RunService's prediction (GetPredictionStatus, SetPredictionMode, IsResimulating, Misprediction, Rollback). One machine, so nothing is predicted or mispredicted (OURS).
+      - **Not yet:** DrawImageProjected and SampleImageProjected; FACS poses; bones deforming the mesh.
+      - **Tests:** `test/editable.test.mjs`; the `editableimage` (desktop and phone) and `editablemesh` scenarios, both loading a file too.
     - [Studio] **Batch 14 (2026-12-12): collision summaries, mesh swaps, font families, Workspace joins and settings:**
       - **BasePart:BindToCollisionSummaries** (`runtime/collisionsummaries.js`; the callback in Luau, `luau/lib_callbacks.h`):
         - once a frame after physics, each subscribed part's contacts from Havok's started and continued events: Time, Part0, Part1 (Terrain too), Point, Normal, RelativeVelocity, Area;

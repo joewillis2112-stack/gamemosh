@@ -26,6 +26,7 @@ import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
 import { characterOf } from './charforces.js';
+import { objectImage, objectImageUrl, imageCurrent } from './editableimages.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
 // A DataModelMesh's look (World.special): BlockMesh a Brick, CylinderMesh a cylinder along Y, else by MeshType.
@@ -153,8 +154,16 @@ export class World {
     if (this.main) {
       dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
       dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
+      dm.hooks.meshTriangles = url => this.meshTriangles(url); // AssetService:CreateEditableMeshAsync from a mesh file
+      dm.hooks.imagePixels = url => this.imagePixels(url); // AssetService:CreateEditableImageAsync from an image
     }
-    this.unwatch = dm.watch((inst, key) => this.changed(inst, key));
+    this.unwatch = dm.watch((inst, key) => {
+      if (key === 'Pixels') { if (this.imageUsers.has(inst)) this.imagesDirty.add(inst); return; }
+      if (key === 'MeshGeometry') { if (this.meshUsers.has(inst)) this.meshesDirty.add(inst); return; }
+      this.changed(inst, key);
+    });
+    this.meshUsers = new Map(); this.meshesDirty = new Set(); // EditableMeshes shown by MeshParts: mesh -> Set of parts (refreshMeshes)
+    this.imageUsers = new Map(); this.imagesDirty = new Set(); // EditableImages shown on parts: image -> Map(part -> 'decal' | 'mesh') (refreshImages)
     for (const d of this.root.children) this.added(d);
     if (!this.main) return;
     this.terrain = new TerrainView(scene, dm, shadows); // workspace.Terrain (runtime/terrain.js)
@@ -215,9 +224,10 @@ export class World {
     if (target !== e.mesh) { m.backFaceCulling = false; m.twoSidedLighting = true; }
     else if (ff || m.ffLook) { m.backFaceCulling = !ff; m.twoSidedLighting = ff; } // a ForceField glows as a shell: its far side shows through
     // An editable mesh with a TextureID (painted in the editor) shows the image as it is.
-    if (target !== e.mesh && P.TextureID) {
+    const tu = target !== e.mesh ? this.meshTextureUrl(inst) : '';
+    if (tu) {
       const mp = e.meshPart;
-      if (mp.textureFor !== P.TextureID) { mp.textures = [new Texture(this.resolveUrl(P.TextureID), this.scene, false, false)]; mp.textureFor = P.TextureID; }
+      if (mp.textureFor !== tu) { if (mp.textures) mp.textures.forEach(t => t.dispose()); mp.textures = [new Texture(tu, this.scene, false, false)]; mp.textureFor = tu; }
       m.albedoTexture = mp.textures[0]; m.albedoColor = Color3.White(); m.emissiveColor = Color3.Black();
     }
     this.glassLook(inst, e, m);
@@ -365,7 +375,9 @@ export class World {
     for (const c of inst.children) {
       if (c.ClassName !== 'Decal' && c.ClassName !== 'Texture') continue;
       // A built-in image, or an image by URL (a painted one is a PNG data URL); asset ids aren't loaded yet.
-      const D = c.props, url = this.builtinUrl(D.Texture) || (/^(data:image\/|blob:|https?:)/.test(D.Texture) || (!/^rbx/i.test(D.Texture) && /\.(png|jpe?g|webp)$/i.test(D.Texture)) ? this.resolveUrl(D.Texture) : null); // Roblox's own asset URLs (rbxasset://, rbxassetid://) aren't fetchable here
+      const ed = objectImage(c, 'ColorMapContent') || objectImage(c, 'TextureContent'); // (an EditableImage: runtime/editableimages.js)
+      if (ed) this.useImage(ed, inst, 'decal');
+      const D = c.props, url = (ed && objectImageUrl(c, objectImage(c, 'ColorMapContent') ? 'ColorMapContent' : 'TextureContent')) || this.builtinUrl(D.Texture) || (/^(data:image\/|blob:|https?:)/.test(D.Texture) || (!/^rbx/i.test(D.Texture) && /\.(png|jpe?g|webp)$/i.test(D.Texture)) ? this.resolveUrl(D.Texture) : null); // Roblox's own asset URLs (rbxasset://, rbxassetid://) aren't fetchable here
       if (!url || D.Transparency >= 1) continue;
       const wedgeFront = D.Face === 'Front' && isWedge(inst);
       const [pos, rot] = wedgeFront ? [[0, 0, 0], [Math.PI / 4, 0, 0]] : FACES[D.Face] || FACES.Front;
@@ -622,6 +634,42 @@ export class World {
   // for a Part); the file's meshes hang under it from a node that fits them
   // into the unit box. Until the file arrives the collider is a unit box.
   resolveUrl(id) { return /^(https?:|data:|blob:|\/)/.test(id) ? id : '../' + id; } // the page is web/play.html
+  // A mesh file's triangles in studs about its centre (positions, indices, UVs with v up, as EditableMesh keeps them).
+  async meshTriangles(url) {
+    const a = await this.meshAsset(tierUrl(url, this.texRes)), probe = a.container.instantiateModelsToScene(n => n, false), c = a.center;
+    const positions = [], indices = [], uvs = [];
+    try {
+      for (const m of probe.rootNodes.flatMap(r => [r, ...r.getChildMeshes(false)])) {
+        const pos = m.getVerticesData && m.getVerticesData('position'); if (!pos) continue;
+        m.computeWorldMatrix(true);
+        const W = m.getWorldMatrix(), uv = m.getVerticesData('uv'), base = positions.length / 3;
+        for (let i = 0, j = 0; i < pos.length; i += 3, j++) {
+          const v = Vector3.TransformCoordinates(new Vector3(pos[i], pos[i + 1], pos[i + 2]), W);
+          positions.push((v.x - c[0]) / STUD, (v.y - c[1]) / STUD, (v.z - c[2]) / STUD);
+          uvs.push(uv ? uv[j * 2] : 0, uv ? 1 - uv[j * 2 + 1] : 0);
+        }
+        // (a mirroring transform turns the triangles over: put them back counter-clockwise seen from the front)
+        const ind = m.getIndices() || Array.from({ length: pos.length / 3 }, (_, k) => k), flip = W.determinant() < 0;
+        for (let k = 0; k + 2 < ind.length; k += 3) indices.push(base + ind[k], base + ind[k + (flip ? 2 : 1)], base + ind[k + (flip ? 1 : 2)]);
+      }
+    } finally { probe.dispose(); }
+    return { positions, indices, uvs };
+  }
+  // An image's pixels (RGBA), at most 1024 on a side (a bigger one scaled down to fit: OURS).
+  imagePixels(url) {
+    if (/^rbx/i.test(url)) return Promise.reject(new Error("Roblox's own asset ids can't be loaded here"));
+    return new Promise((res, rej) => {
+      const im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => {
+        const k = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const g = cv.getContext('2d'); g.drawImage(im, 0, 0, cv.width, cv.height);
+        res({ w: cv.width, h: cv.height, data: g.getImageData(0, 0, cv.width, cv.height).data });
+      };
+      im.onerror = () => rej(new Error(`can't load ${url}`));
+      im.src = this.resolveUrl(url);
+    });
+  }
   meshAsset(url) {
     if (/^rbx/i.test(url)) return Promise.reject(new Error("Roblox's own asset ids (rbxassetid://) can't be loaded here")); // not fetched: it would only 404
     if (!this.meshCache.has(url)) this.meshCache.set(url, (async () => {
@@ -664,6 +712,8 @@ export class World {
     this.parts.set(inst, e);
     this.apply(inst, e);
     if (inst.props.MeshData) return this.attachEditable(inst, e);
+    const em = inst.contentObj && inst.contentObj.MeshContent;
+    if (em && em.ClassName === 'EditableMesh' && em.editMesh) return this.attachEditMesh(inst, e, em);
     const url = tierUrl(inst.props.MeshId, this.texRes), token = e.meshPart.token;
     if (!url) return;
     this.meshAsset(url).then(a => { if (this.parts.get(inst) === e && e.meshPart.token === token) this.attachMesh(inst, e, a); })
@@ -702,6 +752,50 @@ export class World {
     this.visibility(inst, e);
     this.body(inst, e);
     if (isA(inst.ClassName, 'PartOperation')) this.decals(inst, e); // a union takes Decals (projected onto its triangles), as in Roblox
+  }
+  // An EditableMesh (web/editable/mesh.js) in the part's MeshContent: its triangles, in the mesh's own space scaled by
+  // Size / MeshSize about the part's centre (as Roblox places a mesh); vertex colours where any isn't white. Drawn again
+  // when the mesh changes (refreshMeshes); its collision geometry is the one it had when the part took it (OURS, as
+  // Roblox updates collision only through CreateMeshPartAsync or ApplyMesh).
+  editMeshData(em) {
+    const a = em.editMesh.renderArrays(), vd = new VertexData(), n = a.positions.length / 3;
+    vd.positions = a.positions; vd.normals = a.normals; vd.uvs = a.uvs; vd.indices = Array.from({ length: n }, (_, i) => i);
+    let tinted = false, alpha = false;
+    for (let i = 0; i < a.colors.length; i += 4) { if (a.colors[i] < 1 || a.colors[i + 1] < 1 || a.colors[i + 2] < 1) tinted = true; if (a.colors[i + 3] < 1) alpha = true; }
+    if (tinted || alpha) { const lin = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); vd.colors = a.colors.map((c, i) => i % 4 === 3 ? c : lin(c)); }
+    return { vd, alpha };
+  }
+  attachEditMesh(inst, e, em) {
+    let users = this.meshUsers.get(em); if (!users) this.meshUsers.set(em, users = new Set()); users.add(inst);
+    const { vd, alpha } = this.editMeshData(em), r = new Mesh(inst.Name + '/editablemesh', this.scene);
+    vd.applyToMesh(r, true); r.hasVertexAlpha = alpha;
+    const mp = e.meshPart, ms = inst.props.MeshSize || new V3(1, 1, 1);
+    mp.editable = true; mp.faceIds = null; mp.centre = [0, 0, 0]; mp.colored = !!vd.colors; mp.editMesh = em;
+    mp.fit = new TransformNode(inst.Name + '/fit', this.scene);
+    mp.fit.parent = e.mesh;
+    mp.fit.scaling.set(1 / Math.max(1e-3, ms.x), 1 / Math.max(1e-3, ms.y), 1 / Math.max(1e-3, ms.z));
+    r.parent = mp.fit;
+    mp.inst = { dispose: () => r.dispose() };
+    mp.render = [r];
+    r.receiveShadows = true; if (inst.props.CastShadow !== false) this.shadows.addShadowCaster(r); r.metadata = { instance: inst };
+    if (vd.positions.length) this.colliderGeometry(e);
+    this.updateMaterial(inst, e);
+    this.visibility(inst, e);
+    this.body(inst, e);
+  }
+  // EditableMeshes changed since last frame: the parts showing them draw the new triangles.
+  refreshMeshes() {
+    for (const em of this.meshesDirty) {
+      for (const part of [...(this.meshUsers.get(em) || [])]) {
+        const e = this.parts.get(part), mp = e && e.meshPart;
+        if (!mp || part.destroyed || mp.editMesh !== em || !em.editMesh) { this.meshUsers.get(em).delete(part); continue; }
+        const { vd, alpha } = this.editMeshData(em), r = mp.render[0];
+        if (!vd.colors && r.isVerticesDataPresent('color')) r.removeVerticesData('color'); // (all white again)
+        vd.applyToMesh(r, true); r.hasVertexAlpha = alpha;
+        if (!!vd.colors !== mp.colored) { mp.colored = !!vd.colors; this.updateMaterial(part, e); }
+      }
+    }
+    this.meshesDirty.clear();
   }
   attachMesh(inst, e, a) {
     const mp = e.meshPart, s = a.size, c = a.center;
@@ -755,15 +849,36 @@ export class World {
     const mp = e.meshPart, P = inst.props;
     if (!mp || !mp.render.length) return;
     const mats = new Set(mp.render.map(m => m.material).filter(Boolean).flatMap(m => m.subMaterials || [m]));
-    if (P.TextureID && mp.textureFor !== P.TextureID) { mp.textures = [new Texture(this.resolveUrl(P.TextureID), this.scene, false, false)]; mp.textureFor = P.TextureID; }
+    const tu = this.meshTextureUrl(inst);
+    if (tu && mp.textureFor !== tu) { if (mp.textures) mp.textures.forEach(t => t.dispose()); mp.textures = [new Texture(tu, this.scene, false, false)]; mp.textureFor = tu; }
     const sa = inst.children.find(c => c.ClassName === 'SurfaceAppearance'), st = sa ? this.surfaceTextures(sa) : null;
     for (const m of mats) {
       m.backFaceCulling = !P.DoubleSided;
       if (m.albedoTexture !== undefined) {
         if (!('origAlbedo' in m)) m.origAlbedo = m.albedoTexture;
-        m.albedoTexture = P.TextureID ? mp.textures[0] : m.origAlbedo;
+        m.albedoTexture = tu ? mp.textures[0] : m.origAlbedo;
       }
       this.surfaceLook(m, sa, st);
+    }
+  }
+  // A MeshPart's texture: an EditableImage in TextureContent (its pixels' URL), else TextureID's URL, else none.
+  meshTextureUrl(inst) {
+    const ed = objectImage(inst, 'TextureContent');
+    if (ed) { this.useImage(ed, inst, 'mesh'); return objectImageUrl(inst, 'TextureContent'); }
+    return inst.props.TextureID ? this.resolveUrl(inst.props.TextureID) : '';
+  }
+  useImage(img, part, kind) { let m = this.imageUsers.get(img); if (!m) this.imageUsers.set(img, m = new Map()); m.set(part, kind); }
+  // EditableImages drawn on since last frame: the parts showing them take their new pictures (one image is made again a
+  // frame, runtime/editableimages.js: the rest wait their turn).
+  refreshImages() {
+    for (const img of [...this.imagesDirty]) {
+      if (img.destroyed) { this.imagesDirty.delete(img); this.imageUsers.delete(img); continue; }
+      for (const [part, kind] of this.imageUsers.get(img) || []) {
+        const e = this.parts.get(part);
+        if (!e || part.destroyed) { this.imageUsers.get(img).delete(part); continue; }
+        if (kind === 'decal') this.decals(part, e); else if (e.meshPart && e.meshPart.editable) this.updateMaterial(part, e); else this.meshLook(part, e);
+      }
+      if (imageCurrent(img)) this.imagesDirty.delete(img);
     }
   }
   // A SurfaceAppearance's maps (web/datamodel.js SurfaceAppearance), loaded once per URL (as a MaterialVariant's).
@@ -1061,6 +1176,8 @@ export class World {
   asmSig(a) { return a && a.parts.length > 1 ? `${a.anchored ? 'A' : 'D'}${a.parts.length}` : ''; }
   /** Before each physics step: the joint graph current, every pending compound built. */
   prePhysics() {
+    if (this.imagesDirty.size) this.refreshImages();
+    if (this.meshesDirty.size) this.refreshMeshes();
     this.dm.assemblies.flush();
     for (const root of this.pendingCompounds) this.compound(root);
     this.pendingCompounds.clear();

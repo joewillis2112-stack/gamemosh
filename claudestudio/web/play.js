@@ -51,6 +51,7 @@ import { Notifications } from './runtime/notifications.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
 import { PartTouches } from './runtime/touches.js';
 import { CollisionSummaries } from './runtime/collisionsummaries.js';
+import { imageFrame } from './runtime/editableimages.js';
 import { GuiNavigator } from './runtime/guinav.js';
 import { ScreenOrientationSync } from './runtime/orientation.js';
 import { Purchases } from './runtime/purchases.js';
@@ -428,6 +429,7 @@ async function main() {
     fire('__RenderStep', [dt]); fire('PreRender', [dt]); fire('RenderStepped', [dt]); // (BindToRenderStep's functions run on __RenderStep, luau/lib_callbacks.h)
     camSync.apply();
     rigs.update(dt);
+    imageFrame(); // (one EditableImage's picture may be made again this frame: runtime/editableimages.js)
     dm.styles.restyle(); dm.styles.step(dt); // UI styles and their transitions (web/uistyles.js), before the layout
     gui.update(dt);
     guiNav.update(); // (after the layout: the mark where its object now is)

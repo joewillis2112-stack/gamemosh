@@ -24,6 +24,7 @@ import { V2, EnumItem, isA, contentText, pagesOf, methodOf, openType, path2dSegm
 import { ease } from '../tween.js';
 
 import { PlayerList } from './playerlist.js';
+import { objectImageUrl, imageUrls } from './editableimages.js';
 import { BackpackHotbar } from './backpackgui.js';
 import { faceFrame, toWorld, canvasPoint, surfaceMatrix, measure, raster } from './surfacegui.js';
 import { ENUM_FONTS, fontFromEnum, cssFont } from '../fonts.js';
@@ -102,7 +103,7 @@ export class Gui {
     // Only changes that can change what's drawn re-lay it out: GUI objects and what's inside them, anything's parent
     // (things arrive and leave), anything in a Player (its leaderstats), Players and StarterGui. (Every character's parts move every frame: they used
     // to re-lay out the whole GUI each frame. Billboards follow their parts in placeBillboards, every frame.)
-    dm.watch((inst, key) => { if (!this.dirty && guiRelevant(inst, key)) this.dirty = true; });
+    dm.watch((inst, key) => { if (!this.dirty && (key === 'Pixels' || guiRelevant(inst, key))) this.dirty = true; }); // ('Pixels': an EditableImage drawn on)
     dm.watch((inst, key) => { if (key === 'Focus') this.syncFocus(); }); // a TextBox gained or lost focus
     this.onFocus = null; // set by the game: drop held keys when a TextBox takes the keyboard
     // GetGuiObjectsAtPosition: the browser's own hit test of the drawn GUI (paint order, clipping, rotation), with every
@@ -187,6 +188,7 @@ export class Gui {
   update(dt = 0) {
     this.stepScroll(dt); // released touch drags: flings and elastic spring-back
     this.stepPages(dt); // UIPageLayout moves
+    if (imageUrls.pending) { imageUrls.pending = false; this.dirty = true; } // (an EditableImage that waited its turn last frame)
     const W = innerWidth, H = innerHeight;
     if (!this.dirty && W === this.W && H === this.H) { this.placeBillboards(false); this.placeSurfaces(false); return; }
     this.dirty = false; this.W = W; this.H = H;
@@ -1030,8 +1032,10 @@ export class Gui {
   drawImage(inst, P, e, set, r, bgImage) {
     // Images by URL (a path in the game, https or data:). Roblox asset ids can't be fetched here.
     const ok = u => u && !/^rbxasset/.test(u) ? u : '';
-    let url = ok(P.Image);
-    if (inst.ClassName === 'ImageButton') { if (e.down && ok(P.PressedImage)) url = ok(P.PressedImage); else if (e.hover && ok(P.HoverImage)) url = ok(P.HoverImage); }
+    // (an EditableImage in a Content property: its pixels' URL, runtime/editableimages.js)
+    const pick = (key, cv) => ok(P[key]) || objectImageUrl(inst, cv);
+    let url = pick('Image', 'ImageContent');
+    if (inst.ClassName === 'ImageButton') { if (e.down && pick('PressedImage', 'PressedImageContent')) url = pick('PressedImage', 'PressedImageContent'); else if (e.hover && pick('HoverImage', 'HoverImageContent')) url = pick('HoverImage', 'HoverImageContent'); }
     set('opacity', '1');
     if (!url) { if (e.img) e.img.style.display = 'none'; if (e.tint) e.tint.style.display = 'none'; if (P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
     const info = this.imageInfo(url);

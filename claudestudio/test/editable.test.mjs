@@ -1,7 +1,8 @@
 // EditableImage (web/editable/image.js, datamodel.js; classes/EditableImage.yaml, AssetService CreateEditableImage),
 // from Luau: sizes, drawing (rectangles, circles, lines, images, transformed images), combine types and alpha locks,
 // Read/WritePixelsBuffer through Luau buffers (luau/binding.cpp T_BUFFER, both ways), errors, Destroy, and
-// CreateEditableImageAsync from another image.
+// CreateEditableImageAsync from another image; EditableMesh: vertices, faces and their attributes, queries, batches,
+// fixed-size copies, CreateMeshPartAsync.
 import createLuau from '../web/luau.mjs';
 import { DataModel } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
@@ -61,6 +62,41 @@ frames(3);
 check(ask('_G.copy and _G.copy.Size, _G.copy and _G.px(_G.copy, 1, 1)') === '2, 2 255,255,0,255', 'CreateEditableImageAsync from an EditableImage: a copy');
 lua('_G.dot:Destroy()');
 check(/destroyed/.test(ask('select(2, pcall(function() _G.dot:DrawRectangle(Vector2.new(0, 0), Vector2.new(1, 1), Color3.new(), 0) end))')) && ask('_G.px(_G.copy, 0, 0)') === '255,255,0,255', 'after Destroy its methods are errors; the copy is its own');
+// EditableMesh (web/editable/mesh.js).
+lua(`local AS = game:GetService("AssetService")
+_G.m = AS:CreateEditableMesh()
+local m = _G.m
+_G.a = m:AddVertex(Vector3.new(0, 0, 0)) _G.b = m:AddVertex(Vector3.new(2, 0, 0)) _G.c = m:AddVertex(Vector3.new(2, 0, 2)) _G.d = m:AddVertex(Vector3.new(0, 0, 2))
+_G.q = m:AddFace(_G.a, _G.d, _G.c, _G.b)
+_G.t = m:AddTriangle(_G.b, _G.c, m:AddVertex(Vector3.new(4, 0, 1)))`);
+check(ask('#_G.m:GetVertices(), #_G.m:GetFaces(), #_G.m:GetFaceVertices(_G.q), _G.m.FixedSize, _G.m:GetSize(), _G.m:GetCenter()') === '5 2 4 false 4, 0, 2 2, 0, 1', `vertices, a quad and a triangle; size and centre (${ask('#_G.m:GetVertices(), #_G.m:GetFaces(), _G.m:GetSize(), _G.m:GetCenter()')})`);
+check(ask('_G.m:GetVertexFaceNormal(_G.b, _G.q) == _G.m:GetVertexFaceNormal(_G.b, _G.t), _G.m:GetVertexFaceUV(_G.c, _G.q) == _G.m:GetVertexFaceUV(_G.c, _G.t), _G.m:GetNormal(_G.m:GetFaceNormals(_G.q)[1]), _G.m:GetUV(_G.m:GetFaceUVs(_G.q)[1]), _G.m:GetColor(_G.m:GetFaceColors(_G.q)[1])') === 'true true 0, 1, 0 0, 0 1, 1, 1',
+  'a shared vertex reuses its normal and UV; new ones: an automatic normal (up, from the faces), UV (0, 0), white');
+check(ask('#_G.m:GetAdjacentVertices(_G.b), #_G.m:GetAdjacentFaces(_G.q), _G.m:FindClosestVertex(Vector3.new(1.9, 1, 0.1)) == _G.b, #_G.m:FindVerticesWithinSphere(Vector3.new(0, 0, 0), 2.1)') === '3 1 true 3', 'adjacency, the closest vertex, vertices within a sphere');
+lua(`local f, p, bary, vs = _G.m:RaycastLocal(Vector3.new(0.5, 5, 1.5), Vector3.new(0, -10, 0)) _G.ray = { f, p, bary, vs }
+local f2, p2 = _G.m:FindClosestPointOnSurface(Vector3.new(1, 3, 1)) _G.cp = { f2, p2 }`);
+check(ask('_G.ray[1] == _G.q, _G.ray[2], #_G.ray[4], math.abs(_G.ray[3].X + _G.ray[3].Y + _G.ray[3].Z - 1) < 1e-6, _G.cp[1] == _G.q, _G.cp[2]') === 'true 0.5, 0, 1.5 3 true true 1, 0, 1',
+  'RaycastLocal: the quad, the point, barycentric coordinates over three of its vertices; FindClosestPointOnSurface');
+lua(`local uv = _G.m:AddUV(Vector2.new(1, 1)) local uvs = _G.m:GetFaceUVs(_G.t) uvs[1] = uv _G.m:SetFaceUVs(_G.t, uvs)
+_G.m:SetPosition(_G.a, Vector3.new(0, 1, 0))
+_G.m:Triangulate()`);
+check(ask('#_G.m:GetFaces(), _G.m:GetVertexFaceUV(_G.b, _G.t) ~= _G.m:GetVertexFaceUV(_G.b, _G.q), _G.m:GetPosition(_G.a)') === '3 true 0, 1, 0', 'a UV seam (SetFaceUVs); SetPosition; Triangulate splits the quad');
+lua(`_G.m:RemoveFace(_G.t) _G.removed = _G.m:RemoveUnused()`);
+check(ask('#_G.m:GetFaces(), #_G.m:GetVertices(), #_G.removed > 0, _G.m:IdDebugString(_G.a)') === '2 4 true v1', 'RemoveFace leaves its vertices; RemoveUnused removes what no face uses; IdDebugString');
+lua(`local ids = _G.m:BatchAdd(Enum.MeshAttribute.Vertex, { Vector3.new(9, 9, 9), Vector3.new(8, 8, 8) })
+_G.bv = { _G.m:BatchGetValues(ids) }
+_G.m:BatchSetValues(ids, { Vector3.new(1, 2, 3), Vector3.new(4, 5, 6) })
+_G.bv2 = _G.m:BatchGetValues(ids)
+_G.fa = _G.m:BatchGetFaceAttributes(Enum.MeshAttribute.Vertex, _G.m:GetFaces())`);
+check(ask('#_G.bv[1], _G.bv[1][1], _G.bv2[2], #_G.fa, #_G.fa[1]') === '2 9, 9, 9 4, 5, 6 2 3', 'BatchAdd, BatchGetValues, BatchSetValues, BatchGetFaceAttributes');
+lua(`_G.fixed = game:GetService("AssetService"):CreateEditableMeshAsync(Content.fromObject(_G.m))`);
+frames(2);
+check(ask('_G.fixed.FixedSize, #_G.fixed:GetFaces()') === 'true 2' && /fixed%-size|fixed.size/.test(ask('select(2, pcall(function() _G.fixed:AddVertex(Vector3.new()) end))')) && ask('pcall(function() _G.fixed:SetPosition(_G.fixed:GetVertices()[1], Vector3.new(1, 1, 1)) end)') === 'true',
+  'CreateEditableMeshAsync from another mesh: a fixed-size copy (values change; nothing added)');
+lua(`task.spawn(function() _G.mp = game:GetService("AssetService"):CreateMeshPartAsync(Content.fromObject(_G.m)) end)`);
+frames(3);
+check(ask('_G.mp and _G.mp.ClassName, _G.mp and _G.mp.Size == _G.m:GetSize(), _G.mp and _G.mp.MeshSize == _G.m:GetSize()') === 'MeshPart true true', `CreateMeshPartAsync(Content.fromObject(mesh)): a MeshPart at the mesh's size (${ask('_G.mp and _G.mp.Size, _G.m:GetSize()')})`);
+check(/face/.test(ask('select(2, pcall(function() _G.m:AddFace(_G.a, _G.b) end))')), 'a face of 2 vertices is an error');
 check(!out.some(l => l.startsWith('ERR ')), 'no script errors: ' + out.filter(l => l.startsWith('ERR ')).join(' | '));
 
 console.log(fails ? fails + ' FAILED' : 'PASS');

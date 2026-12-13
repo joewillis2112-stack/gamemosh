@@ -18,6 +18,7 @@ import { PHYSICAL } from './runtime/physprops.js';
 import { compileSelector, queryDescendants, matchesSelector } from './selector.js';
 import { StyleEngine, QUERY_CONDITIONS } from './uistyles.js';
 import { PixelImage, MAX_SIZE as IMAGE_MAX } from './editable/image.js';
+import { EditMesh } from './editable/mesh.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
@@ -145,7 +146,8 @@ export const ENUMS = {
   PlayerActions: { CharacterForward: 0, CharacterBackward: 1, CharacterLeft: 2, CharacterRight: 3, CharacterJump: 4 },
   ResamplerMode: { Default: 0, Pixelated: 1 },
   ImageCombineType: { BlendSourceOver: 1, Overwrite: 2, Add: 3, Multiply: 4, AlphaBlend: 5, NormalMapBlend: 6, Subtract: 7, Darken: 8, Lighten: 9, Screen: 10, Overlay: 11, SoftLight: 12, HardLight: 13, Difference: 14 },
-  ImageAlphaType: { Default: 1, LockCanvasAlpha: 2, LockCanvasColor: 3 }, AntiAliasing: { Disabled: 0, Enabled: 1 },
+  ImageAlphaType: { Default: 1, LockCanvasAlpha: 2, LockCanvasColor: 3 }, AntiAliasing: { Disabled: 0, Enabled: 1 }, MeshAttribute: { Vertex: 0, Normal: 1, Color: 2, UV: 3, Face: 4 },
+  PredictionStatus: { Authoritative: 0, Predicted: 1, None: 2 }, PredictionMode: { Automatic: 0, On: 1, Off: 2 },
   MembershipType: { None: 0, BuildersClub: 1, TurboBuildersClub: 2, OutrageousBuildersClub: 3, Premium: 4 },
   // Platform services (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md; values from the API dump).
   ProductPurchaseDecision: { NotProcessedYet: 0, PurchaseGranted: 1 },
@@ -562,11 +564,19 @@ defineClass('RunService', 'Instance', {
   // IsRunning; written only by Studio. OURS: its default is Running (scripts run only in a running game here; Roblox's
   // Stopped is the editor's).
   props: { FrameNumber: ['number', 0], RunState: ['Enum.RunState', 'Running'] },
-  methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; },
+  methods: {
+    // The server authority model's prediction (classes/RunService.yaml): one machine is the server and its own client, so
+    // nothing is predicted and nothing mispredicts. GetPredictionStatus: Authoritative, or None for an instance set to
+    // PredictionMode Off ("classic simulation rules"); IsResimulating false; Misprediction and Rollback never fire.
+    // SetPredictionMode keeps each instance's mode. OURS: all of it, from there being no network.
+    GetPredictionStatus(self, inst) { if (!(inst instanceof Instance)) throw new Error('GetPredictionStatus: an Instance was expected'); return [enumItem('PredictionStatus', inst.predictionMode === 'Off' ? 'None' : 'Authoritative')]; },
+    SetPredictionMode(self, inst, mode) { if (!(inst instanceof Instance)) throw new Error('SetPredictionMode: an Instance was expected'); const m = enumName(mode); if (!(m in ENUMS.PredictionMode)) throw new Error('SetPredictionMode: an Enum.PredictionMode was expected'); inst.predictionMode = m; return []; },
+    IsResimulating() { return [false]; },
+    IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; },
     // Fixed-frequency bindings (written in Luau, luau/lib_callbacks.h; run on __Animation and __Simulation, play.js).
     BindToSimulation() { return []; }, BindToSimulationParallel() { return []; }, BindToAnimation() { return []; }, BindToAnimationParallel() { return []; } },
   // (__Collections, __Animation, __Simulation: the engine's frame steps for collections and fixed bindings, play.js.)
-  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep', '__Collections', '__Animation', '__Simulation'],
+  events: ['PreAnimation', 'PreSimulation', 'Stepped', 'PostSimulation', 'Heartbeat', 'PreRender', 'RenderStepped', '__RenderStep', '__Collections', '__Animation', '__Simulation', 'Misprediction', 'Rollback'],
 });
 // TweenService (create.roblox.com/docs/reference/engine/classes/TweenService).
 // Play starts from the properties' current values; a newer tween on the same
@@ -2262,9 +2272,184 @@ const imageSize = (options, what) => {
   if (w < 1 || h < 1 || w > IMAGE_MAX || h > IMAGE_MAX) throw new Error(`${what}: Size must be between 1 and ${IMAGE_MAX} on each side`);
   return [w, h, o];
 };
+// EditableMesh (classes/EditableMesh.yaml): geometry made and changed by scripts (web/editable/mesh.js), shown by a
+// MeshPart whose MeshContent holds it (AssetService:CreateMeshPartAsync(Content.fromObject(mesh)), ApplyMesh; drawn by
+// runtime/world.js, again when it changes). Positions in the mesh's own space; the part scales them by Size / MeshSize.
+// IDs are numbers (OURS: see mesh.js). Bones are kept (names, parents, bind CFrames, vertices' bones and weights) but
+// don't deform the mesh yet (OURS); FACS poses aren't here. Destroy frees it; afterwards its methods are errors.
+const meshOf = (self, what) => { if (!self.editMesh) throw new Error(`${what}: the EditableMesh has been destroyed`); return self.editMesh; };
+const arr3 = (v, what) => { if (!(v instanceof V3)) throw new Error(`${what}: a Vector3 was expected`); return [v.x, v.y, v.z]; };
+const toV3 = a => new V3(a[0], a[1], a[2]);
+const ids = (v, what) => { const l = v instanceof LuaTable ? v.list() : Array.isArray(v) ? v : null; if (!l) throw new Error(`${what}: an array of IDs was expected`); return l; };
+const changedMesh = self => { self.dm.notify(self, 'MeshGeometry'); };
+const ATTR = { Vertex: 'v', Normal: 'n', UV: 'u', Color: 'c' };
+const attrMap = (M, a) => ({ v: M.verts, n: M.normals, u: M.uvs, c: M.colors })[a];
+const attrName = a => enumName(a);
+// (the per-corner ids of one kind on faces using an id, or vertices using it)
+function facesWith(M, id, kinds = ['v', 'n', 'u', 'c']) { const out = []; for (const [f, F] of M.faces) if (kinds.some(k => F[k].includes(id))) out.push(f); return out; }
+function vertsWith(M, id, kinds = ['n', 'u', 'c']) { const out = new Set(); for (const F of M.faces.values()) F.v.forEach((v, k) => { if (kinds.some(x => F[x][k] === id)) out.add(v); }); return [...out]; }
+const vertexAttrs = (M, v, k) => { const out = []; for (const f of M.vfaces.get(v) || []) { const F = M.faces.get(f), i = F.v.indexOf(v); if (i >= 0 && !out.includes(F[k][i])) out.push(F[k][i]); } return out; };
+const boneOf = (M, b, what) => M.need(M.bones, b, what, 'bone');
+defineClass('EditableMesh', 'Instance', {
+  creatable: false,
+  props: { FixedSize: ['bool', false] },
+  methods: {
+    AddVertex(self, p) { const r = meshOf(self, 'AddVertex').addVertex(arr3(p, 'AddVertex')); changedMesh(self); return [r]; },
+    AddNormal(self, n) { const r = meshOf(self, 'AddNormal').addNormal(n === null || n === undefined ? null : arr3(n, 'AddNormal')); changedMesh(self); return [r]; },
+    AddUV(self, uv) { if (!(uv instanceof V2)) throw new Error('AddUV: a Vector2 was expected'); const r = meshOf(self, 'AddUV').addUV([uv.x, uv.y]); return [r]; },
+    AddColor(self, c, a) { if (!(c instanceof C3)) throw new Error('AddColor: a Color3 was expected'); const r = meshOf(self, 'AddColor').addColor([c.r, c.g, c.b], typeof a === 'number' ? a : 1); return [r]; },
+    AddFace(self, ...vids) { const r = meshOf(self, 'AddFace').addFace(vids.filter(v => v !== null && v !== undefined)); changedMesh(self); return [r]; },
+    AddTriangle(self, a, b, c) { const r = meshOf(self, 'AddTriangle').addFace([a, b, c], 'AddTriangle'); changedMesh(self); return [r]; },
+    RemoveFace(self, f) { meshOf(self, 'RemoveFace').removeFace(f); changedMesh(self); return []; },
+    RemoveUnused(self) { return [meshOf(self, 'RemoveUnused').removeUnused()]; },
+    Clear(self) { meshOf(self, 'Clear').clear(); changedMesh(self); return []; },
+    Triangulate(self) { meshOf(self, 'Triangulate').triangulate(); changedMesh(self); return []; },
+    MergeVertices(self, tol) { const m = meshOf(self, 'MergeVertices').mergeVertices(typeof tol === 'number' ? tol : 0); changedMesh(self); return [new LuaTable([...m])]; },
+    IdDebugString(self, id) { return [meshOf(self, 'IdDebugString').debug(id)]; },
+    GetPosition(self, v) { return [toV3(meshOf(self, 'GetPosition').need(self.editMesh.verts, v, 'GetPosition', 'vertex').p)]; },
+    SetPosition(self, v, p) { const M = meshOf(self, 'SetPosition'); M.need(M.verts, v, 'SetPosition', 'vertex').p = arr3(p, 'SetPosition'); M.touch(); changedMesh(self); return []; },
+    __SetPosition(self, v, p) { return CLASSES.EditableMesh.methods.SetPosition(self, v, p); }, // (luau/lib_callbacks.h: ContextActionService's SetPosition is written in Luau)
+    GetNormal(self, n) { const M = meshOf(self, 'GetNormal'); return [M.normals.has(n) ? toV3(M.normalOf(n)) : null]; },
+    SetNormal(self, n, v) { const M = meshOf(self, 'SetNormal'); M.need(M.normals, n, 'SetNormal', 'normal').n = arr3(v, 'SetNormal'); M.touch(); changedMesh(self); return []; },
+    ResetNormal(self, n) { const M = meshOf(self, 'ResetNormal'); M.need(M.normals, n, 'ResetNormal', 'normal').n = null; M.touch(); changedMesh(self); return []; },
+    GetUV(self, u) { const M = meshOf(self, 'GetUV'), v = M.uvs.get(u); return [v ? new V2(v[0], v[1]) : null]; },
+    SetUV(self, u, uv) { const M = meshOf(self, 'SetUV'); M.need(M.uvs, u, 'SetUV', 'UV'); if (!(uv instanceof V2)) throw new Error('SetUV: a Vector2 was expected'); M.uvs.set(u, [uv.x, uv.y]); M.touch(); changedMesh(self); return []; },
+    GetColor(self, c) { const M = meshOf(self, 'GetColor'), v = M.colors.get(c); return [v ? new C3(...v.c) : null]; },
+    SetColor(self, c, col) { const M = meshOf(self, 'SetColor'); if (!(col instanceof C3)) throw new Error('SetColor: a Color3 was expected'); M.need(M.colors, c, 'SetColor', 'color').c = [col.r, col.g, col.b]; M.touch(); changedMesh(self); return []; },
+    GetColorAlpha(self, c) { const M = meshOf(self, 'GetColorAlpha'), v = M.colors.get(c); return [v ? v.a : null]; },
+    SetColorAlpha(self, c, a) { const M = meshOf(self, 'SetColorAlpha'); M.need(M.colors, c, 'SetColorAlpha', 'color').a = Math.min(1, Math.max(0, +a || 0)); M.touch(); changedMesh(self); return []; },
+    GetVertices(self) { return [[...meshOf(self, 'GetVertices').verts.keys()]]; },
+    GetFaces(self) { return [[...meshOf(self, 'GetFaces').faces.keys()]]; },
+    GetNormals(self) { return [[...meshOf(self, 'GetNormals').normals.keys()]]; },
+    GetUVs(self) { return [[...meshOf(self, 'GetUVs').uvs.keys()]]; },
+    GetColors(self) { return [[...meshOf(self, 'GetColors').colors.keys()]]; },
+    GetFaceVertices(self, f) { const M = meshOf(self, 'GetFaceVertices'); return [[...M.need(M.faces, f, 'GetFaceVertices', 'face').v]]; },
+    GetFaceNormals(self, f) { const M = meshOf(self, 'GetFaceNormals'); return [[...M.need(M.faces, f, 'GetFaceNormals', 'face').n]]; },
+    GetFaceUVs(self, f) { const M = meshOf(self, 'GetFaceUVs'); return [[...M.need(M.faces, f, 'GetFaceUVs', 'face').u]]; },
+    GetFaceColors(self, f) { const M = meshOf(self, 'GetFaceColors'); return [[...M.need(M.faces, f, 'GetFaceColors', 'face').c]]; },
+    SetFaceVertices(self, f, l) { meshOf(self, 'SetFaceVertices').setFaceVertices(f, ids(l, 'SetFaceVertices')); changedMesh(self); return []; },
+    SetFaceNormals(self, f, l) { const M = meshOf(self, 'SetFaceNormals'); M.setFaceAttr(f, 'n', ids(l, 'SetFaceNormals'), M.normals, 'Normal'); changedMesh(self); return []; },
+    SetFaceUVs(self, f, l) { const M = meshOf(self, 'SetFaceUVs'); M.setFaceAttr(f, 'u', ids(l, 'SetFaceUVs'), M.uvs, 'UV'); changedMesh(self); return []; },
+    SetFaceColors(self, f, l) { const M = meshOf(self, 'SetFaceColors'); M.setFaceAttr(f, 'c', ids(l, 'SetFaceColors'), M.colors, 'Color'); changedMesh(self); return []; },
+    GetVertexFaces(self, v) { const M = meshOf(self, 'GetVertexFaces'); M.need(M.verts, v, 'GetVertexFaces', 'vertex'); return [[...(M.vfaces.get(v) || [])]]; },
+    GetVertexNormals(self, v) { return [vertexAttrs(meshOf(self, 'GetVertexNormals'), v, 'n')]; },
+    GetVertexUVs(self, v) { return [vertexAttrs(meshOf(self, 'GetVertexUVs'), v, 'u')]; },
+    GetVertexColors(self, v) { return [vertexAttrs(meshOf(self, 'GetVertexColors'), v, 'c')]; },
+    GetVertexFaceNormal(self, v, f) { const [F, k] = meshOf(self, 'GetVertexFaceNormal').vertexFace(v, f, 'n', 'GetVertexFaceNormal'); return [F.n[k]]; },
+    GetVertexFaceUV(self, v, f) { const [F, k] = meshOf(self, 'GetVertexFaceUV').vertexFace(v, f, 'u', 'GetVertexFaceUV'); return [F.u[k]]; },
+    GetVertexFaceColor(self, v, f) { const [F, k] = meshOf(self, 'GetVertexFaceColor').vertexFace(v, f, 'c', 'GetVertexFaceColor'); return [F.c[k]]; },
+    SetVertexFaceNormal(self, v, f, id) { const M = meshOf(self, 'SetVertexFaceNormal'), [F, k] = M.vertexFace(v, f, 'n', 'SetVertexFaceNormal'); M.need(M.normals, id, 'SetVertexFaceNormal', 'normal'); F.n[k] = id; M.touch(); changedMesh(self); return []; },
+    SetVertexFaceUV(self, v, f, id) { const M = meshOf(self, 'SetVertexFaceUV'), [F, k] = M.vertexFace(v, f, 'u', 'SetVertexFaceUV'); M.need(M.uvs, id, 'SetVertexFaceUV', 'UV'); F.u[k] = id; M.touch(); changedMesh(self); return []; },
+    SetVertexFaceColor(self, v, f, id) { const M = meshOf(self, 'SetVertexFaceColor'), [F, k] = M.vertexFace(v, f, 'c', 'SetVertexFaceColor'); M.need(M.colors, id, 'SetVertexFaceColor', 'color'); F.c[k] = id; M.touch(); changedMesh(self); return []; },
+    GetFacesWithAttribute(self, id) { return [facesWith(meshOf(self, 'GetFacesWithAttribute'), id)]; },
+    GetFacesWithNormal(self, id) { return [facesWith(meshOf(self, 'GetFacesWithNormal'), id, ['n'])]; },
+    GetFacesWithUV(self, id) { return [facesWith(meshOf(self, 'GetFacesWithUV'), id, ['u'])]; },
+    GetFacesWithColor(self, id) { return [facesWith(meshOf(self, 'GetFacesWithColor'), id, ['c'])]; },
+    GetVerticesWithAttribute(self, id) { return [vertsWith(meshOf(self, 'GetVerticesWithAttribute'), id)]; },
+    GetVerticesWithNormal(self, id) { return [vertsWith(meshOf(self, 'GetVerticesWithNormal'), id, ['n'])]; },
+    GetVerticesWithUV(self, id) { return [vertsWith(meshOf(self, 'GetVerticesWithUV'), id, ['u'])]; },
+    GetVerticesWithColor(self, id) { return [vertsWith(meshOf(self, 'GetVerticesWithColor'), id, ['c'])]; },
+    GetAdjacentVertices(self, v) { const M = meshOf(self, 'GetAdjacentVertices'); M.need(M.verts, v, 'GetAdjacentVertices', 'vertex'); return [M.adjacentVertices(v)]; },
+    GetAdjacentFaces(self, f) { return [meshOf(self, 'GetAdjacentFaces').adjacentFaces(f)]; },
+    GetCenter(self) { const b = meshOf(self, 'GetCenter').bounds(); return [new V3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2)]; },
+    GetSize(self) { const b = meshOf(self, 'GetSize').bounds(); return [new V3(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2])]; },
+    FindClosestVertex(self, p) { return [meshOf(self, 'FindClosestVertex').closestVertex(arr3(p, 'FindClosestVertex'))]; },
+    FindVerticesWithinSphere(self, c, r) { return [meshOf(self, 'FindVerticesWithinSphere').within(arr3(c, 'FindVerticesWithinSphere'), +r || 0)]; },
+    RaycastLocal(self, o, d) { const h = meshOf(self, 'RaycastLocal').raycast(arr3(o, 'RaycastLocal'), arr3(d, 'RaycastLocal')); return h ? [h.f, toV3(h.point), toV3(h.bary), h.vs] : [null]; },
+    FindClosestPointOnSurface(self, p) { const h = meshOf(self, 'FindClosestPointOnSurface').closestOnSurface(arr3(p, 'FindClosestPointOnSurface')); return h ? [h.f, toV3(h.point), toV3(h.bary), h.vs] : [null]; },
+    // Batches (Enum.MeshAttribute).
+    BatchAdd(self, attr, data, alphas) {
+      const M = meshOf(self, 'BatchAdd'), a = attrName(attr), l = ids(data, 'BatchAdd'), al = alphas === null || alphas === undefined ? null : ids(alphas, 'BatchAdd');
+      const out = l.map((v, i) => a === 'Vertex' ? M.addVertex(arr3(v, 'BatchAdd')) : a === 'Normal' ? M.addNormal(v === null ? null : arr3(v, 'BatchAdd')) : a === 'UV' ? M.addUV([v.x, v.y]) : a === 'Color' ? M.addColor([v.r, v.g, v.b], al ? al[i] : 1) : (() => { throw new Error('BatchAdd: Vertex, Normal, UV or Color expected'); })());
+      changedMesh(self); return [out];
+    },
+    BatchGetValues(self, l) {
+      const M = meshOf(self, 'BatchGetValues'), list = ids(l, 'BatchGetValues');
+      if (!list.length) return [[]];
+      const k = M.kind(list[0]);
+      if (k === 5) return [list.map(c => { const v = M.need(M.colors, c, 'BatchGetValues', 'color'); return new C3(...v.c); }), list.map(c => M.colors.get(c).a)];
+      return [list.map(id => k === 1 ? toV3(M.need(M.verts, id, 'BatchGetValues', 'vertex').p) : k === 3 ? toV3(M.normalOf(id) || [0, 0, 0]) : k === 4 ? new V2(...M.need(M.uvs, id, 'BatchGetValues', 'UV')) : (() => { throw new Error('BatchGetValues: IDs of vertices, normals, UVs or colors expected'); })())];
+    },
+    BatchSetValues(self, l, values) {
+      const M = meshOf(self, 'BatchSetValues'), list = ids(l, 'BatchSetValues'), vals = values === null || values === undefined ? null : ids(values, 'BatchSetValues');
+      if (vals && vals.length !== list.length) throw new Error('BatchSetValues: ids and values must be the same length');
+      list.forEach((id, i) => {
+        const k = M.kind(id), v = vals && vals[i];
+        if (k === 1) M.need(M.verts, id, 'BatchSetValues', 'vertex').p = arr3(v, 'BatchSetValues');
+        else if (k === 3) M.need(M.normals, id, 'BatchSetValues', 'normal').n = vals ? arr3(v, 'BatchSetValues') : null;
+        else if (k === 4) { M.need(M.uvs, id, 'BatchSetValues', 'UV'); M.uvs.set(id, [v.x, v.y]); }
+        else if (k === 5) { const C = M.need(M.colors, id, 'BatchSetValues', 'color'); if (typeof v === 'number') C.a = v; else C.c = [v.r, v.g, v.b]; }
+      });
+      M.touch(); changedMesh(self); return [];
+    },
+    BatchGetFaceAttributes(self, attr, l) { const M = meshOf(self, 'BatchGetFaceAttributes'), k = ATTR[attrName(attr)]; if (!k) throw new Error('BatchGetFaceAttributes: Vertex, Normal, UV or Color expected'); return [ids(l, 'BatchGetFaceAttributes').map(f => [...M.need(M.faces, f, 'BatchGetFaceAttributes', 'face')[k]])]; },
+    BatchSetFaceAttributes(self, l, arrays) {
+      const M = meshOf(self, 'BatchSetFaceAttributes'), fs = ids(l, 'BatchSetFaceAttributes'), as = ids(arrays, 'BatchSetFaceAttributes');
+      fs.forEach((f, i) => { const a = ids(as[i], 'BatchSetFaceAttributes'), k = M.kind(a[0]); if (k === 1) M.setFaceVertices(f, a); else M.setFaceAttr(f, { 3: 'n', 4: 'u', 5: 'c' }[k], a, attrMap(M, { 3: 'n', 4: 'u', 5: 'c' }[k]), { 3: 'Normal', 4: 'UV', 5: 'Color' }[k]); });
+      changedMesh(self); return [];
+    },
+    BatchGetVertexAttributes(self, attr, l) {
+      const M = meshOf(self, 'BatchGetVertexAttributes'), a = attrName(attr);
+      return [ids(l, 'BatchGetVertexAttributes').map(v => a === 'Face' ? [...(M.vfaces.get(v) || [])] : a === 'Vertex' ? M.adjacentVertices(v) : vertexAttrs(M, v, ATTR[a]))];
+    },
+    BatchGetVertexFaceAttributes(self, attr, vl, fl) { const M = meshOf(self, 'BatchGetVertexFaceAttributes'), k = ATTR[attrName(attr)], fs = ids(fl, 'BatchGetVertexFaceAttributes'); return [ids(vl, 'BatchGetVertexFaceAttributes').map((v, i) => { const [F, j] = M.vertexFace(v, fs[i], k, 'BatchGetVertexFaceAttributes'); return F[k][j]; })]; },
+    BatchSetVertexFaceAttributes(self, vl, fl, al) {
+      const M = meshOf(self, 'BatchSetVertexFaceAttributes'), fs = ids(fl, 'BatchSetVertexFaceAttributes'), as = ids(al, 'BatchSetVertexFaceAttributes');
+      ids(vl, 'BatchSetVertexFaceAttributes').forEach((v, i) => { const k = { 3: 'n', 4: 'u', 5: 'c' }[M.kind(as[i])]; if (!k) throw new Error('BatchSetVertexFaceAttributes: normal, UV or color IDs expected'); const [F, j] = M.vertexFace(v, fs[i], k, 'BatchSetVertexFaceAttributes'); F[k][j] = as[i]; });
+      M.touch(); changedMesh(self); return [];
+    },
+    BatchRemove(self, l) { const M = meshOf(self, 'BatchRemove'); for (const f of ids(l, 'BatchRemove')) M.removeFace(f); changedMesh(self); return []; },
+    // Bones (kept; they don't deform the mesh yet).
+    AddBone(self, props) {
+      const M = meshOf(self, 'AddBone'), o = new Map(props instanceof LuaTable ? props.entries : []), name = String(o.get('Name') ?? 'Bone'), parent = o.get('Parent') ?? null;
+      if ([...M.bones.values()].some(b => b.name === name)) throw new Error(`AddBone: a bone named ${name} already exists`);
+      if (parent !== null) boneOf(M, parent, 'AddBone');
+      const id = M.id(6); M.bones.set(id, { name, parent, cf: o.get('CFrame') instanceof CF ? o.get('CFrame') : new CF(), virtual: !!o.get('Virtual') });
+      return [id];
+    },
+    RemoveBone(self, b) { const M = meshOf(self, 'RemoveBone'); boneOf(M, b, 'RemoveBone'); M.bones.delete(b); for (const B of M.bones.values()) if (B.parent === b) B.parent = null; for (const V of M.verts.values()) if (V.bones) { const i = V.bones.indexOf(b); if (i >= 0) { V.bones.splice(i, 1); V.weights && V.weights.splice(i, 1); } } return []; },
+    GetBones(self) { return [[...meshOf(self, 'GetBones').bones.keys()]]; },
+    GetBoneByName(self, n) { for (const [id, B] of meshOf(self, 'GetBoneByName').bones) if (B.name === n) return [id]; return [null]; },
+    GetBoneName(self, b) { return [boneOf(meshOf(self, 'GetBoneName'), b, 'GetBoneName').name]; },
+    SetBoneName(self, b, n) { boneOf(meshOf(self, 'SetBoneName'), b, 'SetBoneName').name = String(n); return []; },
+    GetBoneParent(self, b) { return [boneOf(meshOf(self, 'GetBoneParent'), b, 'GetBoneParent').parent]; },
+    SetBoneParent(self, b, p) { const M = meshOf(self, 'SetBoneParent'); if (p !== null && p !== undefined) boneOf(M, p, 'SetBoneParent'); boneOf(M, b, 'SetBoneParent').parent = p ?? null; return []; },
+    GetBoneCFrame(self, b) { return [boneOf(meshOf(self, 'GetBoneCFrame'), b, 'GetBoneCFrame').cf]; },
+    SetBoneCFrame(self, b, cf) { if (!(cf instanceof CF)) throw new Error('SetBoneCFrame: a CFrame was expected'); boneOf(meshOf(self, 'SetBoneCFrame'), b, 'SetBoneCFrame').cf = cf; return []; },
+    GetBoneIsVirtual(self, b) { return [boneOf(meshOf(self, 'GetBoneIsVirtual'), b, 'GetBoneIsVirtual').virtual]; },
+    SetBoneIsVirtual(self, b, v) { boneOf(meshOf(self, 'SetBoneIsVirtual'), b, 'SetBoneIsVirtual').virtual = !!v; return []; },
+    GetVertexBones(self, v) { const M = meshOf(self, 'GetVertexBones'); return [[...(M.need(M.verts, v, 'GetVertexBones', 'vertex').bones || [])]]; },
+    SetVertexBones(self, v, l) { const M = meshOf(self, 'SetVertexBones'), V = M.need(M.verts, v, 'SetVertexBones', 'vertex'), bs = ids(l, 'SetVertexBones'); bs.forEach(b => boneOf(M, b, 'SetVertexBones')); V.bones = bs; return []; },
+    GetVertexBoneWeights(self, v) { const M = meshOf(self, 'GetVertexBoneWeights'); return [[...(M.need(M.verts, v, 'GetVertexBoneWeights', 'vertex').weights || [])]]; },
+    SetVertexBoneWeights(self, v, l) { const M = meshOf(self, 'SetVertexBoneWeights'); M.need(M.verts, v, 'SetVertexBoneWeights', 'vertex').weights = ids(l, 'SetVertexBoneWeights').map(Number); return []; },
+    Destroy(self) { self.editMesh = null; self.dm.destroy(self); return []; },
+  },
+});
+export function newEditableMesh(dm, mesh) { const e = new Instance(dm, 'EditableMesh'); e.props.Name = 'EditableMesh'; e.editMesh = mesh; e.props.FixedSize = mesh.fixed; return e; }
 defineClass('AssetService', 'Instance', {
   creatable: false, service: true,
   methods: {
+    // CreateEditableMesh(options): an empty mesh (options.FixedSize, default false). CreateEditableMeshAsync(content,
+    // options): from another EditableMesh (a copy) or a mesh URI (read by the page: dm.hooks.meshTriangles); fixed-size
+    // unless options.FixedSize is false ("By default ... fixed size").
+    CreateEditableMesh(self, options) { const o = new Map(options instanceof LuaTable ? options.entries : []); return [newEditableMesh(self.dm, new EditMesh({ fixed: o.get('FixedSize') === true }))]; },
+    CreateEditableMeshAsync(self, content, options) {
+      const dm = self.dm, what = 'CreateEditableMeshAsync', o = new Map(options instanceof LuaTable ? options.entries : []), fixed = o.get('FixedSize') !== false;
+      const c = content instanceof ContentV ? content : typeof content === 'string' ? ContentV.fromString(content) : null;
+      if (!c || c.kind === 'None') throw new Error(`${what}: a mesh Content was expected`);
+      if (c.kind === 'Object') { if (!(c.object instanceof Instance) || c.object.ClassName !== 'EditableMesh' || !c.object.editMesh) throw new Error(`${what}: an EditableMesh was expected`); return [newEditableMesh(dm, c.object.editMesh.clone(fixed))]; }
+      if (!dm.hooks.meshTriangles) throw new Error(`${what}: meshes can't be read here`);
+      return dm.async(self, dm.hooks.meshTriangles(c.uri).then(t => {
+        const m = new EditMesh();
+        const vs = []; for (let i = 0; i < t.positions.length; i += 3) vs.push(m.addVertex([t.positions[i], t.positions[i + 1], t.positions[i + 2]]));
+        for (let i = 0; i < t.indices.length; i += 3) {
+          const ix = [t.indices[i], t.indices[i + 1], t.indices[i + 2]], F = m.faces.get(m.addFace(ix.map(j => vs[j])));
+          if (t.uvs) F.u.forEach((u, k) => m.uvs.set(u, [t.uvs[ix[k] * 2], t.uvs[ix[k] * 2 + 1]]));
+        }
+        m.fixed = fixed;
+        return [newEditableMesh(dm, m)];
+      }));
+    },
     // CreateEditableImage(options): a clear image, 512x512 unless options.Size says otherwise (web/editable/image.js).
     CreateEditableImage(self, options) { const [w, h] = imageSize(options, 'CreateEditableImage'); return [newEditableImage(self.dm, w, h)]; },
     // CreateEditableImageAsync(content, options): an image from another EditableImage (a copy) or an image's URI
@@ -2280,6 +2465,17 @@ defineClass('AssetService', 'Instance', {
     // Yields until the file has loaded; the part comes back at the mesh's own size.
     // options: { CollisionFidelity = Enum.CollisionFidelity.X } (Roblox's option table).
     CreateMeshPartAsync(self, url, options) {
+      if (url instanceof ContentV && url.kind === 'Uri') url = url.uri;
+      if (url instanceof ContentV && url.kind === 'Object') { // an EditableMesh: the part shows it, at its size (runtime/world.js)
+        const em = url.object;
+        if (!(em instanceof Instance) || em.ClassName !== 'EditableMesh' || !em.editMesh) throw new Error('CreateMeshPartAsync: an EditableMesh was expected');
+        const mp = self.dm.create('MeshPart'), b = em.editMesh.bounds(), size = [0, 1, 2].map(k => Math.max(0.05, b.max[k] - b.min[k]));
+        const opt = options instanceof LuaTable ? new Map(options.entries) : new Map();
+        for (const k of ['CollisionFidelity', 'RenderFidelity', 'FluidFidelity']) if (opt.get(k) !== undefined && opt.get(k) !== null) mp.props[k] = enumName(opt.get(k));
+        (mp.contentObj = {}).MeshContent = em;
+        mp.props.MeshSize = new V3(...size); mp.props.Size = new V3(...size); mp.userSized = true;
+        return self.dm.defer(self, [mp]);
+      }
       if (typeof url !== 'string' || !url) throw new Error('CreateMeshPartAsync expects a mesh URL');
       const mp = self.dm.create('MeshPart');
       const opt = options instanceof LuaTable ? options.entries.find(([k]) => k === 'CollisionFidelity') : null, cf = opt && opt[1];
@@ -5161,8 +5357,11 @@ export class DataModel {
     if (value instanceof ContentV && key.endsWith('Content')) { // (a view of its string property)
       const cv = contentView(inst.ClassName, key);
       if (cv) {
+        const before = inst.contentObj && inst.contentObj[key];
         if (value.kind === 'Object') (inst.contentObj || (inst.contentObj = {}))[key] = value.object; else if (inst.contentObj) delete inst.contentObj[key];
-        this.set(inst, cv, value.kind === 'Uri' ? value.uri : '');
+        const str = value.kind === 'Uri' ? value.uri : '';
+        if (before !== (inst.contentObj && inst.contentObj[key]) && inst.props[cv] === str) this.notify(inst, cv); // (an object came or went: the renderers look again)
+        this.set(inst, cv, str);
         this.fire(inst, 'Changed', [key]);
         return;
       }
