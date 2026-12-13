@@ -4053,13 +4053,8 @@ async function applyAvatarRules(hum, R) {
   const sp = dm.service('StarterPlayer'), allow = enumName(R.AvatarAnimationRules.AnimationPacksMode) !== 'StandardR15';
   if (sp.props.AllowCustomAnimations !== allow) dm.set(sp, 'AllowCustomAnimations', allow);
   // The body.
-  const B = R.AvatarBodyRules, cur = hum.children.find(c => c.ClassName === 'HumanoidDescription'), d = cur ? dm.clone(cur) : new Instance(dm, 'HumanoidDescription'), D = d.props;
-  if (B.BuildMode === 'CustomBuild') for (const [k, r] of [['HeightScale', 'CustomBuildHeight'], ['WidthScale', 'CustomBuildWidth'], ['HeadScale', 'CustomBuildHead'], ['BodyTypeScale', 'CustomBuildBodyType'], ['ProportionScale', 'CustomBuildProportions']]) D[k] = Math.min(B[r].max, Math.max(B[r].min, D[k]));
-  for (const [k, part] of Object.entries(BODY_PART_OVERRIDES)) if (B[k] >= 0) D[part] = B[k];
-  if (B.ScaleMode === 'CustomScale') {
-    const h = bodyHeightOf(hum, d), lo = B.CustomWorldHeight.min, hi = B.CustomWorldHeight.max, k = h > 0 ? (h < lo ? lo / h : h > hi ? hi / h : 1) : 1;
-    if (k !== 1) for (const n of ['HeightScale', 'WidthScale', 'DepthScale', 'HeadScale']) D[n] *= k;
-  }
+  const cur = hum.children.find(c => c.ClassName === 'HumanoidDescription'), d = cur ? dm.clone(cur) : new Instance(dm, 'HumanoidDescription'), D = d.props;
+  bodyRulesOn(d, R.AvatarBodyRules, () => bodyHeightOf(hum, d));
   if (dm.hooks.applyDescription) await dm.hooks.applyDescription(hum, d);
   if (hum.destroyed || hum.parent !== ch) return;
   keepDescription(hum, d);
@@ -4076,6 +4071,17 @@ async function applyAvatarRules(hum, R) {
   if (A.AccessoryMode === 'CustomLimit' && root) limitAccessories(dm, ch, root, accessories(), A);
   // Collision.
   setCollision(dm, hum, ch, root, R.AvatarCollisionRules);
+}
+// Body rules on a description: CustomBuild clamps its scales into their ranges, body-part overrides set its parts, then
+// CustomScale scales it whole (height, width, depth and head alike) so the body's height (height()) is within
+// CustomWorldHeight.
+function bodyRulesOn(d, B, height) {
+  const D = d.props;
+  if (B.BuildMode === 'CustomBuild') for (const [k, r] of [['HeightScale', 'CustomBuildHeight'], ['WidthScale', 'CustomBuildWidth'], ['HeadScale', 'CustomBuildHead'], ['BodyTypeScale', 'CustomBuildBodyType'], ['ProportionScale', 'CustomBuildProportions']]) D[k] = Math.min(B[r].max, Math.max(B[r].min, D[k]));
+  for (const [k, part] of Object.entries(BODY_PART_OVERRIDES)) if (B[k] >= 0) D[part] = B[k];
+  if (B.ScaleMode !== 'CustomScale') return;
+  const h = height(), lo = B.CustomWorldHeight.min, hi = B.CustomWorldHeight.max, k = h > 0 ? (h < lo ? lo / h : h > hi ? hi / h : 1) : 1;
+  if (k !== 1) for (const n of ['HeightScale', 'WidthScale', 'DepthScale', 'HeadScale']) D[n] *= k;
 }
 // A body's height in studs for a description: the runtime's (the player's own body: web/play.js), else our generated body's.
 function bodyHeightOf(hum, d) {
@@ -4178,6 +4184,12 @@ function avatarDescription(dm, id) {
 // here, before it is placed.
 function modelFromDescription(dm, desc, rigType) {
   if (!(desc instanceof Instance) || desc.ClassName !== 'HumanoidDescription') throw new Error('Argument 1 missing or nil'); // UNSURE: Roblox's wording
+  // UseAvatarSettings: its own AvatarRules child's body rules (else the defaults, which change nothing) shape the body.
+  if (desc.props.UseAvatarSettings) {
+    const R = avatarRulesOf(dm, desc.children.find(c => c.ClassName === 'AvatarRules') || null, 'CreateHumanoidModelFromDescriptionAsync'), d = dm.clone(desc);
+    bodyRulesOn(d, R.AvatarBodyRules, () => { const s = d.children.find(c => c.ClassName === 'BodyShape'); return makeBody(describedBody(d.props, s && s.props)).height; });
+    desc = d;
+  }
   const sh = desc.children.find(c => c.ClassName === 'BodyShape'), body = makeBody(describedBody(desc.props, sh && sh.props));
   const m = new Instance(dm, 'Model'), hum = new Instance(dm, 'Humanoid'), root = new Instance(dm, 'Part');
   hum.props.RigType = rigType instanceof EnumItem ? rigType.name : rigType === 'R6' || rigType === 0 ? 'R6' : 'R15';

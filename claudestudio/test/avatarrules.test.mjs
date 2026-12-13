@@ -129,6 +129,14 @@ print("loadnil", pcall(function() game.Players.LocalPlayer:LoadCharacterWithAvat
 check(said('r6')[0] === 'true', `R6: no effect (${said('r6')[0]})`);
 check(said('desc')[0] === 'false true', `ApplyDescriptionAsync with UseAvatarSettings applies its own tree (${said('desc')[0]})`);
 check(/^false /.test(said('loadnil')[0] || ''), `LoadCharacterWithAvatarRulesAsync needs rules (${said('loadnil')[0]})`);
+// CreateHumanoidModelFromDescriptionAsync with UseAvatarSettings: its tree's body rules shape the model's body.
+await run(`local d = Instance.new("HumanoidDescription") d.UseAvatarSettings = true d.HeightScale = 1.3
+local r = Instance.new("AvatarRules") local b = Instance.new("AvatarBodyRules") b.ScaleMode = Enum.AvatarSettingsScaleMode.CustomScale b.CustomWorldHeight = NumberRange.new(5, 5) b.Parent = r r.Parent = d
+local m = game:GetService("Players"):CreateHumanoidModelFromDescriptionAsync(d, Enum.HumanoidRigType.R15)
+m.Name = "Made" m.Parent = workspace print("model", m.Humanoid:FindFirstChildOfClass("HumanoidDescription").HeightScale < 1.3)`);
+const made = dm.workspace.children.find(c => c.props.Name === 'Made'), md = made && made.children.find(c => c.ClassName === 'Humanoid').children.find(c => c.ClassName === 'HumanoidDescription');
+const mh = md ? makeBody(describedBody(md.props)).height : 0;
+check(said('model')[0] === 'true' && Math.abs(mh - 5) < 1e-3, `CreateHumanoidModelFromDescriptionAsync: its own tree's CustomScale makes the body 5 studs tall (${mh.toFixed(4)})`);
 check(!out.some(l => l.startsWith('ERR')), `no script errors (${out.filter(l => l.startsWith('ERR')).slice(0, 3).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');
 process.exit(fails ? 1 : 0);
