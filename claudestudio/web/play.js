@@ -37,6 +37,8 @@ import { Tools } from './runtime/tools.js';
 import { Accessories } from './runtime/accessories.js';
 import { PlayerMouse } from './runtime/mouse.js';
 import { Input } from './runtime/input.js';
+import { VirtualInputs } from './runtime/virtualinput.js';
+import { InputActions } from './inputactions.js';
 import { SoundPlayer } from './runtime/soundplayer.js';
 import { AudioGraph } from './runtime/audiograph.js';
 import { ExplosionDrawing } from './runtime/explosions.js';
@@ -273,6 +275,8 @@ async function main() {
   gui.onFocus = () => controls.keys.clear(); // a TextBox took the keyboard: held movement keys let go
   gui.small = controls.isTouch;
   const input = new Input(dm, { canvas, controls, camera, camSync, gui, menu, mouse }); // UserInputService's events and InputObjects (runtime/input.js)
+  const virtualInputs = new VirtualInputs(dm, { canvas, gui }); // UserInputService:CreateVirtualInput's input (runtime/virtualinput.js)
+  const inputActions = new InputActions(dm); // InputContext / InputAction / InputBinding (web/inputactions.js), fed by runtime/input.js and runtime/gui.js
   // The active gamepad's buttons the default scripts use (mashup-research/ROBLOX_GAMEPAD_2026-12-07.md): ButtonR2 activates
   // the held tool (Roblox's BindActivate), L1 / R1 move along the hotbar; ButtonStart opens and closes the menu (OURS:
   // the button Roblox uses isn't in the scripts read). Not while the page's UI or an action took the press.
@@ -484,7 +488,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, rigs, npcs, controls, audio, sounds, gui, lighting, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, disconnect, chat, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

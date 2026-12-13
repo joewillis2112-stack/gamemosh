@@ -22,9 +22,11 @@ if [ -z "${SUITE_SNAPSHOT:-}" ]; then
   exit $code
 fi
 cd "$(dirname "$0")/.."
-node tools/build.mjs >/dev/null || exit 1
+# The build's warnings (esbuild's: a duplicate key in an object literal hides one of its values) fail the suite.
+bw=$(node tools/build.mjs 2>&1 >/dev/null) || { echo "$bw"; exit 1; }
+if echo "$bw" | grep -q 'WARNING'; then echo "$bw"; echo "FAILED: the build has warnings"; fail_build=1; fi
 U="${1:-}"
-fail=0
+fail=${fail_build:-0}
 # SUITE_FROM=N skips the first N scenario runs: to finish a suite a restart cut short, on the same commit (the runs it
 # had passed stay passed; the Node tests at the end always run).
 nrun=0
@@ -141,9 +143,12 @@ run --place places/gradient-lab.luau --scenario test/scenarios/gui-gradient.mjs
 run --phone --place places/gradient-lab.luau --scenario test/scenarios/gui-gradient.mjs
 run --place places/uistyles-lab.luau --scenario test/scenarios/gui-uistyles.mjs
 run --phone --place places/uistyles-lab.luau --scenario test/scenarios/gui-uistyles.mjs
+run --scenario test/scenarios/gui-shadow.mjs
 run --scenario test/scenarios/editableimage.mjs
 run --phone --scenario test/scenarios/editableimage.mjs
 run --scenario test/scenarios/editablemesh.mjs
+run --scenario test/scenarios/virtualinput.mjs
+run --scenario test/scenarios/inputactions.mjs
 run --scenario test/scenarios/gradienttypes.mjs
 run --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mjs
 run --phone --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mjs
@@ -232,6 +237,11 @@ timeout 600 node test/sound.test.mjs | tail -1 | grep -q PASS && echo "sound clo
 timeout 600 node test/audioapi.test.mjs | tail -1 | grep -q PASS && echo "audio api test PASS" || { echo "FAILED: audio api test"; fail=1; }
 timeout 600 node test/apibatch.test.mjs | tail -1 | grep -q PASS && echo "HttpService, values, BindToRenderStep, Model box test PASS" || { echo "FAILED: HttpService, values, BindToRenderStep, Model box test"; fail=1; }
 timeout 600 node test/platform.test.mjs | tail -1 | grep -q PASS && echo "platform services test PASS" || { echo "FAILED: platform services test"; fail=1; }
+timeout 600 node test/platform2.test.mjs | tail -1 | grep -q PASS && echo "platform services 2 test PASS" || { echo "FAILED: platform services 2 test"; fail=1; }
+timeout 600 node test/bodyparts.test.mjs | tail -1 | grep -q PASS && echo "ReplaceBodyPartR15 test PASS" || { echo "FAILED: ReplaceBodyPartR15 test"; fail=1; }
+timeout 600 node test/contentprovider.test.mjs | tail -1 | grep -q PASS && echo "ContentProvider test PASS" || { echo "FAILED: ContentProvider test"; fail=1; }
+timeout 600 node test/guinotifications.test.mjs | tail -1 | grep -q PASS && echo "GuiService notifications test PASS" || { echo "FAILED: GuiService notifications test"; fail=1; }
+timeout 600 node test/inputactions.test.mjs | tail -1 | grep -q PASS && echo "Input Action System test PASS" || { echo "FAILED: Input Action System test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }

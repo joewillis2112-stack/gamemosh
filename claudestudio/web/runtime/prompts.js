@@ -62,7 +62,7 @@ export class Prompts {
         if (d <= P.MaxActivationDistance) {
           if (P.RequiresLineOfSight && eye) {
             const own = p.parent.ClassName === 'Attachment' ? p.parent.parent : p.parent;
-            const hit = this.dm.raycast({ x: eye.x, y: eye.y, z: eye.z }, { x: at[0] - eye.x, y: at[1] - eye.y, z: at[2] - eye.z }, { filter: [own, ch] });
+            const hit = this.dm.raycast({ x: eye.x, y: eye.y, z: eye.z }, { x: at[0] - eye.x, y: at[1] - eye.y, z: at[2] - eye.z }, { filter: [own, ch], group: P.CollisionGroup || 'Default' }); // (UNSURE: the prompt's CollisionGroup)
             if (hit.length && hit[4] < Math.hypot(at[0] - eye.x, at[1] - eye.y, at[2] - eye.z) - 1e-3) continue;
           }
           near.push([d, p]);

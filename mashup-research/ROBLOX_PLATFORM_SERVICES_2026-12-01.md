@@ -108,7 +108,21 @@ So:
 
 ### Not yet
 
-Subscriptions, bundles, bulk purchases, Premium, Robux transfers, OpenShop, RankProductsAsync, RecommendTopProductsAsync, GetUsersPriceLevelsAsync. Calling one errors as a missing member.
+[Studio] 2026-12-13, built in batch 16 (below): subscriptions, bundles, bulk purchases, Premium and Roblox Plus prompts, private servers, OpenShop, RankProductsAsync, RecommendTopProductsAsync.
+
+Still not built: Robux transfers (PromptRobuxTransferAsync; CanUsersTransferRobuxAsync isn't in the reference) and GetUsersPriceLevelsAsync (its PriceLevelInfo's shape is unclear: "an array of PriceLevelInfo objects with a dictionary where the keys are user IDs (strings)"). Calling one errors as a missing member.
+
+### [Studio] Batch 16 (2026-12-13): the rest of MarketplaceService
+
+- **Subscriptions.** The place's own (`store.subscriptions`, ids like "EXP-…", saved in the place file).
+  - PromptSubscriptionPurchase: closing fires PromptSubscriptionPurchaseFinished(user, id, didTryPurchasing), then Players.UserSubscriptionStatusChanged(user, id) if the status changed ("the server only attempts to check and update the status after the Subscription Purchase modal has been closed"). Already subscribed: the prompt says so.
+  - GetUserSubscriptionStatusAsync { IsSubscribed, IsRenewing }; GetUserSubscriptionDetailsAsync { SubscriptionState, NextRenewTime (nil unless renewing), ExpireTime (nil unless cancelled), ExpirationDetails (nil unless Expired) }; GetUserSubscriptionPaymentHistoryAsync, newest first, up to a year; GetSubscriptionProductInfoAsync's ten keys.
+  - OURS: a period is 30 days; it renews itself, paid, until cancelled; cancelled, it lasts to the period's end, then is Expired (SubscriberCancelled); no payment is ever pending; prices are Robux (DisplayPrice "R$300").
+  - PromptCancelSubscription: confirming fires UserSubscriptionStatusChanged ("Once the user successfully cancels").
+- **Bundles and bulk purchases.** PromptBundlePurchase / PlayerOwnsBundleAsync / PromptBundlePurchaseFinished as assets are. PromptBulkPurchase: at most 20 line items; TimedOption and more than one PurchaseOption are errors; PromptBulkPurchaseFinished(player, Completed or Aborted, { RobuxSpent, Items = { { type, id, status } } }). OURS: no catalog, so prices are 0 and an item owned already is AlreadyOwned.
+- **Roblox Plus, Premium, private servers:** no account or servers here, so their prompts say they can't be bought (as for "Ineligible users"). PromptRobloxSubscriptionPurchaseFinished(user, false); PromptPremiumPurchaseFinished(); PromptVIPServerPurchase reports nothing. GetRobloxSubscriptionDetailsAsync: { IsSubscribed = false, IsOriginExperience = false }.
+- **OpenShop:** our own card of the place's passes then products (OURS order; nothing personalised); Buy closes it and prompts the item.
+- **RankProductsAsync:** the items in the order given (at most 50; GamePass or Product), each { ProductIdentifier, ProductInfo }. **RecommendTopProductsAsync:** the place's items of those types, up to 50.
 
 ## BadgeService (BadgeService.yaml)
 

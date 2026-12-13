@@ -50,6 +50,7 @@ for (let i = 0; i < 26; i++) { const c = String.fromCharCode(65 + i); KEYCODES['
 for (let i = 1; i <= 15; i++) KEYCODES['F' + i] = 'F' + i;
 const MODIFIERS = { Shift: ['LeftShift', 'RightShift'], Ctrl: ['LeftControl', 'RightControl'], Alt: ['LeftAlt', 'RightAlt'], Meta: ['LeftMeta', 'RightMeta'] };
 const BUTTONS = [[1, 'MouseButton1'], [2, 'MouseButton2'], [4, 'MouseButton3']]; // (PointerEvent.buttons bits)
+const MOUSE_KC = { MouseButton1: 'MouseLeftButton', MouseButton2: 'MouseRightButton', MouseButton3: 'MouseMiddleButton' }; // (their KeyCodes, for InputBindings)
 const en = v => v && v.name || v;
 
 export class Input {
@@ -66,6 +67,7 @@ export class Input {
     this.frameMove = [0, 0]; this.lastMove = [0, 0]; // locked movement this frame, and the last frame's (GetMouseDelta)
     this.last = 'None'; this.current = null; this.override = null; this.saved = 'Default'; this.lockAt = null;
     dm.hooks.input = this;
+    dm.hooks.typing = () => this.typing(); // (web/inputactions.js: keys typed into a TextBox don't reach actions)
     this.pads = new Gamepads(); this.padObjs = new Map(); this.navPads = new Map(); // ('Gamepad1|ButtonA' -> InputObject; type -> navigation on)
     controls.pad = dt => this.padControl(dt);
     const cap = { capture: true };
@@ -132,6 +134,7 @@ export class Input {
     if (!kc || (down && e.repeat)) return;
     const processed = this.typing() || e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (this.dm.hooks.prompts && (!down || !this.keys.has(kc))) this.dm.hooks.prompts.key(kc, down, processed); // (a shown ProximityPrompt's key: runtime/prompts.js)
+    if (this.dm.hooks.inputActions && (!down || !this.keys.has(kc))) this.dm.hooks.inputActions.key(kc, down ? 1 : 0); // (the Input Action System: web/inputactions.js)
     if (down) {
       if (this.keys.has(kc)) return;
       const o = this.obj('Keyboard', kc);
@@ -158,6 +161,7 @@ export class Input {
     if (phase === 'move' || e.movementX || e.movementY) {
       const mx = e.movementX || 0, my = e.movementY || 0, locked = this.behavior() !== 'Default', k = this.sensitivity();
       if (locked) { this.frameMove[0] += mx; this.frameMove[1] += my; }
+      if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.mouseMove(mx, my, ...this.mouseAt()); // (MouseDelta, MousePosition)
       const m = this.moveObj || (this.moveObj = this.obj('MouseMovement'));
       const [x, y] = this.mouseAt();
       this.set(m, { UserInputState: 'Change', Position: this.pos(x, y), Delta: locked ? new V3(mx * k, my * k, 0) : new V3(0, 0, 0) });
@@ -173,9 +177,11 @@ export class Input {
       if (is && !was) {
         const o = this.obj(type); o.props.Position = this.pos(x, y);
         this.buttons.set(type, o); this.began(o, processed);
+        if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.key(MOUSE_KC[type], 1);
         this.fireInput('InputBegan', o, processed); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
       } else if (was && !is) {
         const o = this.buttons.get(type); this.buttons.delete(type);
+        if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.key(MOUSE_KC[type], 0);
         if (o) { this.current = o; this.set(o, { UserInputState: 'End', Position: this.pos(x, y) }); this.fireInput('InputEnded', o, processed); this.fireGui(this.guiAt(x, y), 'InputEnded', [o]); }
       }
     }
@@ -188,6 +194,7 @@ export class Input {
       const processed = this.overUi(e) || jump || (c.isTouch && c.wouldStick && c.wouldStick(x, y));
       const o = this.obj('Touch'); o.props.Position = this.pos(x, y);
       this.touches.set(id, { obj: o, x, y, t: performance.now(), processed, world: !processed });
+      if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.touch([...this.touches.keys()].indexOf(id), x, y); // (TouchPosition, by PointerIndex)
       this.began(o, processed);
       this.fireInput('InputBegan', o, processed); this.fireSvc('TouchStarted', [o, processed]); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
       if (jump) this.fireSvc('JumpRequest', []);
@@ -199,9 +206,11 @@ export class Input {
     if (phase === 'move') {
       if (now.x === p.x && now.y === p.y) return;
       this.set(o, { UserInputState: 'Change', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
+      if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.touch([...this.touches.keys()].indexOf(id), x, y);
       this.fireInput('InputChanged', o, s.processed); this.fireSvc('TouchMoved', [o, s.processed]); this.fireGui(this.guiAt(x, y), 'InputChanged', [o]);
       return;
     }
+    if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.touch([...this.touches.keys()].indexOf(id), null);
     this.touches.delete(id); this.current = o;
     this.set(o, { UserInputState: 'End', Delta: new V3(now.x - p.x, now.y - p.y, 0), Position: now });
     const hits = this.guiAt(x, y);
@@ -282,6 +291,7 @@ export class Input {
     if (this.mouse) this.mouse.pin = this.behavior() === 'Default' ? null : this.mouseAt();
     if (!this.out && this.hovered) this.hoverAt(...this.mouseAt(), false); // (the GUI changed under a still mouse)
     this.pollPads();
+    if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.step(); // (MouseDelta for this frame: web/inputactions.js)
   }
 
   // ---- gamepads (runtime/gamepad.js)
@@ -307,6 +317,7 @@ export class Input {
       const o = this.padObj(t, kc), processed = typing || navKey(kc);
       this.set(o, { UserInputState: 'Begin', Position: new V3(0, 0, z), Delta: new V3(0, 0, z) });
       this.began(o, processed);
+      if (this.dm.hooks.inputActions && t === this.activePad()) this.dm.hooks.inputActions.key(kc, kc === 'ButtonL2' || kc === 'ButtonR2' ? z : 1);
       this.fireInput('InputBegan', o, processed);
       if (kc === 'ButtonA' && !processed && t === this.activePad() && !this.navigating()) this.fireSvc('JumpRequest', []);
       if (this.onPadButton && t === this.activePad()) this.onPadButton(kc, true, processed || (this.casSunk && this.casSunk.has(kc)));
@@ -316,6 +327,8 @@ export class Input {
       const o = this.padObj(t, kc), processed = typing || navKey(kc);
       this.set(o, { UserInputState: 'Change', Position: new V3(...pos), Delta: new V3(...d) });
       this.lastType(t);
+      const iaH = this.dm.hooks.inputActions;
+      if (iaH && t === this.activePad()) { if (kc === 'Thumbstick1' || kc === 'Thumbstick2') iaH.stick(kc, pos[0], pos[1]); else iaH.key(kc, pos[2]); }
       this.fireInput('InputChanged', o, processed);
     }
     for (const [t, kc] of r.ended) {
@@ -323,6 +336,8 @@ export class Input {
       this.current = o;
       this.set(o, { UserInputState: 'End', Position: new V3(0, 0, 0), Delta: new V3(0, 0, 0) });
       this.fireInput('InputEnded', o, processed);
+      const iaE = this.dm.hooks.inputActions;
+      if (iaE) { if (kc === 'Thumbstick1' || kc === 'Thumbstick2') iaE.stick(kc, 0, 0); else iaE.key(kc, 0); }
       if (this.onPadButton && (t === this.activePad() || r.disconnected.includes(t))) this.onPadButton(kc, false, processed);
       if (this.dm.hooks.prompts && (t === this.activePad() || r.disconnected.includes(t))) this.dm.hooks.prompts.padButton(kc, false, typing);
     }

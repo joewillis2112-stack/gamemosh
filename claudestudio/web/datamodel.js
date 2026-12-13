@@ -155,6 +155,21 @@ export const ENUMS = {
   ReceiptType: { DeveloperProduct: 0, RobuxTransferSender: 1, RobuxTransferReceiver: 2 },
   CurrencyType: { Default: 0, Robux: 1, Tix: 2 },
   InfoType: { Asset: 0, Product: 1, GamePass: 2, Subscription: 3, Bundle: 4 },
+  MarketplaceProductType: { AvatarAsset: 1, AvatarBundle: 2 },
+  InputActionType: { Bool: 0, Direction1D: 1, Direction2D: 2, Direction3D: 3, ViewportPosition: 4, CFrame: 5 }, InputBindingType: { Automatic: 0, Scriptable: 1 },
+  AssetFetchStatus: { Success: 0, Failure: 1, None: 2, Loading: 3, TimedOut: 4 },
+  NotificationButtonType: { Primary: 0, Secondary: 1 },
+  UIInteractionMode: { AllowUserChoice: 0, FocusSelection: 1, VirtualCursor: 2 },
+  LightAttenuationMode: { Legacy: 0, Realistic: 1 },
+  ReplicationMode: { Automatic: 0, Low: 1, Medium: 2, High: 3 },
+  DataStoreRequestType: { GetAsync: 0, SetIncrementAsync: 1, UpdateAsync: 2, GetSortedAsync: 3, SetIncrementSortedAsync: 4, OnUpdate: 5, ListAsync: 6, GetVersionAsync: 7, RemoveVersionAsync: 8, StandardRead: 9, StandardWrite: 10, StandardList: 11, StandardRemove: 12, OrderedRead: 13, OrderedWrite: 14, OrderedList: 15, OrderedRemove: 16 },
+  MarketplaceItemPurchaseStatus: { Success: 1, SystemError: 2, AlreadyOwned: 3, InsufficientRobux: 4, QuantityLimitExceeded: 5, QuotaExceeded: 6, NotForSale: 7, NotAvailableForPurchaser: 8, PriceMismatch: 9, SoldOut: 10, PurchaserIsSeller: 11, InsufficientMembership: 12, PlaceInvalid: 13 },
+  MarketplaceBulkPurchasePromptStatus: { Completed: 1, Aborted: 2, Error: 3 },
+  PurchaseOption: { TimedOption: 1, Permanent: 2 },
+  SubscriptionState: { NeverSubscribed: 0, SubscribedWillRenew: 1, SubscribedWillNotRenew: 2, SubscribedRenewalPaymentPending: 3, Expired: 4 },
+  SubscriptionPeriod: { Month: 0 },
+  SubscriptionPaymentStatus: { Paid: 0, Refunded: 1 },
+  SubscriptionExpirationReason: { ProductInactive: 0, ProductDeleted: 1, SubscriberCancelled: 2, SubscriberRefunded: 3, Lapsed: 4 },
   TeleportResult: { Success: 0, Failure: 1, GameNotFound: 2, GameEnded: 3, GameFull: 4, Unauthorized: 5, Flooded: 6, IsTeleporting: 7 },
   TeleportState: { RequestedFromServer: 0, Started: 1, WaitingForServer: 2, Failed: 3, InProgress: 4 },
   GroupMembershipStatus: { None: 0, Joined: 1, JoinRequestPending: 2, AlreadyMember: 3 },
@@ -213,13 +228,13 @@ export const ENUMS = {
   Font: {Legacy:  0,  Arial:  1,  ArialBold:  2,  SourceSans:  3,  SourceSansBold:  4,  SourceSansLight:  5,  SourceSansItalic:  6,  Bodoni:  7,  Garamond:  8,  Cartoon:  9,  Code:  10,  Highway:  11,  SciFi:  12,  Arcade:  13,  Fantasy:  14,  Antique:  15,  SourceSansSemibold:  16,  Gotham:  17,  GothamMedium:  18,  GothamBold:  19,  GothamBlack:  20,  AmaticSC:  21,  Bangers:  22,  Creepster:  23,  DenkOne:  24,  Fondamento:  25,  FredokaOne:  26,  GrenzeGotisch:  27,  IndieFlower:  28,  JosefinSans:  29,  Jura:  30,  Kalam:  31,  LuckiestGuy:  32,  Merriweather:  33,  Michroma:  34,  Nunito:  35,  Oswald:  36,  PatrickHand:  37,  PermanentMarker:  38,  Roboto:  39,  RobotoCondensed:  40,  RobotoMono:  41,  Sarpanch:  42,  SpecialElite:  43,  TitilliumWeb:  44,  Ubuntu:  45,  BuilderSans:  46,  BuilderSansMedium:  47,  BuilderSansBold:  48,  BuilderSansExtraBold:  49,  Arimo:  50,  ArimoBold:  51, Unknown: 100},
   FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES }, RunState: { Stopped: 0, Running: 1, Paused: 2 },
   AuthorityMode: { Server: 0, Automatic: 1 }, ClientAnimatorThrottlingMode: { Default: 0, Disabled: 1, Enabled: 2 }, LuauTypeCheckMode: { Default: 0, NoCheck: 1, Nonstrict: 2, Strict: 3 },
-  RolloutState: { Default: 0, Disabled: 1, Enabled: 2 }, PredictiveStreamingMode: { Default: 0, Enabled: 1, Disabled: 2 }, AnimatorRetargetingMode: { Default: 0, Disabled: 1, Enabled: 2 },
+  PredictiveStreamingMode: { Default: 0, Enabled: 1, Disabled: 2 }, AnimatorRetargetingMode: { Default: 0, Disabled: 1, Enabled: 2 },
   StreamOutBehavior: { Default: 0, LowMemory: 1, Opportunistic: 2 }, StreamingIntegrityMode: { Default: 0, Disabled: 1, MinimumRadiusPause: 2, PauseOutsideLoadedArea: 3 }, JointCreationMode: { All: 0, Surface: 1, None: 2 },
   TextXAlignment: { Left: 0, Right: 1, Center: 2 }, TextYAlignment: { Top: 0, Center: 1, Bottom: 2 },
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
   FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, ContentSourceType: { None: 0, Uri: 1, Object: 2, Opaque: 3 }, DragDetectorDragStyle: { TranslateLine: 0, TranslatePlane: 1, TranslatePlaneOrLine: 2, TranslateLineOrPlane: 3, TranslateViewPlane: 4, RotateAxis: 5, RotateTrackball: 6, Scriptable: 7, BestForDevice: 8 }, DragDetectorResponseStyle: { Geometric: 0, Physical: 1, Custom: 2 }, DragDetectorPermissionPolicy: { Nobody: 0, Everybody: 1, Scriptable: 2 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 }, ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 }, UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
-  SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 },
+  SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 }, ApplyShadowMode: { Shape: 0, Text: 1 },
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 }, AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 }, DominantAxis: { Width: 0, Height: 1 },
   TextTruncate: { None: 0, AtEnd: 1, SplitWord: 2 },
   Style: { AlternatingSupports: 0, BridgeStyleSupports: 1, NoSupports: 2 },
@@ -700,7 +715,8 @@ defineClass('StarterGui', 'BasePlayerGui', {
   creatable: false, service: true,
   // ScreenOrientation: kept (rbx-dom's default, LandscapeSensor; OURS: the page doesn't turn the phone); ShowDevelopmentGui:
   // whether the editor shows StarterGui's contents (kept; OURS: the editor always shows them).
-  props: { ScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeSensor'], ShowDevelopmentGui: ['bool', true] },
+  // InteractionMode (in the API dump, undescribed): kept.
+  props: { ScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeSensor'], ShowDevelopmentGui: ['bool', true], InteractionMode: ['Enum.UIInteractionMode', 'AllowUserChoice'] },
   methods: {
     SetCoreGuiEnabled(self, type, on) {
       const name = coreGuiType(type), core = self.dm.coreGui;
@@ -1042,6 +1058,23 @@ defineClass('MemoryStoreService', 'Instance', {
     GetQueue(self, name, timeout) { const q = new Instance(self.dm, 'MemoryStoreQueue'); q.store = msStore(self.dm, 'queue', name); q.store.invisibility = timeout == null ? 30 : Math.max(0, +timeout || 0); q.props.Name = name; return [q]; },
     GetSortedMap(self, name) { const m = new Instance(self.dm, 'MemoryStoreSortedMap'); m.store = msStore(self.dm, 'sorted', name); m.props.Name = name; return [m]; },
     GetHashMap(self, name) { const m = new Instance(self.dm, 'MemoryStoreHashMap'); m.store = msStore(self.dm, 'hash', name); m.props.Name = name; return [m]; },
+    GetDistributedCounter(self, name) { const c = new Instance(self.dm, 'MemoryStoreDistributedCounter'); c.store = msStore(self.dm, 'counter', name); c.props.Name = name; return [c]; },
+  },
+});
+// MemoryStoreDistributedCounter: not in the creator docs; the API dump gives GetAsync() -> int64 and
+// IncrementAsync(delta, expiration) -> int64. UNSURE, from those names: a counter that starts at 0; IncrementAsync adds
+// delta, keeps the counter for `expiration` seconds (as the other memory stores' items), and returns the new value; an
+// expired counter is 0 again.
+defineClass('MemoryStoreDistributedCounter', 'Instance', {
+  creatable: false,
+  methods: {
+    GetAsync(self) { const r = self.store.items.get(''); return self.dm.defer(self, [msLive(self.dm, r) ? r.value : 0]); },
+    IncrementAsync(self, delta, expiration) {
+      const d = Math.trunc(+delta); if (!Number.isFinite(d)) throw new Error('MemoryStoreDistributedCounter:IncrementAsync: delta must be a number');
+      const old = self.store.items.get(''), r = { value: (msLive(self.dm, old) ? old.value : 0) + d, expiresAt: msExpiry(self.dm, expiration) };
+      self.store.items.set('', r);
+      return self.dm.defer(self, [r.value]);
+    },
   },
 });
 defineClass('MemoryStoreQueue', 'Instance', {
@@ -1196,6 +1229,7 @@ defineClass('SurfaceAppearance', 'Instance', {
   props: {
     AlphaMode: ['Enum.AlphaMode', 'Overlay'], Color: ['Color3', [1, 1, 1]], ColorMap: ['string', ''], NormalMap: ['string', ''], RoughnessMap: ['string', ''], MetalnessMap: ['string', ''],
     EmissiveMaskContent: ['Content', null], EmissiveStrength: ['number', 1], EmissiveTint: ['Color3', [1, 1, 1]], ResampleMode: ['Enum.ResamplerMode', 'Default'],
+    SurfaceSlot: ['number', -1], // (in the API dump, undescribed: kept)
   },
 });
 defineClass('MaterialVariant', 'Instance', {
@@ -1218,7 +1252,8 @@ defineClass('GuiBase2d', 'GuiBase', { creatable: false, props: { AbsolutePositio
   SelectionBehaviorDown: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorLeft: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorRight: ['Enum.SelectionBehavior', 'Escape'], SelectionBehaviorUp: ['Enum.SelectionBehavior', 'Escape'], SelectionGroup: ['bool', false],
 }, events: ['SelectionChanged'] }); // (AutoLocalize, RootLocalizationTable: kept; OURS: nothing is translated)
 // (GetGuiObjectsAtPosition: its own GuiObjects at a screen point; OURS: a SurfaceGui's, drawn as an image, are never hit.)
-defineClass('LayerCollector', 'GuiBase2d', { creatable: false, props: { Enabled: ['bool', true], ResetOnSpawn: ['bool', true], ZIndexBehavior: ['Enum.ZIndexBehavior', 'Sibling'] },
+// InputSinkEnabled (in the API dump; the docs read here don't describe it): kept.
+defineClass('LayerCollector', 'GuiBase2d', { creatable: false, props: { Enabled: ['bool', true], ResetOnSpawn: ['bool', true], ZIndexBehavior: ['Enum.ZIndexBehavior', 'Sibling'], InputSinkEnabled: ['Enum.RolloutState', 'Default'] },
   methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
 defineClass('ScreenGui', 'LayerCollector', {
   props: {
@@ -1421,6 +1456,8 @@ defineClass('UIComponent', 'UIBase', { creatable: false });
 defineClass('UIConstraint', 'UIComponent', { creatable: false });
 // UICorner (classes/UICorner.yaml): each corner's radius; CornerRadius "sets all four ... and reads from TopLeftRadius"
 // (DataModel.set, readout; not saved: placefile.js).
+// UIShadow (classes/UIShadow.yaml): a shadow for its parent GuiObject, drawn by runtime/gui.js.
+defineClass('UIShadow', 'UIComponent', { props: { BlurRadius: ['UDim', [0, 0]], Color: ['Color3', [0, 0, 0]], Enabled: ['bool', true], Inset: ['bool', false], Mode: ['Enum.ApplyShadowMode', 'Shape'], Offset: ['UDim2', [0, 0, 0, 0]], ShowBehindParent: ['bool', true], Spread: ['UDim2', [0, 0, 0, 0]], Transparency: ['number', 0], ZIndex: ['number', -1] } });
 defineClass('UICorner', 'UIComponent', { props: { CornerRadius: ['UDim', [0, 8]], TopLeftRadius: ['UDim', [0, 8]], TopRightRadius: ['UDim', [0, 8]], BottomRightRadius: ['UDim', [0, 8]], BottomLeftRadius: ['UDim', [0, 8]] } });
 // UIStroke (classes/UIStroke.yaml; runtime/gui.js): a border stroke Outer (default), Center or Inner on its parent's edge
 // (BorderStrokePosition), moved out by BorderOffset (against the parent's smaller side); Thickness in pixels, or with
@@ -1520,11 +1557,13 @@ function partsOf(model) { const out = []; const walk = i => i.children.forEach(c
 // Whether a part's assembly holds an anchored part.
 function anchoredAsm(p) { if (p.props.Anchored) return true; const a = p.dm.assemblies.assemblyOf(p); return !!(a && a.anchored); }
 // A part's centre of mass in its own frame: a block's, ball's and cylinder's is its centre; a wedge's the centroid of
-// its triangle (the right angle at the bottom back); a corner wedge's the mean of its tetrahedron's corners.
+// its triangle (the right angle at the bottom back); a corner wedge's a square-based pyramid's, a quarter of the way from
+// the base's centre to the apex (5 vertices, 6 triangles: devforum.roblox.com/t/3030984). UNSURE: which corner the apex
+// stands over (+X +Z here); no source read gives it (2026-12-13).
 function centerOfMass(p) {
   const S = p.props.Size, sh = enumName(p.props.Shape);
   if (p.ClassName === 'WedgePart' || sh === 'Wedge') return [0, -S.y / 6, S.z / 6];
-  if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 4, -S.y / 4, S.z / 4];
+  if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 8, -S.y / 4, S.z / 8];
   return [0, 0, 0];
 }
 // Adds no mass to its assembly: Massless, or in an Accoutrement (an Accessory's parts, worn: Accoutrement's page), unless
@@ -1596,7 +1635,8 @@ function modelPivot(model) {
 // C1, SpecialMesh Scale and Offset, the Humanoid's HipHeight, particle and light sizes left as they are).
 defineClass('Model', 'PVInstance', {
   // LevelOfDetail, ModelStreamingMode: streaming settings, kept (OURS: nothing streams here; the whole place is loaded).
-  props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'], LevelOfDetail: ['Enum.ModelLevelOfDetail', 'Automatic'], ModelStreamingMode: ['Enum.ModelStreamingMode', 'Default'] },
+  // ExplorerIconContent: the model's icon in the explorer, as Folder's (kept; OURS: the explorer draws its own).
+  props: { PrimaryPart: ['Instance', null], WorldPivot: ['CFrame'], LevelOfDetail: ['Enum.ModelLevelOfDetail', 'Automatic'], ModelStreamingMode: ['Enum.ModelStreamingMode', 'Default'], ExplorerIconContent: ['Content', null] },
   methods: {
     GetPivot(self) { return [modelPivot(self)]; },
     // Persistent players (classes/Model.yaml): kept for ModelStreamingMode PersistentPerPlayer (OURS: nothing streams, so
@@ -1751,6 +1791,7 @@ defineClass('Workspace', 'WorldRoot', {
     AirTurbulenceIntensity: ['number', 0], AllowThirdPartySales: ['bool', false], AuthorityMode: ['Enum.AuthorityMode', 'Server'], ClientAnimatorThrottling: ['Enum.ClientAnimatorThrottlingMode', 'Default'],
     InsertPoint: ['Vector3', [0, 0, 0]], LuauTypeCheckMode: ['Enum.LuauTypeCheckMode', 'Default'], NextGenerationPhysicsSolver: ['Enum.RolloutState', 'Default'], PredictiveStreamingMode: ['Enum.PredictiveStreamingMode', 'Default'],
     Retargeting: ['Enum.AnimatorRetargetingMode', 'Default'], StreamOutBehavior: ['Enum.StreamOutBehavior', 'Default'], StreamingAdaptiveRadius: ['bool', false], StreamingIntegrityMode: ['Enum.StreamingIntegrityMode', 'Default'],
+    ReplicationFrequency: ['Enum.ReplicationMode', 'Automatic'], ReplicationThroughput: ['Enum.ReplicationMode', 'Automatic'], // (kept: one machine, nothing replicates)
   },
   methods: {
     // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
@@ -2526,6 +2567,7 @@ const clockString = h => { const t = Math.round((((h % 24) + 24) % 24) * 3600); 
 defineClass('Lighting', 'Instance', {
   creatable: false, service: true,
   props: {
+    LightAttenuationMode: ['Enum.LightAttenuationMode', 'Legacy'], // (in the API dump, undescribed: kept; lights fall off as before)
     Ambient: ['Color3', grey(70)], OutdoorAmbient: ['Color3', grey(70)], Brightness: ['number', 3],
     ClockTime: ['number', 14.5], TimeOfDay: ['string', '14:30:00'], GeographicLatitude: ['number', 0],
     EnvironmentDiffuseScale: ['number', 1], EnvironmentSpecularScale: ['number', 1], ExposureCompensation: ['number', 0],
@@ -2550,7 +2592,8 @@ defineClass('Lighting', 'Instance', {
 // runtime/lighting.js.
 defineClass('PostEffect', 'Instance', { creatable: false, props: { Enabled: ['bool', true] } });
 defineClass('BloomEffect', 'PostEffect', { props: { Intensity: ['number', 0.4], Size: ['number', 24], Threshold: ['number', 0.95] } });
-defineClass('ColorCorrectionEffect', 'PostEffect', { props: { Brightness: ['number', 0], Contrast: ['number', 0], Saturation: ['number', 0], TintColor: ['Color3', [1, 1, 1]] } });
+// ColorLutContent, ColorLutIntensity (in the API dump, undescribed): kept; no colour lookup table is applied (OURS).
+defineClass('ColorCorrectionEffect', 'PostEffect', { props: { Brightness: ['number', 0], Contrast: ['number', 0], Saturation: ['number', 0], TintColor: ['Color3', [1, 1, 1]], ColorLutContent: ['Content', null], ColorLutIntensity: ['number', 1] } });
 defineClass('DepthOfFieldEffect', 'PostEffect', { props: { FarIntensity: ['number', 0.75], FocusDistance: ['number', 0.05], InFocusRadius: ['number', 10], NearIntensity: ['number', 0.75] } });
 defineClass('SunRaysEffect', 'PostEffect', { props: { Intensity: ['number', 0.25], Spread: ['number', 1] } });
 defineClass('BlurEffect', 'PostEffect', { props: { Size: ['number', 24] } });
@@ -2594,13 +2637,15 @@ defineClass('SelectionSphere', 'PVAdornment', { props: { SurfaceColor3: ['Color3
 // (ZIndex: -1 by default (rbx-dom), which the docs say overrides AlwaysOnTop: give a ZIndex of 0 to 10 to draw on top.)
 defineClass('HandleAdornment', 'PVAdornment', { creatable: false, props: { AdornCullingMode: ['Enum.AdornCullingMode', 'Automatic'], AlwaysOnTop: ['bool', false], CFrame: ['CFrame'], SizeRelativeOffset: ['Vector3', [0, 0, 0]], ZIndex: ['number', -1] },
   events: ['MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave'] });
-defineClass('BoxHandleAdornment', 'HandleAdornment', { props: { Shading: ['Enum.AdornShading', 'Default'], Size: ['Vector3', [1, 1, 1]] } });
-defineClass('SphereHandleAdornment', 'HandleAdornment', { props: { Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
-defineClass('CylinderHandleAdornment', 'HandleAdornment', { props: { Angle: ['number', 360], Height: ['number', 1], InnerRadius: ['number', 0], Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
-defineClass('ConeHandleAdornment', 'HandleAdornment', { props: { Height: ['number', 2], Hollow: ['bool', false], Radius: ['number', 0.5], Shading: ['Enum.AdornShading', 'Default'] } });
+// DoubleSided (Box, Sphere, Cylinder, Cone, Pyramid, Image; in the API dump, undescribed): kept. OURS: adornments draw
+// both sides either way (runtime/adornments.js).
+defineClass('BoxHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Shading: ['Enum.AdornShading', 'Default'], Size: ['Vector3', [1, 1, 1]] } });
+defineClass('SphereHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
+defineClass('CylinderHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Angle: ['number', 360], Height: ['number', 1], InnerRadius: ['number', 0], Radius: ['number', 1], Shading: ['Enum.AdornShading', 'Default'] } });
+defineClass('ConeHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Height: ['number', 2], Hollow: ['bool', false], Radius: ['number', 0.5], Shading: ['Enum.AdornShading', 'Default'] } });
 defineClass('LineHandleAdornment', 'HandleAdornment', { props: { Length: ['number', 5], Thickness: ['number', 1] } });
-defineClass('PyramidHandleAdornment', 'HandleAdornment', { props: { Height: ['number', 2], Shading: ['Enum.AdornShading', 'Default'], Sides: ['number', 4], Size: ['number', 1] } });
-defineClass('ImageHandleAdornment', 'HandleAdornment', { props: { Image: ['string', 'rbxasset://textures/SurfacesDefault.png'], Size: ['Vector2', [1, 1]] } });
+defineClass('PyramidHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Height: ['number', 2], Shading: ['Enum.AdornShading', 'Default'], Sides: ['number', 4], Size: ['number', 1] } });
+defineClass('ImageHandleAdornment', 'HandleAdornment', { props: { DoubleSided: ['bool', false], Image: ['string', 'rbxasset://textures/SurfacesDefault.png'], Size: ['Vector2', [1, 1]] } });
 const wireV3 = (v, what) => { if (!(v instanceof V3)) throw new Error(`${what}: Vector3 expected`); return [v.x, v.y, v.z]; };
 const wireList = (t, what) => { if (!(t instanceof LuaTable)) throw new Error(`${what}: an array of Vector3 expected`); return t.list().map(v => wireV3(v, what)); };
 const wireChanged = self => { self.wireVersion = (self.wireVersion || 0) + 1; self.dm.notify(self, 'Wire'); };
@@ -2793,6 +2838,7 @@ defineClass('ProximityPrompt', 'Instance', {
     ActionText: ['string', 'Interact'], AutoLocalize: ['bool', true], ClickablePrompt: ['bool', true], Enabled: ['bool', true], Exclusivity: ['Enum.ProximityPromptExclusivity', 'OnePerButton'],
     GamepadKeyCode: ['Enum.KeyCode', 'ButtonX'], HoldDuration: ['number', 0], KeyboardKeyCode: ['Enum.KeyCode', 'E'], MaxActivationDistance: ['number', 10], MaxIndicatorDistance: ['number', 0],
     ObjectText: ['string', ''], RequiresLineOfSight: ['bool', true], RootLocalizationTable: ['Instance', null], Style: ['Enum.ProximityPromptStyle', 'Default'], UIOffset: ['Vector2', [0, 0]],
+    CollisionGroup: ['string', 'Default'], // (in the API dump, undescribed. UNSURE: the line-of-sight ray's group; runtime/prompts.js)
   },
   methods: {
     InputHoldBegin(self) { if (self.dm.hooks.prompts) self.dm.hooks.prompts.holdBegin(self); return []; },
@@ -2846,6 +2892,12 @@ defineClass('ParticleEmitter', 'Instance', {
     Size: ['NumberSequence', '0 1 0 1 1 0 '], Speed: ['NumberRange', '5 5 '], SpreadAngle: ['Vector2', [0, 0]], Squash: ['NumberSequence', '0 0 0 1 0 0 '],
     Texture: ['string', 'rbxasset://textures/particles/sparkles_main.dds'], TimeScale: ['number', 1], Transparency: ['NumberSequence', '0 0 0 1 0 0 '],
     VelocityInheritance: ['number', 0], WindAffectsDrag: ['bool', false], ZOffset: ['number', 0],
+    // The detail and warp textures and their animation, AlphaErosion, BaseWarpStrength (in the API dump, undescribed): kept
+    // (OURS: not drawn). FlipbookIncompatible ("The error message to display if the Texture is incompatible for a
+    // flipbook"): read-only, the dump's message (OURS: textures aren't checked).
+    AlphaErosion: ['NumberSequence', '0 0 0 1 0 0 '], BaseWarpStrength: ['NumberSequence', '0 1 0 1 1 0 '], FlipbookIncompatible: ['string', 'Particle texture must be 1024 by 1024 to use flipbooks.'],
+    DetailContent: ['Content', null], DetailEnabled: ['bool', false], DetailRotSpeed: ['NumberRange', '0 0 '], DetailRotation: ['NumberRange', '0 0 '], DetailScrollSpeedX: ['NumberSequence', '0 0 0 1 0 0 '], DetailScrollSpeedY: ['NumberSequence', '0 0 0 1 0 0 '], DetailSize: ['NumberSequence', '0 1 0 1 1 0 '], DetailSquash: ['NumberSequence', '0 0 0 1 0 0 '], DetailWarpStrength: ['NumberSequence', '0 1 0 1 1 0 '],
+    WarpContent: ['Content', null], WarpEnabled: ['bool', false], WarpRotSpeed: ['NumberRange', '0 0 '], WarpRotation: ['NumberRange', '0 0 '], WarpScrollSpeedX: ['NumberSequence', '0 0 0 1 0 0 '], WarpScrollSpeedY: ['NumberSequence', '0 0 0 1 0 0 '], WarpSize: ['NumberSequence', '0 1 0 1 1 0 '], WarpSquash: ['NumberSequence', '0 0 0 1 0 0 '],
     // Claude Studio's own extras (not in Roblox; STUDIO_OWN): the particles light their surroundings
     // (LightRange studs), and collide with parts. The fidelity tier budgets both (runtime/quality.js).
     CastLight: ['bool', false], LightRange: ['number', 8], Collision: ['Enum.ParticleCollision', 'None'], Bounciness: ['number', 0.5],
@@ -3219,6 +3271,84 @@ defineClass('InputObject', 'Instance', {
   methods: { IsModifierKeyDown(self, key) { const h = self.dm.hooks.input; return [!!(h && h.modifierDown(enumName(key)))]; } },
 });
 const uis = (self, name, ...a) => { const h = self.dm.hooks.input; return h && h[name] ? h[name](...a) : undefined; };
+// The Input Action System's classes (classes/InputContext.yaml, InputAction.yaml, InputBinding.yaml); web/inputactions.js
+// works out the actions' states from the devices (dm.hooks.inputActions; without a page, GetState is the type's zero).
+// PreferredBinding: the first binding for UserInputService.PreferredInput's device (a gamepad's KeyCodes for Gamepad, a
+// UIButton for Touch, the others for KeyboardAndMouse; OURS: nil when none matches).
+const KEYNONE = ['Enum.KeyCode', 'None'];
+const ZERO_STATE = { Bool: false, Direction1D: 0, Direction2D: () => new V2(0, 0), Direction3D: () => new V3(0, 0, 0), ViewportPosition: () => new V2(0, 0) };
+function zeroState(type) { const z = ZERO_STATE[type]; return typeof z === 'function' ? z() : z ?? false; }
+function checkState(type, v, what) {
+  const ok = type === 'Bool' ? typeof v === 'boolean' : type === 'Direction1D' ? typeof v === 'number' : type === 'Direction3D' ? v instanceof V3 : v instanceof V2;
+  if (!ok) throw new Error(`${what}: a ${type} action takes ${{ Bool: 'a boolean', Direction1D: 'a number', Direction2D: 'a Vector2', Direction3D: 'a Vector3', ViewportPosition: 'a Vector2' }[type] || 'no state'}`);
+  return type === 'Bool' || type === 'Direction1D' ? v : type === 'Direction3D' ? [v.x, v.y, v.z] : [v.x, v.y];
+}
+defineClass('InputContext', 'Instance', { props: { Enabled: ['bool', true], Priority: ['number', 1000], Sink: ['bool', false] } });
+defineClass('InputAction', 'Instance', {
+  props: { DisplayName: ['string', ''], Enabled: ['bool', true], PreferredBinding: ['Instance', null], Type: ['Enum.InputActionType', 'Bool'] },
+  methods: {
+    GetState(self) { const ia = self.dm.hooks.inputActions; return [ia ? ia.stateOf(self) : zeroState(enumName(self.props.Type))]; },
+    // Fire(state) (deprecated: "Use InputBinding:Fire() with a Scriptable binding instead"): sets the state as a binding would.
+    Fire(self, v) { const t = enumName(self.props.Type), st = checkState(t, v, 'InputAction:Fire'), ia = self.dm.hooks.inputActions; if (ia) ia.fireAction(self, st); return []; },
+  },
+  events: ['Pressed', 'Released', 'StateChanged'],
+});
+defineClass('InputBinding', 'Instance', {
+  props: {
+    KeyCode: KEYNONE, Up: KEYNONE, Down: KEYNONE, Left: KEYNONE, Right: KEYNONE, Forward: KEYNONE, Backward: KEYNONE, PrimaryModifier: KEYNONE, SecondaryModifier: KEYNONE,
+    ClampMagnitudeToOne: ['bool', true], Deadzone: ['NumberRange', '0.1 1 '], DisplayImage: ['Content', null], DisplayName: ['string', ''], PointerIndex: ['number', 0],
+    PressedThreshold: ['number', 0.5], ReleasedThreshold: ['number', 0.2], ResponseCurve: ['number', 1], Scale: ['number', 1], Type: ['Enum.InputBindingType', 'Automatic'],
+    UIButton: ['Instance', null], UIModifier: ['Instance', null], Vector2Scale: ['Vector2', [1, 1]], Vector3Scale: ['Vector3', [1, 1, 1]],
+  },
+  methods: {
+    // Fire(state): only a Scriptable binding ("Calling it on an Automatic binding will throw an error"); "silently
+    // ignored" when its action or context isn't Enabled (web/inputactions.js leaves such actions out).
+    Fire(self, v) {
+      if (enumName(self.props.Type) !== 'Scriptable') throw new Error('InputBinding:Fire: only a Scriptable binding can be fired');
+      const a = self.parent;
+      if (!(a instanceof Instance) || a.ClassName !== 'InputAction') return [];
+      const st = checkState(enumName(a.props.Type), v, 'InputBinding:Fire'), ia = self.dm.hooks.inputActions;
+      if (ia) ia.fireBinding(self, st);
+      return [];
+    },
+  },
+});
+// VirtualInput (classes/VirtualInput.yaml): simulated mouse, keyboard, touch and pointer input, sent by the page as its
+// own events (runtime/virtualinput.js says how, and what's refused). Positions are measured from the target
+// LayerCollector's top-left corner; with no target, from the corner of the area ScreenInsets names (in the API dump, not
+// described; UNSURE: read as ScreenGui.ScreenInsets is): CoreUISafeInsets (the default here, as ScreenGui's) below the
+// top bar, as InputObject.Position and AbsolutePosition are; None and DeviceSafeInsets the window's corner;
+// TopbarSafeInsets GuiService.TopbarInset's.
+function virtualSend(self, method, args) {
+  const t = self.target, dm = self.dm;
+  if (!dm.hooks.virtualInput) throw new Error(`VirtualInput:${method}: no page to send input to`);
+  let off = [0, 0];
+  if (t) { const a = t.props.AbsolutePosition; off = [a ? a.x : 0, (a ? a.y : 0) + 58]; } // (AbsolutePosition: from below the top bar)
+  else {
+    const k = self.props.ScreenInsets;
+    if (k === 'CoreUISafeInsets') off = [0, 58];
+    else if (k === 'TopbarSafeInsets') { const r = dm.service('GuiService').props.TopbarInset; off = [r ? r.x0 : 0, r ? r.y0 : 0]; }
+  }
+  dm.hooks.virtualInput(method, args, off);
+  return [];
+}
+const vec2Arg = (v, method, what) => { if (!(v instanceof V2)) throw new Error(`VirtualInput:${method}: ${what} must be a Vector2`); return v; };
+defineClass('VirtualInput', 'Instance', {
+  creatable: false,
+  props: { ScreenInsets: ['Enum.ScreenInsets', 'CoreUISafeInsets'] },
+  methods: {
+    SendKey(self, down, keyCode, repeat) { if (!(enumName(keyCode) in ENUMS.KeyCode)) throw new Error('VirtualInput:SendKey: keyCode must be an Enum.KeyCode'); return virtualSend(self, 'SendKey', [!!down, enumName(keyCode), !!repeat]); },
+    SendMouseButton(self, pos, button, down, count) { return virtualSend(self, 'SendMouseButton', [vec2Arg(pos, 'SendMouseButton', 'position'), enumName(button), !!down, +count || 0]); },
+    SendMouseDelta(self, d) { return virtualSend(self, 'SendMouseDelta', [vec2Arg(d, 'SendMouseDelta', 'positionDelta')]); },
+    SendMousePosition(self, pos) { return virtualSend(self, 'SendMousePosition', [vec2Arg(pos, 'SendMousePosition', 'position')]); },
+    SendPointerAction(self, pos, action) {
+      const m = action instanceof LuaTable ? new Map(action.entries) : new Map(), pan = m.get('Pan');
+      return virtualSend(self, 'SendPointerAction', [vec2Arg(pos, 'SendPointerAction', 'position'), { Wheel: +m.get('Wheel') || 0, Pan: pan instanceof V2 ? pan : null, Pinch: +m.get('Pinch') || 0 }]);
+    },
+    SendTextInput(self, text) { return virtualSend(self, 'SendTextInput', [String(text ?? '')]); },
+    SendTouch(self, id, state, pos) { return virtualSend(self, 'SendTouch', [Math.trunc(+id || 0), enumName(state), vec2Arg(pos, 'SendTouch', 'position')]); },
+  },
+});
 defineClass('UserInputService', 'Instance', {
   creatable: false, service: true,
   props: {
@@ -3233,6 +3363,14 @@ defineClass('UserInputService', 'Instance', {
     IsMouseButtonPressed(self, t) { return [!!uis(self, 'isButtonDown', enumName(t))]; },
     GetMouseButtonsPressed(self) { return [uis(self, 'buttonsPressed') || []]; },
     GetMouseLocation(self) { return [uis(self, 'mouseLocation') || new V2(0, 0)]; },
+    // CreateVirtualInput(target): a VirtualInput (below), or nil "if the feature is not available" (no page here).
+    // target: nil (the main view) or a LayerCollector, whose top-left corner positions are then measured from.
+    CreateVirtualInput(self, target) {
+      if (target != null && !(target instanceof Instance && isA(target.ClassName, 'LayerCollector'))) throw new Error('CreateVirtualInput: target must be a LayerCollector or nil');
+      if (!self.dm.hooks.virtualInput) return [null];
+      const v = new Instance(self.dm, 'VirtualInput'); v.target = target || null;
+      return [v];
+    },
     // Device motion (GetDeviceGravity, GetDeviceAcceleration, GetDeviceRotation): tracked only with a gyroscope or an
     // accelerometer, which aren't read here (GyroscopeEnabled and AccelerometerEnabled are false): still InputObjects.
     GetDeviceGravity(self) { const o = new Instance(self.dm, 'InputObject'); Object.assign(o.props, { UserInputType: 'Gyro', UserInputState: 'Change' }); return [o]; },
@@ -3374,6 +3512,40 @@ defineClass('Humanoid', 'Instance', {
         }
       }
       return [];
+    },
+    // ReplaceBodyPartR15(bodyPart, part): the character's part for that body part (found by name, as GetBodyPartR15
+    // names them) gives way to `part`, which "will be parented to the character": the joints and welds that held the old
+    // part hold the new one (a Motor6D kept in the old part moves to it; any joint or weld in the character naming the old
+    // part, an accessory's weld among them, names the new one), and each of its Motor6Ds' C0 and C1 is made again from the
+    // two parts' "<joint name>RigAttachment"s where both have one. The attachments the new part has no namesake of move
+    // over from the old one (rig and accessory attachments); the old part is destroyed. False when the character has no
+    // such part; Enum.BodyPartR15.Unknown "will fail". OURS: the part's name is left as given ("should match"); it isn't
+    // re-scaled (the page's "automatically scaled as normal"); it starts at the old part's CFrame.
+    ReplaceBodyPartR15(self, bodyPart, part) {
+      const bp = enumName(bodyPart), dm = self.dm, ch = self.parent;
+      if (!(bp in ENUMS.BodyPartR15)) throw new Error('Unable to cast value to BodyPartR15');
+      if (!(part instanceof Instance) || !isA(part.ClassName, 'BasePart')) throw new Error('ReplaceBodyPartR15: part must be a BasePart');
+      if (bp === 'Unknown' || !ch) return [false];
+      const name = bp === 'RootPart' ? 'HumanoidRootPart' : bp, old = ch.children.find(c => c.props.Name === name && isA(c.ClassName, 'BasePart') && c !== part);
+      if (!old) return [false];
+      const has = (p, n) => p.children.find(c => c.ClassName === 'Attachment' && c.props.Name === n);
+      for (const c of old.children.slice()) {
+        if (c.ClassName === 'Motor6D' || (c.ClassName === 'Attachment' && !has(part, c.props.Name))) dm.setParent(c, part);
+      }
+      dm.set(part, 'CFrame', old.props.CFrame);
+      dm.setParent(part, ch);
+      const joints = [];
+      const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'JointInstance') || c.ClassName === 'WeldConstraint') joints.push(c); walk(c); } };
+      walk(ch);
+      for (const j of joints) {
+        for (const k of ['Part0', 'Part1']) if (j.props[k] === old) dm.set(j, k, part);
+        if (j.ClassName === 'Motor6D' && (j.props.Part0 === part || j.props.Part1 === part) && j.props.Part0 && j.props.Part1) {
+          const a = has(j.props.Part0, j.props.Name + 'RigAttachment'), b = has(j.props.Part1, j.props.Name + 'RigAttachment');
+          if (a && b) { dm.set(j, 'C0', a.props.CFrame); dm.set(j, 'C1', b.props.CFrame); }
+        }
+      }
+      dm.destroy(old);
+      return [true];
     },
     AddAccessory(self, acc) {
       if (!(acc instanceof Instance) || !isA(acc.ClassName, 'Accoutrement')) throw new Error('Unable to cast value to Object'); // UNSURE: Roblox's wording
@@ -3749,6 +3921,16 @@ defineClass('KeyframeSequenceProvider', 'Instance', {
   methods: {
     RegisterKeyframeSequence(self, ks) { return [self.dm.registerSequence(ks)]; },
     RegisterActiveKeyframeSequence(self, ks) { return [self.dm.registerSequence(ks)]; },
+    // GetKeyframeSequenceAsync(assetId): a new KeyframeSequence, a copy of the one the id names (registered, or studio://
+    // and a full name: dm.sequenceOf); one it can't find is an error ("wrapped in a pcall"). OURS: Roblox's own ids
+    // aren't fetched.
+    GetKeyframeSequenceAsync(self, id) {
+      const ks = self.dm.sequenceOf(String(id ?? ''));
+      if (!ks) throw new Error(`GetKeyframeSequenceAsync: no animation found for ${id}`);
+      return self.dm.defer(self, [self.dm.clone(ks)]);
+    },
+    // GetAnimationsAsync(userId): an InventoryPages of the user's animations: none, with no account here (OURS).
+    GetAnimationsAsync(self) { return self.dm.defer(self, [standardPages(self.dm, [], 50, 'InventoryPages')]); },
   },
 });
 // PreferLodEnabled / EvaluationThrottled: Roblox may evaluate a far character's animation less often; this engine
@@ -3841,7 +4023,7 @@ const localPlayer = dm => dm.service('Players').props.LocalPlayer;
 export const SOUND_EVENTS = ['Played', 'Paused', 'Resumed', 'Stopped', 'Ended', 'Loaded', 'DidLoop'];
 defineClass('Sound', 'Instance', {
   props: {
-    SoundId: ['string', ''], Volume: ['number', 0.5], PlaybackSpeed: ['number', 1], Looped: ['bool', false], Playing: ['bool', false],
+    SoundId: ['string', ''], Volume: ['number', 0.5], PlaybackSpeed: ['number', 1], Looped: ['bool', false], Playing: ['bool', false], AcousticSimulationEnabled: ['bool', true],
     TimePosition: ['number', 0], TimeLength: ['number', 0], IsLoaded: ['bool', false], IsPlaying: ['bool', false], IsPaused: ['bool', true],
     PlayOnRemove: ['bool', false], RollOffMaxDistance: ['number', 10000], RollOffMinDistance: ['number', 10], RollOffMode: ['Enum.RollOffMode', 'Inverse'],
     SoundGroup: ['Instance', null], PlaybackRegion: ['NumberRange', '0 60000'], PlaybackRegionsEnabled: ['bool', false], LoopRegion: ['NumberRange', '0 60000'],
@@ -3872,7 +4054,10 @@ defineClass('SoundService', 'Instance', {
   creatable: false, service: true,
   // ListenerType, ListenerCFrame, ListenerObject: the listener SetListener sets and GetListener gives (one state;
   // runtime/soundplayer.js hears from it).
+  // AcousticSimulationEnabled ("whether sound from AudioEmitters and AudioListeners should automatically implement ...
+  // occlusion ..., diffraction ..., and reverberation") and the three it switches: kept (OURS: nothing simulates them).
   props: { RolloffScale: ['number', 1], DistanceFactor: ['number', 3.33], DopplerScale: ['number', 1], AmbientReverb: ['Enum.ReverbType', 'NoReverb'], RespectFilteringEnabled: ['bool', false],
+    AcousticSimulationEnabled: ['bool', false], DiffractionEnabled: ['bool', true], OcclusionEnabled: ['bool', true], ReverbEnabled: ['bool', true],
     ListenerType: ['Enum.ListenerType', 'Camera'], ListenerCFrame: ['CFrame'], ListenerObject: ['Instance', null],
     DefaultListenerLocation: ['Enum.ListenerLocation', 'Default'], CharacterSoundsUseNewApi: ['Enum.RolloutState', 'Default'] },
   methods: {
@@ -4167,6 +4352,8 @@ function cursorPages(dm, cls, items, size, cursor) {
   p.props.IsFinished = at + size >= items.length; p.props.Cursor = p.props.IsFinished ? '' : String(at + size);
   return p;
 }
+// SetRateLimitForRequestType's bounds per request type: [baseLimit max, perPlayerLimit max] ("Constraints by Request Type").
+const DS_LIMITS = { GetAsync: [60, 40], SetIncrementAsync: [60, 40], GetSortedAsync: [5, 2], SetIncrementSortedAsync: [30, 5], ListAsync: [5, 2], GetVersionAsync: [5, 2], RemoveVersionAsync: [5, 2], StandardRead: [10000, 200], StandardWrite: [10000, 200], StandardList: [10000, 200], StandardRemove: [10000, 200], OrderedRead: [10000, 200], OrderedWrite: [10000, 200], OrderedList: [10000, 200], OrderedRemove: [10000, 200] };
 defineClass('DataStoreService', 'Instance', {
   creatable: false, service: true,
   methods: {
@@ -4178,7 +4365,22 @@ defineClass('DataStoreService', 'Instance', {
     },
     GetGlobalDataStore(self) { return [storeOf(self.dm, 'DataStore', '', 'u')]; },
     GetOrderedDataStore(self, name, scope) { return [storeOf(self.dm, 'OrderedDataStore', checkStoreKey(name, 'OrderedDataStore'), scope == null ? 'global' : String(scope))]; },
-    GetRequestBudgetForRequestType() { return [1000]; },
+    // GetRequestBudgetForRequestType: 1000 (OURS: nothing is throttled), or what SetRateLimitForRequestType set for the
+    // type: "baseLimit + (perPlayerLimit * numPlayers)".
+    GetRequestBudgetForRequestType(self, type) {
+      const L = self.dm.dataStoreLimits && self.dm.dataStoreLimits.get(enumName(type));
+      return [L ? L[0] + L[1] * self.dm.service('Players').children.filter(isPlayer).length : 1000];
+    },
+    SetRateLimitForRequestType(self, type, base, perPlayer) {
+      const t = enumName(type), lim = DS_LIMITS[t];
+      if (t === 'OnUpdate' || t === 'UpdateAsync') throw new Error(`SetRateLimitForRequestType: ${t} can't be configured`); // ("cannot be configured with this function")
+      if (!lim) throw new Error('SetRateLimitForRequestType: requestType must be an Enum.DataStoreRequestType');
+      const b = Math.trunc(+base), p = Math.trunc(+perPlayer);
+      if (!(b >= 0 && b <= lim[0])) throw new Error(`SetRateLimitForRequestType: ${t}'s baseLimit must be from 0 to ${lim[0]}`);
+      if (!(p >= 0 && p <= lim[1])) throw new Error(`SetRateLimitForRequestType: ${t}'s perPlayerLimit must be from 0 to ${lim[1]}`);
+      (self.dm.dataStoreLimits || (self.dm.dataStoreLimits = new Map())).set(t, [b, p]); // ("the new limit definitions will immediately overwrite the previous ones")
+      return [];
+    },
     // ListDataStoresAsync(prefix, pageSize = 32, cursor): the standard data stores "containing at least one object", as
     // DataStoreInfos (OURS: in name order; a store's times are its keys' earliest creation and latest update).
     ListDataStoresAsync(self, prefix, pageSize, cursor) {
@@ -4335,6 +4537,7 @@ defineClass('StandardPages', 'Pages', {
 });
 // MemoryStoreHashMap:ListItemsAsync's pages: a Pages (Roblox), paged as StandardPages is.
 defineClass('MemoryStoreHashMapPages', 'Pages', { creatable: false, methods: CLASSES.StandardPages.methods });
+defineClass('InventoryPages', 'Pages', { creatable: false, methods: CLASSES.StandardPages.methods });
 function standardPages(dm, items, size = 50, cls = 'StandardPages') { const p = new Instance(dm, cls); Object.assign(p, { items, size, at: 0 }); p.props.IsFinished = items.length <= size; return p; }
 
 // ------------------------------------------------------------------ platform services, offline
@@ -4344,7 +4547,7 @@ function standardPages(dm, items, size = 50, cls = 'StandardPages') { const p = 
 // Studio test: products, passes and badges are the place's own (dm.store, saved by placefile.js as `store`; OURS), and
 // test purchases and awarded badges are kept in this browser's per-place storage, as DataStores are (OURS).
 const MARKET_PREFIX = 'cs-market|', BADGE_PREFIX = 'cs-badge|';
-export const emptyStore = () => ({ products: [], passes: [], badges: [] });
+export const emptyStore = () => ({ products: [], passes: [], badges: [], subscriptions: [] });
 const storeItem = (dm, list, id) => ((dm.store && dm.store[list]) || []).find(x => x.id === id) || null;
 const isPlayer = p => p instanceof Instance && p.ClassName === 'Player';
 const playerByUserId = (dm, id) => dm.service('Players').children.find(p => isPlayer(p) && p.props.UserId === id) || null;
@@ -4384,10 +4587,13 @@ function promptPurchase(self, kind, player, id, method) {
 /** The shown prompt's Buy: a developer product leaves a receipt (delivered next frame); a pass or an asset is owned. */
 export function buyPrompted(dm) {
   const req = dm.purchasing;
-  if (!req || req.bought || req.owned) return false;
+  if (!req || req.bought || req.owned || req.unavailable) return false;
   req.bought = true;
   const uid = req.player.props.UserId;
-  if (req.kind === 'Product') {
+  if (req.kind === 'Subscription') subscribe(dm, uid, req.id);
+  else if (req.kind === 'CancelSubscription') unsubscribe(dm, uid, req.id);
+  else if (req.kind === 'Bulk') for (const it of req.items) { it.status = owns(dm, it.kind, uid, it.id) ? 'AlreadyOwned' : 'Success'; storage(dm).set(ownedKey(it.kind, uid, it.id), String(Date.now())); }
+  else if (req.kind === 'Product') {
     const r = { PurchaseId: uuid4(), PlayerId: uid, PlaceIdWherePurchased: dm.game.props.PlaceId, ProductId: req.id, CurrencyType: 'Robux', CurrencySpent: req.price ?? 0 };
     storage(dm).set(`${MARKET_PREFIX}receipt|${r.PurchaseId}`, JSON.stringify(r));
     dm.receiptsDue = true;
@@ -4401,8 +4607,69 @@ export function closePrompted(dm) {
   dm.purchasing = null;
   const svc = dm.service('MarketplaceService');
   if (req.kind === 'Product') dm.fire(svc, 'PromptProductPurchaseFinished', [req.player.props.UserId, req.id, req.bought]); // ("with a Player.UserId")
+  else if (req.kind === 'Subscription' || req.kind === 'CancelSubscription') {
+    if (req.kind === 'Subscription') dm.fire(svc, 'PromptSubscriptionPurchaseFinished', [req.player, req.id, req.bought]);
+    // ("the server only attempts to check and update the status after the Subscription Purchase modal has been closed")
+    if (req.bought) dm.fire(dm.service('Players'), 'UserSubscriptionStatusChanged', [req.player, req.id]);
+  } else if (req.kind === 'Bundle') dm.fire(svc, 'PromptBundlePurchaseFinished', [req.player, req.id, req.bought]);
+  else if (req.kind === 'Bulk') {
+    const items = req.items.map(it => new LuaTable([['type', enumItem('MarketplaceProductType', it.kind === 'Bundle' ? 'AvatarBundle' : 'AvatarAsset')], ['id', String(it.id)], ['status', enumItem('MarketplaceItemPurchaseStatus', it.status || 'Success')]]));
+    dm.fire(svc, 'PromptBulkPurchaseFinished', [req.player, enumItem('MarketplaceBulkPurchasePromptStatus', req.bought ? 'Completed' : 'Aborted'), new LuaTable([['RobuxSpent', 0], ['Items', req.bought ? items : []]])]);
+  } else if (req.kind === 'RobloxSubscription') dm.fire(svc, 'PromptRobloxSubscriptionPurchaseFinished', [req.player, false]);
+  else if (req.kind === 'Premium') dm.fire(svc, 'PromptPremiumPurchaseFinished', []);
+  else if (req.kind === 'VIPServer') { /* ("does not report whether the user completed the purchase") */ }
   else dm.fire(svc, req.kind === 'GamePass' ? 'PromptGamePassPurchaseFinished' : 'PromptPurchaseFinished', [req.player, req.id, req.bought]);
 }
+// Subscriptions: the place's own (dm.store.subscriptions: { id "EXP-…", name, description, icon, price in Robux }; OURS),
+// bought with a test prompt as a pass is, and kept in this browser's storage. OURS: a period is 30 days
+// (SubscriptionPeriod.Month); a subscription renews itself, paid, at each period's end until it's cancelled; a
+// cancelled one lasts to the end of its period, then is Expired (SubscriberCancelled). No payment is ever pending.
+const SUB_PERIOD = 30 * 86400e3, SUB_KEEP = 13; // (payment history: "up to one year")
+const subKey = (userId, id) => `${MARKET_PREFIX}sub|${userId}|${id}`;
+function subscriptionOf(dm, id, method) {
+  if (typeof id !== 'string') throw new Error(`${method}: subscriptionId must be a string`);
+  const s = ((dm.store && dm.store.subscriptions) || []).find(x => x.id === id);
+  if (!s) throw new Error(`${method}: no subscription with id ${id} in this place`);
+  return s;
+}
+// A user's record of one subscription ({ renewing, cancelled, cycles: newest first }), its renewals caught up to now.
+function subRecord(dm, userId, id) {
+  const st = storage(dm), raw = st.get(subKey(userId, id));
+  if (!raw) return null;
+  const r = JSON.parse(raw), now = Date.now();
+  let n = 0;
+  while (r.renewing && now >= r.cycles[0].end && n++ < 1000) r.cycles.unshift({ start: r.cycles[0].end, end: r.cycles[0].end + SUB_PERIOD, status: 'Paid' });
+  if (n) { r.cycles.length = Math.min(r.cycles.length, SUB_KEEP); st.set(subKey(userId, id), JSON.stringify(r)); }
+  return r;
+}
+const subState = r => !r ? 'NeverSubscribed' : Date.now() >= r.cycles[0].end ? 'Expired' : r.renewing ? 'SubscribedWillRenew' : 'SubscribedWillNotRenew';
+const subscribed = r => subState(r).startsWith('Subscribed');
+function subscribe(dm, userId, id) {
+  const now = Date.now(), r = subRecord(dm, userId, id) || { cycles: [] };
+  Object.assign(r, { renewing: true, cancelled: null });
+  r.cycles.unshift({ start: now, end: now + SUB_PERIOD, status: 'Paid' }); r.cycles.length = Math.min(r.cycles.length, SUB_KEEP);
+  storage(dm).set(subKey(userId, id), JSON.stringify(r));
+}
+function unsubscribe(dm, userId, id) {
+  const r = subRecord(dm, userId, id);
+  if (!r || !subscribed(r)) return;
+  Object.assign(r, { renewing: false, cancelled: Date.now() });
+  storage(dm).set(subKey(userId, id), JSON.stringify(r));
+}
+// A prompt of one of the newer kinds (Subscription, CancelSubscription, Bundle, Bulk, RobloxSubscription, Premium,
+// VIPServer), to the page like the others. `unavailable`: there's no Roblox account or server here, so the prompt only
+// says it can't be bought (as Roblox does for "Ineligible users").
+function promptOther(self, player, req, method) {
+  if (!isPlayer(player)) throw new Error(`${method}: the player must be a Player`);
+  const dm = self.dm;
+  if (player !== localPlayer(dm) || dm.purchasing) return [];
+  dm.purchasing = Object.assign({ player, name: null, price: null, icon: '', owned: false, bought: false }, req);
+  if (dm.hooks.purchase) dm.hooks.purchase(dm.purchasing);
+  return [];
+}
+const dateOf = ms => ms == null ? null : new DateTimeV(ms);
+function rankedItem(dm, type, id) { return new LuaTable([['ProductIdentifier', new LuaTable([['InfoType', enumItem('InfoType', type)], ['Id', id]])], ['ProductInfo', productInfo(dm, id, type)]]); }
+const INFO_TYPES = { GamePass: 'passes', Product: 'products' };
 // The local player's unresolved receipts, each to the Luau side once at a time (or acknowledged when no handler is set).
 function deliverReceipts(dm) {
   const svc = dm.services.MarketplaceService, me = localPlayer(dm);
@@ -4445,10 +4712,110 @@ defineClass('MarketplaceService', 'Instance', {
       return self.dm.defer(self, [standardPages(self.dm, items)]);
     },
     BindReceiptHandler() { return []; }, // (luau/lib_callbacks.h)
+    // ---- subscriptions (OURS: the place's own; see subscriptionOf)
+    PromptSubscriptionPurchase(self, user, id) {
+      const sub = subscriptionOf(self.dm, id, 'PromptSubscriptionPurchase'), r = isPlayer(user) ? subRecord(self.dm, user.props.UserId, id) : null;
+      return promptOther(self, user, { kind: 'Subscription', id, name: sub.name, price: sub.price ?? 0, icon: sub.icon || '', owned: subscribed(r) }, 'PromptSubscriptionPurchase'); // (already subscribed: "the prompt shows a message telling the user they're already subscribed")
+    },
+    PromptCancelSubscription(self, user, id) {
+      const sub = subscriptionOf(self.dm, id, 'PromptCancelSubscription'), r = isPlayer(user) ? subRecord(self.dm, user.props.UserId, id) : null;
+      return promptOther(self, user, { kind: 'CancelSubscription', id, name: sub.name, icon: sub.icon || '', unavailable: !r || !r.renewing || !subscribed(r) }, 'PromptCancelSubscription'); // (OURS: nothing to cancel says so)
+    },
+    GetUserSubscriptionStatusAsync(self, user, id) {
+      if (!isPlayer(user)) throw new Error('GetUserSubscriptionStatusAsync: user must be a Player');
+      subscriptionOf(self.dm, id, 'GetUserSubscriptionStatusAsync');
+      const r = subRecord(self.dm, user.props.UserId, id);
+      return self.dm.defer(self, [new LuaTable([['IsSubscribed', subscribed(r)], ['IsRenewing', subState(r) === 'SubscribedWillRenew']])]);
+    },
+    GetUserSubscriptionDetailsAsync(self, user, id) {
+      if (!isPlayer(user)) throw new Error('GetUserSubscriptionDetailsAsync: user must be a Player');
+      subscriptionOf(self.dm, id, 'GetUserSubscriptionDetailsAsync');
+      const r = subRecord(self.dm, user.props.UserId, id), state = subState(r), e = [['SubscriptionState', enumItem('SubscriptionState', state)]];
+      if (state === 'SubscribedWillRenew') e.push(['NextRenewTime', dateOf(r.cycles[0].end)]); // ("nil if the subscription will not renew, is Expired, or the user never subscribed")
+      if (r && r.cancelled != null) e.push(['ExpireTime', dateOf(r.cycles[0].end)]); // ("nil if the subscription is not cancelled or the user never subscribed")
+      if (state === 'Expired') e.push(['ExpirationDetails', new LuaTable([['ExpirationReason', enumItem('SubscriptionExpirationReason', 'SubscriberCancelled')]])]);
+      return self.dm.defer(self, [new LuaTable(e)]);
+    },
+    GetUserSubscriptionPaymentHistoryAsync(self, user, id) {
+      if (!isPlayer(user)) throw new Error('GetUserSubscriptionPaymentHistoryAsync: user must be a Player');
+      subscriptionOf(self.dm, id, 'GetUserSubscriptionPaymentHistoryAsync');
+      const r = subRecord(self.dm, user.props.UserId, id), year = Date.now() - 365 * 86400e3; // ("sorted from the most recent status to the least recent")
+      return self.dm.defer(self, [(r ? r.cycles : []).filter(c => c.end > year).map(c => new LuaTable([['CycleStartTime', dateOf(c.start)], ['CycleEndTime', dateOf(c.end)], ['PaymentStatus', enumItem('SubscriptionPaymentStatus', c.status)]]))]);
+    },
+    GetSubscriptionProductInfoAsync(self, id) {
+      const sub = subscriptionOf(self.dm, id, 'GetSubscriptionProductInfoAsync'), price = sub.price ?? 0;
+      // (OURS: the price is in Robux, so DisplayPrice is too, and PriceTier is the price)
+      return self.dm.defer(self, [new LuaTable([['Name', String(sub.name || '')], ['Description', String(sub.description || '')], ['IconImageAssetId', assetIdOf(sub.icon)], ['SubscriptionPeriod', enumItem('SubscriptionPeriod', 'Month')], ['DisplayPrice', `R$${price}`], ['DisplaySubscriptionPeriod', '/month'], ['SubscriptionProviderName', String(self.dm.game.props.Name || '')], ['IsForSale', true], ['PriceTier', price], ['PriceInRobux', price]])]);
+    },
+    // ---- Roblox's own memberships: there's no account here (Player.HasRobloxSubscription and MembershipType say so),
+    // so their prompts say they can't be bought.
+    PromptRobloxSubscriptionPurchase(self, user) { return promptOther(self, user, { kind: 'RobloxSubscription', name: 'Roblox Plus', unavailable: true }, 'PromptRobloxSubscriptionPurchase'); },
+    PromptPremiumPurchase(self, player) { return promptOther(self, player, { kind: 'Premium', name: 'Premium', unavailable: true }, 'PromptPremiumPurchase'); },
+    GetRobloxSubscriptionDetailsAsync(self, user) {
+      if (!isPlayer(user)) throw new Error('GetRobloxSubscriptionDetailsAsync: user must be a Player');
+      return self.dm.defer(self, [new LuaTable([['IsSubscribed', false], ['IsOriginExperience', false]])]); // (StartTime: "only returned if IsOriginExperience is true")
+    },
+    PromptVIPServerPurchase(self, player) { return promptOther(self, player, { kind: 'VIPServer', name: 'Private server', unavailable: true }, 'PromptVIPServerPurchase'); }, // (no servers here)
+    // ---- bundles and bulk avatar purchases: Roblox's catalog isn't here, so the prompt shows the kind and id; buying one
+    // makes it owned in this place, as PromptPurchase does for assets (OURS).
+    PromptBundlePurchase(self, player, id) {
+      if (typeof id !== 'number' || !Number.isFinite(id)) throw new Error('PromptBundlePurchase: bundleId must be a number');
+      return promptOther(self, player, { kind: 'Bundle', id, owned: isPlayer(player) && owns(self.dm, 'Bundle', player.props.UserId, id) }, 'PromptBundlePurchase');
+    },
+    PlayerOwnsBundleAsync(self, player, id) { if (!isPlayer(player)) throw new Error('PlayerOwnsBundleAsync: player must be a Player'); return self.dm.defer(self, [owns(self.dm, 'Bundle', player.props.UserId, id)]); },
+    PromptBulkPurchase(self, player, lineItems) {
+      const list = idList(lineItems);
+      if (!list) throw new Error('PromptBulkPurchase: lineItems must be an array');
+      if (list.length > 20) throw new Error('PromptBulkPurchase: at most 20 items'); // ("A maximum of 20 items")
+      const items = list.map((li, i) => {
+        const m = li instanceof LuaTable ? new Map(li.entries) : null, type = m && enumName(m.get('Type')), id = m && +m.get('Id');
+        if (type !== 'AvatarAsset' && type !== 'AvatarBundle') throw new Error(`PromptBulkPurchase: line item ${i + 1} needs a Type (Enum.MarketplaceProductType)`);
+        if (!Number.isFinite(id)) throw new Error(`PromptBulkPurchase: line item ${i + 1} needs an Id`);
+        const opts = idList(m.get('PurchaseOptions')) || [];
+        if (opts.length > 1) throw new Error('PromptBulkPurchase: PurchaseOptions takes one entry'); // ("If more than one option is provided, the API throws an error")
+        const ot = opts[0] instanceof LuaTable ? enumName(new Map(opts[0].entries).get('Type')) : null;
+        if (ot === 'TimedOption') throw new Error('PromptBulkPurchase: PurchaseOption.TimedOption is no longer accepted');
+        return { kind: type === 'AvatarBundle' ? 'Bundle' : 'Asset', id };
+      });
+      return promptOther(self, player, { kind: 'Bulk', items, name: `${items.length} item${items.length === 1 ? '' : 's'}` }, 'PromptBulkPurchase');
+    },
+    // ---- the Shop (OURS: the place's passes, then its developer products, in the store's order; nothing is
+    // personalised). Choosing one prompts it as PromptGamePassPurchase / PromptProductPurchase do.
+    OpenShop(self, player) {
+      if (!isPlayer(player)) throw new Error('OpenShop: player must be a Player');
+      const dm = self.dm;
+      if (player !== localPlayer(dm) || dm.purchasing || !dm.hooks.shop) return [];
+      const S = dm.store || {}, items = [...(S.passes || []).map(x => ({ kind: 'GamePass', ...x })), ...(S.products || []).map(x => ({ kind: 'Product', ...x }))];
+      dm.hooks.shop(items.map(x => ({ kind: x.kind, id: x.id, name: x.name, price: x.price ?? 0, icon: x.icon || '', owned: x.kind === 'GamePass' && owns(dm, 'GamePass', player.props.UserId, x.id) })), it => promptPurchase(self, it.kind, player, it.id, 'OpenShop'));
+      return [];
+    },
+    // RankProductsAsync: the products asked about, in the order given (OURS: nothing to personalise by).
+    RankProductsAsync(self, ids) {
+      const list = idList(ids);
+      if (!list) throw new Error('RankProductsAsync: productIdentifiers must be an array');
+      if (list.length > 50) throw new Error('RankProductsAsync: at most 50 products'); // ("up to 50 items")
+      const out = list.map((pi, i) => {
+        const m = pi instanceof LuaTable ? new Map(pi.entries) : null, type = m && enumName(m.get('InfoType')), id = m && m.get('Id');
+        if (!INFO_TYPES[type]) throw new Error(`RankProductsAsync: item ${i + 1}'s InfoType must be GamePass or Product`);
+        return rankedItem(self.dm, type, id);
+      });
+      return self.dm.defer(self, [out]);
+    },
+    // RecommendTopProductsAsync: the place's products of the types asked for, up to 50 (OURS: in the store's order).
+    RecommendTopProductsAsync(self, types) {
+      const list = idList(types);
+      if (!list) throw new Error('RecommendTopProductsAsync: infoTypes must be an array');
+      const out = [];
+      for (const t of list.map(enumName)) {
+        if (!INFO_TYPES[t]) throw new Error('RecommendTopProductsAsync: the InfoTypes are GamePass and Product');
+        for (const x of (self.dm.store && self.dm.store[INFO_TYPES[t]]) || []) if (out.length < 50) out.push(rankedItem(self.dm, t, x.id));
+      }
+      return self.dm.defer(self, [out]);
+    },
     __ReceiptDone(self, id, granted) { if (self.receiptsInFlight) self.receiptsInFlight.delete(id); if (granted) storage(self.dm).remove(`${MARKET_PREFIX}receipt|${id}`); return []; },
     __ReceiptHandlerBound(self) { self.receiptHandlers = (self.receiptHandlers || 0) + 1; self.dm.receiptsDue = true; return []; },
   },
-  events: ['PromptGamePassPurchaseFinished', 'PromptProductPurchaseFinished', 'PromptPurchaseFinished', '__Receipt'],
+  events: ['PromptGamePassPurchaseFinished', 'PromptProductPurchaseFinished', 'PromptPurchaseFinished', 'PromptSubscriptionPurchaseFinished', 'PromptBundlePurchaseFinished', 'PromptBulkPurchaseFinished', 'PromptRobloxSubscriptionPurchaseFinished', 'PromptPremiumPurchaseFinished', '__Receipt'],
   callbacks: ['ProcessReceipt'],
 });
 
@@ -4481,6 +4848,15 @@ defineClass('BadgeService', 'Instance', {
       if (!list) throw new Error('CheckUserBadgesAsync: badgeIds must be an array');
       if (list.length > 10) throw new Error('CheckUserBadgesAsync: at most 10 badge ids at a time'); // ("batches of up to 10 badges")
       return self.dm.defer(self, [list.filter(id => hasBadge(self.dm, userId, id))]);
+    },
+    // GetUserBadgesAsync(user, badgeIds): for each badge owned, { BadgeId, AwardedDate } ("batches of up to 100 badges").
+    GetUserBadgesAsync(self, userId, ids) {
+      const list = idList(ids);
+      if (!list) throw new Error('GetUserBadgesAsync: badgeIds must be an array');
+      if (list.length > 100) throw new Error('GetUserBadgesAsync: at most 100 badge ids at a time');
+      const st = storage(self.dm), got = [];
+      for (const id of list) { const at = st.get(BADGE_PREFIX + userId + '|' + id); if (at !== null) got.push(new LuaTable([['BadgeId', id], ['AwardedDate', new DateTimeV(+at || 0)]])); }
+      return self.dm.defer(self, [got]);
     },
     GetBadgeInfoAsync(self, id) {
       const b = badgeOf(self.dm, id, 'GetBadgeInfoAsync'), me = localPlayer(self.dm), n = me && hasBadge(self.dm, me.props.UserId, id) ? 1 : 0; // (OURS: the counts are this browser's)
@@ -4526,7 +4902,7 @@ defineClass('TeleportService', 'Instance', {
   events: ['TeleportInitFailed', 'LocalPlayerArrivedFromTeleport'],
 });
 defineClass('TeleportOptions', 'Instance', {
-  props: { ReservedServerId: ['string', ''], ServerInstanceId: ['string', ''], VipServerId: ['string', ''], ReservedServerAccessCode: ['string', ''], ShouldReserveServer: ['bool', false] },
+  props: { ReservedServerId: ['string', ''], ServerInstanceId: ['string', ''], VipServerId: ['string', ''], ReservedServerAccessCode: ['string', ''], ShouldReserveServer: ['bool', false], ForcePublicServer: ['bool', false] },
   methods: { SetTeleportData(self, v) { self.data = v ?? null; return []; }, GetTeleportData(self) { return [self.data ?? null]; } },
 });
 
@@ -4821,11 +5197,87 @@ defineClass('Actor', 'Model', { methods: { SendMessage() { return []; }, BindToM
 defineClass('SharedTableRegistry', 'Instance', { creatable: false, service: true, methods: { GetSharedTable() { return [null]; }, SetSharedTable() { return []; } } });
 // StarterGear: "a child of each Player object"; "When a player spawns, the contents of that player's StarterGear is
 // copied into the player's Backpack" (runtime/players.js; OURS: after StarterPack's).
-defineClass('StarterGear', 'Instance', {});
+defineClass('StarterGear', 'Instance', { props: { Loaded: ['bool', false] } }); // (Loaded: in the API dump, read-only, undescribed)
 
 // ContentProvider:PreloadAsync(list, callback?) "Yields until all of the assets ... have loaded": here it resumes the
 // next frame (OURS: the runtime loads what it can on its own; nothing is fetched from Roblox). RequestQueueSize 0.
-defineClass('ContentProvider', 'Instance', { creatable: false, service: true, props: { RequestQueueSize: ['number', 0] }, methods: { PreloadAsync(self) { return self.dm.defer(self, []); } } });
+// ContentProvider (classes/ContentProvider.yaml). PreloadAsync(list, callback) (luau/lib_callbacks.h, over __PreloadStart
+// and __PreloadWait): the content each item links to (a string is a content id; an Instance, the content its properties
+// and its descendants' name; UNSURE: descendants) is fetched by the page (dm.hooks.fetchAsset; a Roblox asset id fails
+// here: the asset gate). It yields until every one has finished, and the callback runs for each as it finishes with the
+// id and its "final Enum.AssetFetchStatus". SurfaceAppearance and MaterialVariant are skipped ("not supported"). A
+// failure warns in the output and fires AssetFetchFailed; "The method itself will not error". GetAssetFetchStatus(id):
+// None until asked for, then Loading, then Success or Failure; GetAssetFetchStatusChangedSignal(id) fires with the new
+// status. RequestQueueSize: the fetches still going. OURS: only PreloadAsync fetches count (the page's own loading of an
+// image or a sound doesn't), and a finished fetch isn't made again (a failed one is, when asked again).
+const NO_PRELOAD = new Set(['SurfaceAppearance', 'MaterialVariant']);
+const CONTENT_ID = /^(rbxassetid:\/\/|rbxasset:\/\/|rbxthumb:\/\/|rbxhttp:\/\/|https?:\/\/|data:|assets\/|\.{1,2}\/)|\.(png|jpe?g|webp|gif|glb|gltf|mp3|ogg|wav|m4a)$/i;
+function contentIdsOf(inst, out) {
+  if (NO_PRELOAD.has(inst.ClassName)) return;
+  for (const p of propertiesOf(inst.ClassName)) {
+    const v = inst.props[p.name];
+    if (v instanceof ContentV) { if (v.kind === 'Uri' && v.uri) out.add(v.uri); }
+    else if (p.type === 'string' && typeof v === 'string' && v && CONTENT_ID.test(v.trim())) out.add(v.trim());
+  }
+  for (const c of inst.children) contentIdsOf(c, out);
+}
+function fetchStatus(dm, id, status) {
+  const S = dm.assetFetch || (dm.assetFetch = new Map()), cp = dm.service('ContentProvider');
+  const was = S.get(id);
+  S.set(id, { ...(was || {}), status });
+  if (!was || was.status !== status) dm.fire(cp, 'FetchStatusChanged:' + id, [enumItem('AssetFetchStatus', status)]);
+  dm.set(cp, 'RequestQueueSize', [...S.values()].filter(r => r.status === 'Loading').length);
+}
+// One asset's fetch (shared by everyone asking while it runs): resolves to Success or Failure.
+function fetchAsset(dm, id) {
+  const S = dm.assetFetch || (dm.assetFetch = new Map()), r = S.get(id);
+  if (r && r.status === 'Success') return Promise.resolve('Success');
+  if (r && r.status === 'Loading' && r.promise) return r.promise;
+  fetchStatus(dm, id, 'Loading');
+  const promise = Promise.resolve(dm.hooks.fetchAsset ? dm.hooks.fetchAsset(id) : false).then(ok => !!ok, () => false).then(ok => {
+    const status = ok ? 'Success' : 'Failure';
+    fetchStatus(dm, id, status);
+    if (!ok) { const m = `ContentProvider: failed to load ${id}`; if (dm.output) dm.output(m, 1); else console.warn(m); dm.fire(dm.service('ContentProvider'), 'AssetFetchFailed', [id]); }
+    return status;
+  });
+  S.get(id).promise = promise;
+  return promise;
+}
+defineClass('ContentProvider', 'Instance', {
+  creatable: false, service: true,
+  props: { RequestQueueSize: ['number', 0], BaseUrl: ['string', 'https://www.roblox.com/'] },
+  methods: {
+    PreloadAsync() { return []; }, // (written in Luau: luau/lib_callbacks.h; this stub names it for the class table)
+    __PreloadStart(self, list) {
+      const items = list instanceof LuaTable ? list.list() : Array.isArray(list) ? list : null;
+      if (!items) throw new Error('PreloadAsync: contentIdList must be an array');
+      const ids = new Set();
+      for (const it of items) {
+        if (it instanceof Instance) contentIdsOf(it, ids);
+        else if (it instanceof ContentV) { if (it.kind === 'Uri' && it.uri) ids.add(it.uri); }
+        else if (typeof it === 'string' && it) ids.add(it);
+      }
+      const dm = self.dm, token = dm.nextPreload = (dm.nextPreload || 0) + 1, S = dm.assetFetch || new Map();
+      // Loaded already: its step next frame (dm.deferred, after the Luau side has connected to __PreloadStep). The rest:
+      // each step as its fetch ends. With nothing left to fetch, the wait ends next frame too (a Promise would wait for
+      // the page's next task).
+      const step = (id, st) => [self, '__PreloadStep', [token, id, enumItem('AssetFetchStatus', st)]];
+      const pending = [];
+      for (const id of ids) { const r = S.get(id); if (r && r.status === 'Success') (dm.deferred || (dm.deferred = [])).push(step(id, 'Success')); else pending.push(fetchAsset(dm, id).then(st => dm.fire(...step(id, st)))); }
+      (self.preloads || (self.preloads = new Map())).set(token, pending.length ? Promise.all(pending) : null);
+      return [token];
+    },
+    __PreloadWait(self, token) {
+      if (!self.preloads || !self.preloads.has(token)) return [];
+      const p = self.preloads.get(token); self.preloads.delete(token);
+      return p ? self.dm.async(self, p.then(() => [])) : self.dm.defer(self, []);
+    },
+    GetAssetFetchStatus(self, id) { const r = self.dm.assetFetch && self.dm.assetFetch.get(contentKey(id)); return [enumItem('AssetFetchStatus', r ? r.status : 'None')]; },
+    GetAssetFetchStatusChangedSignal(self, id) { return [new SignalRef(self, 'FetchStatusChanged:' + contentKey(id))]; },
+  },
+  events: ['AssetFetchFailed', '__PreloadStep'],
+});
+const contentKey = id => id instanceof ContentV ? (id.kind === 'Uri' ? id.uri : '') : String(id ?? '');
 // GuiService:GetGuiInset(): the top bar's inset (runtime/gui.js GUI_INSET, 58 px) from the top left, none at the bottom
 // right; IsTenFootInterface false.
 // GuiService (classes/GuiService.yaml). MenuIsOpen and MenuOpened / MenuClosed follow the page's menu ("the user opens /
@@ -4848,6 +5300,22 @@ defineClass('GuiService', 'Instance', {
       if (k === 'CoreUISafeInsets') return [new Rect(0, 58, W, H)];
       return [new Rect(0, 0, W, H)];
     },
+    // SendNotification / DismissNotification: written in Luau (luau/lib_callbacks.h), over __Notify and __Dismiss. The
+    // card is runtime/notifications.js's (Claude Studio's own look); it reports back through __GuiNotification (id,
+    // "Display" | "Button" | "Dismiss", button index). The id: a new GUID string; "" when there's no page to show it.
+    SendNotification() { return ['']; }, DismissNotification() { return [false]; }, // (stubs: luau/lib_callbacks.h)
+    __Notify(self, title, text, icon, buttons) {
+      const dm = self.dm;
+      if (!dm.hooks.notify) return [''];
+      const key = uuid4(), list = (buttons instanceof LuaTable ? buttons.list() : []).map(b => { const [t, primary] = b instanceof LuaTable ? b.list() : []; return { text: String(t ?? ''), primary: primary !== false }; });
+      // (OURS: it shows for 5 s, as SetCore's do, unless a button or DismissNotification ends it first)
+      dm.hooks.notify({ id: dm.guiNotes = (dm.guiNotes || 0) + 1, key, source: 'GuiService', title: String(title ?? ''), text: String(text ?? ''), icon: typeof icon === 'string' ? icon : '', duration: 5, buttons: list.slice(0, 2), b1: '', b2: '' });
+      return [key];
+    },
+    __Dismiss(self, key) { return [!!(self.dm.hooks.dismissNotification && self.dm.hooks.dismissNotification(String(key ?? '')))]; },
+    // GetGameplayPausedNotificationEnabled / Set...: kept (OURS: gameplay is never paused here, so nothing shows either way).
+    GetGameplayPausedNotificationEnabled(self) { return [self.pausedNote !== false]; },
+    SetGameplayPausedNotificationEnabled(self, on) { self.pausedNote = !!on; return []; },
     Select(self, parent) {
       if (!(parent instanceof Instance)) throw new Error('GuiService:Select: selectionParent must be an Instance');
       const walk = i => { for (const c of i.children) { if (c.props.Visible === false) continue; if (c.props.Selectable && 'Visible' in c.props) return c; const r = walk(c); if (r) return r; } return null; };
@@ -4856,7 +5324,7 @@ defineClass('GuiService', 'Instance', {
       return [];
     },
   },
-  events: ['MenuOpened', 'MenuClosed'],
+  events: ['MenuOpened', 'MenuClosed', '__GuiNotification'],
 });
 /** The page's menu opening or closing (web/play.js): GuiService.MenuIsOpen, MenuOpened / MenuClosed. */
 export function menuToggled(dm, open) {
@@ -6149,7 +6617,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

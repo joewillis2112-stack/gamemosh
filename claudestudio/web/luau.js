@@ -4,6 +4,7 @@ import { makeHost, isA } from './datamodel.js';
 // runScripts false: Script instances don't start (the editor's edit mode, as in Studio).
 export async function startLuau(createLuau, dm, log = console.log, { runScripts = true } = {}) {
   const host = makeHost(dm, log);
+  dm.output = (s, level = 0) => log(String(s), level); // (the engine's own lines in the game's Output: a failed preload's warning)
   const Module = await createLuau({ studio: host, print: s => log(s, 0), printErr: s => log(s, 2) });
   // Deferred events, as Roblox's default SignalBehavior: firing queues the
   // handler, and the queue runs when the current script yields or ends.

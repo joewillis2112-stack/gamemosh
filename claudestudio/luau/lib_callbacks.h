@@ -762,6 +762,66 @@ function lib.methods.BindToCollisionSummaries(self, callback)
   return self.__CollisionSummaries:Connect(callback)
 end
 
+-- GuiService:SendNotification(notificationInfo) and DismissNotification(id) (classes/GuiService.yaml): the card is
+-- runtime/notifications.js's, in Claude Studio's own look. notificationInfo: Title, Text, Icon, Buttons (each a Text, a
+-- ButtonType (Enum.NotificationButtonType, Primary unless Secondary) and an OnActivated function; OnActivate taken too,
+-- the reference names it both ways), OnDisplay and OnDismiss. Returns the notification's id ("" if it couldn't be
+-- queued). OnDisplay runs when it shows (it can wait its turn: three show at a time), a button's OnActivated when it's
+-- pressed (which dismisses it), OnDismiss when it goes, however it goes. OURS: the error messages' words; at most two
+-- buttons show.
+local guiNotes
+local function guiNoteEvent(key, what, index)
+  local n = guiNotes[key]
+  if not n then return end
+  if what == "Display" then
+    if n.display then task.spawn(n.display) end
+  elseif what == "Button" then
+    local f = n.buttons[index]
+    if f then task.spawn(f) end
+  elseif what == "Dismiss" then
+    guiNotes[key] = nil
+    if n.dismiss then task.spawn(n.dismiss) end
+  end
+end
+function lib.methods.SendNotification(self, info)
+  member(self, "GuiService", "SendNotification")
+  if type(info) ~= "table" then error("SendNotification: notificationInfo must be a table", 2) end
+  for _, k in { "OnDisplay", "OnDismiss" } do
+    if info[k] ~= nil and type(info[k]) ~= "function" then error("SendNotification: " .. k .. " must be a function", 2) end
+  end
+  if not guiNotes then guiNotes = {} self.__GuiNotification:Connect(guiNoteEvent) end
+  local shown, fns = {}, {}
+  if info.Buttons ~= nil then
+    if type(info.Buttons) ~= "table" then error("SendNotification: Buttons must be an array of button tables", 2) end
+    for i, b in info.Buttons do
+      if type(b) ~= "table" then error("SendNotification: button " .. i .. " must be a table", 2) end
+      local f = b.OnActivated or b.OnActivate
+      if f ~= nil and type(f) ~= "function" then error("SendNotification: button " .. i .. "'s OnActivated must be a function", 2) end
+      table.insert(shown, { tostring(b.Text or ""), b.ButtonType ~= Enum.NotificationButtonType.Secondary })
+      fns[i] = f
+    end
+  end
+  local key = self:__Notify(info.Title, info.Text, info.Icon, shown)
+  if key ~= "" then guiNotes[key] = { display = info.OnDisplay, dismiss = info.OnDismiss, buttons = fns } end
+  return key
+end
+function lib.methods.DismissNotification(self, id)
+  member(self, "GuiService", "DismissNotification")
+  return self:__Dismiss(id)
+end
+
+-- ContentProvider:PreloadAsync(contentIdList, callback) (classes/ContentProvider.yaml; the fetching is web/datamodel.js
+-- __PreloadStart): yields until every asset the list links to has finished loading; the callback runs for each as it
+-- finishes, with its content id and final Enum.AssetFetchStatus. "The method itself will not error" for a failed asset.
+function lib.methods.PreloadAsync(self, list, callback)
+  member(self, "ContentProvider", "PreloadAsync")
+  if callback ~= nil and type(callback) ~= "function" then error("PreloadAsync: callbackFunction must be a function", 2) end
+  local token = self:__PreloadStart(list)
+  local conn = callback and self.__PreloadStep:Connect(function(t, id, status) if t == token then callback(id, status) end end)
+  self:__PreloadWait(token)
+  if conn then conn:Disconnect() end
+end
+
 -- CollectionService:CreateCollection(query, root) and GetCollections(instance) (classes/CollectionService.yaml,
 -- datatypes/Collection.yaml): a Collection tracks root's descendants (root: Workspace by default) that match the query
 -- (web/selector.js). Each frame, before PreAnimation (play.js: __Collections), what changed is looked at: an instance

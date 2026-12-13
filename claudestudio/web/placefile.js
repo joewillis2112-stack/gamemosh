@@ -146,10 +146,12 @@ export function savePlace(dm) {
 // The place's products, passes and badges (MarketplaceService, BadgeService: Roblox keeps them on its site; here the place
 // does): { products, passes, badges }, each item { id, name, description, price (products and passes), icon, enabled
 // (badges), created }; saved only when there is one.
-const STORE_LISTS = { products: ['price'], passes: ['price'], badges: ['enabled'] };
+const STORE_LISTS = { products: ['price'], passes: ['price'], badges: ['enabled'], subscriptions: ['price', 'stringId'] }; // (a subscription's id is a string: "EXP-…")
 function cleanItem(x, extra) {
-  if (!x || typeof x !== 'object' || !Number.isFinite(+x.id)) return null;
-  const o = { id: +x.id, name: String(x.name ?? ''), description: String(x.description ?? ''), icon: String(x.icon ?? '') };
+  if (!x || typeof x !== 'object') return null;
+  const str = extra.includes('stringId');
+  if (str ? typeof x.id !== 'string' || !x.id : !Number.isFinite(+x.id)) return null;
+  const o = { id: str ? x.id : +x.id, name: String(x.name ?? ''), description: String(x.description ?? ''), icon: String(x.icon ?? '') };
   if (extra.includes('price')) o.price = Math.max(0, Math.round(+x.price || 0));
   if (extra.includes('enabled')) o.enabled = x.enabled !== false;
   if (Number.isFinite(+x.created)) o.created = +x.created;

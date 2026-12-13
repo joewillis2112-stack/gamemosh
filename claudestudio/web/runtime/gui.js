@@ -802,7 +802,7 @@ export class Gui {
       // Dragging the thumb (mouse or touch) moves the canvas by the same share of its range.
       thumb.addEventListener('pointerdown', ev => {
         if (!inst.props.ScrollingEnabled) return;
-        ev.preventDefault(); ev.stopPropagation(); thumb.setPointerCapture(ev.pointerId);
+        ev.preventDefault(); ev.stopPropagation(); try { thumb.setPointerCapture(ev.pointerId); } catch {} // (a made-up pointer, VirtualInput's, has none to capture)
         b.drag = { id: ev.pointerId, at: axis === 'y' ? ev.clientY : ev.clientX, start: inst.props.CanvasPosition };
       });
       thumb.addEventListener('pointermove', ev => {
@@ -1007,6 +1007,19 @@ export class Gui {
       else if (T > 0 && from === -T / 2) shadows.push(`0 0 0 ${T / 2}px ${col}`, `inset 0 0 0 ${T / 2}px ${col}`);
       else if (T > 0) { outline = `${T}px solid ${col}`; outlineOffset = from + 'px'; }
     }
+    // UIShadows (classes/UIShadow.yaml): each enabled Shape one a box-shadow under the border and stroke, in order of
+    // increasing ZIndex (the lowest drawn first, so listed last). Offset's scales are of the width and height,
+    // BlurRadius's of the shorter side; Spread grows the shadow's size (OURS: by its X and Y's mean, both ways, and
+    // UNSURE whether it's the whole size or each side: here the whole size, half on each side); Inset draws it inside.
+    // OURS: a shadow isn't drawn behind its parent (ShowBehindParent false, whatever it says: it shows only where the
+    // parent is see-through), and a UIGradient under a UIShadow doesn't colour it.
+    const shadowsOf = mode => comps(inst).filter(c => c.ClassName === 'UIShadow' && c.props.Enabled && en(c.props.Mode) === mode).sort((a, b) => b.props.ZIndex - a.props.ZIndex);
+    for (const sh of shadowsOf('Shape')) {
+      const S = sh.props, ox = S.Offset.xs * r.w + S.Offset.xo, oy = S.Offset.ys * r.h + S.Offset.yo, blur = Math.max(0, S.BlurRadius.s * m + S.BlurRadius.o);
+      const spread = ((S.Spread.xs * r.w + S.Spread.xo) + (S.Spread.ys * r.h + S.Spread.yo)) / 4;
+      shadows.push(`${S.Inset ? 'inset ' : ''}${ox}px ${oy}px ${blur}px ${spread}px ${css(S.Color, 1 - S.Transparency)}`);
+    }
+    e.textShadows = isText ? shadowsOf('Text').map(sh => { const S = sh.props; return `${S.Offset.xs * r.w + S.Offset.xo}px ${S.Offset.ys * r.h + S.Offset.yo}px ${Math.max(0, S.BlurRadius.s * m + S.BlurRadius.o)}px ${css(S.Color, 1 - S.Transparency)}`; }) : [];
     set('boxShadow', shadows.join(','));
     set('outline', outline); set('outlineOffset', outlineOffset);
     if ('Image' in P) bgImage = this.drawImage(inst, P, e, set, r, bgImage);
@@ -1127,7 +1140,8 @@ export class Gui {
     if (stroke) { const T = en(stroke.StrokeSizingMode) === 'ScaledSize' ? stroke.Thickness * P.TextSize : stroke.Thickness; set('webkitTextStroke', `${T * 2}px ${css(stroke.Color, 1 - stroke.Transparency)}`); set('paintOrder', 'stroke fill'); }
     else set('webkitTextStroke', '');
     const ts = 1 - P.TextStrokeTransparency;
-    set('textShadow', ts > 0 && !stroke ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => `${x}px ${y}px 0 ${css(P.TextStrokeColor3, ts)}`).join(',') : '');
+    // (the old TextStroke's outline, then Text-mode UIShadows under it)
+    set('textShadow', [...(ts > 0 && !stroke ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => `${x}px ${y}px 0 ${css(P.TextStrokeColor3, ts)}`) : []), ...(e.textShadows || [])].join(','));
     // The text is one span, the element's first child (its GUI children and a TextBox's field follow it).
     if (!e.span) { e.span = document.createElement('span'); e.el.insertBefore(e.span, e.el.firstChild); }
     if (P.ContentText !== undefined && P.ContentText !== contentText(P.Text, P.RichText)) this.dm.syncContentText(inst); // (a place's own Text, not set through the DataModel)
@@ -1258,7 +1272,7 @@ export class Gui {
     // SurfaceGui (which its hit test leaves out) fires its own here.
     const own = () => { let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent; return !lc || lc.ClassName !== 'ScreenGui'; };
     el.addEventListener('pointerenter', ev => { e.hover = true; this.dirty = true; if (own()) fire('MouseEnter', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
-    el.addEventListener('pointerleave', ev => { e.hover = false; e.down = false; this.dirty = true; if (own()) fire('MouseLeave', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
+    el.addEventListener('pointerleave', ev => { if (e.down && this.dm.hooks.inputActions) this.dm.hooks.inputActions.uiButton(inst, false); e.hover = false; e.down = false; this.dirty = true; if (own()) fire('MouseLeave', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
     // Interactable false: no presses or clicks (GuiObject.Interactable). The right button: MouseButton2Down / Up, and
     // MouseButton2Click and SecondaryActivated for a press and release inside; the page's own menu stays shut.
     const can = () => inst.props.Interactable !== false;
@@ -1268,6 +1282,7 @@ export class Gui {
       if (!can()) return;
       if (ev.button === 2) { e.down2 = true; fire('MouseButton2Down', [Math.round(ev.clientX), Math.round(ev.clientY)]); return; }
       e.down = true; e.hover = true; fire('MouseButton1Down');
+      if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.uiButton(inst, true); // (an InputBinding's UIButton: web/inputactions.js)
     });
     el.addEventListener('pointerup', ev => {
       ev.stopPropagation();
@@ -1282,6 +1297,7 @@ export class Gui {
         return;
       }
       const was = e.down; e.down = false;
+      if (was && this.dm.hooks.inputActions) this.dm.hooks.inputActions.uiButton(inst, false);
       if (ev.pointerType !== 'mouse') e.hover = false;
       if (!can()) return;
       if (inside) fire('MouseButton1Up');

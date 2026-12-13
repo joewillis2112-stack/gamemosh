@@ -156,6 +156,8 @@ export class World {
       dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
       dm.hooks.meshTriangles = url => this.meshTriangles(url); // AssetService:CreateEditableMeshAsync from a mesh file
       dm.hooks.imagePixels = url => this.imagePixels(url); // AssetService:CreateEditableImageAsync from an image
+      // ContentProvider:PreloadAsync's fetches: a file the page can get (Roblox's own ids can't be fetched: the asset gate).
+      dm.hooks.fetchAsset = url => /^rbx/i.test(url) ? Promise.resolve(false) : fetch(this.resolveUrl(url)).then(r => r.ok, () => false);
     }
     this.unwatch = dm.watch((inst, key) => {
       if (key === 'Pixels') { if (this.imageUsers.has(inst)) this.imagesDirty.add(inst); return; }
