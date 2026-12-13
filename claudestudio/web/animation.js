@@ -8,6 +8,7 @@
 // Engine-free: the renderer asks `animatedJoints(animator)` for the offsets.
 import { CF } from './cframe.js';
 import { ease } from './tween.js';
+import { floatAt, rotationAt, eulerCF } from './curves.js';
 
 const IDENTITY = new CF();
 
@@ -36,6 +37,49 @@ export function compileSequence(ks) {
     walk(kf);
   }
   return { length, loop: ks.props.Loop, priority: ks.props.Priority, joints, names, markers };
+}
+
+/** A CurveAnimation read into the same plain data as compileSequence's: each joint Folder's Position (Vector3Curve) and
+ *  Rotation (EulerRotationCurve or RotationCurve) sampled at their keys' times and 60 times a second between, played
+ *  linearly between samples; each MarkerCurve's markers under the curve's name. OURS: a Constant step takes a sixtieth
+ *  of a second; FaceControls channels aren't read. */
+export function compileCurveAnimation(clip) {
+  const joints = new Map(), markers = [], found = [];
+  const keysOf = c => (c && c.curveKeys) || [];
+  const child = (p, name, classes) => p.children.find(c => c.props.Name === name && classes.includes(c.ClassName));
+  const channels = c => c ? ['X', 'Y', 'Z'].map(n => c.children.find(x => x.ClassName === 'FloatCurve' && x.props.Name === n)) : [];
+  let length = 0;
+  const walk = p => {
+    for (const f of p.children) {
+      if (f.ClassName === 'MarkerCurve') { for (const m of f.markers || []) markers.push({ t: m.t, name: f.props.Name, value: m.value }); continue; }
+      if (f.ClassName !== 'Folder') continue;
+      const pos = child(f, 'Position', ['Vector3Curve']), rot = child(f, 'Rotation', ['EulerRotationCurve', 'RotationCurve']);
+      const pc = channels(pos), ec = rot && rot.ClassName === 'EulerRotationCurve' ? channels(rot) : [];
+      const times = new Set();
+      for (const c of [...pc, ...ec]) for (const k of keysOf(c)) times.add(k.t);
+      if (rot && rot.ClassName === 'RotationCurve') for (const k of keysOf(rot)) times.add(k.t);
+      if (times.size) {
+        const order = rot && rot.props.RotationOrder ? (rot.props.RotationOrder.name || rot.props.RotationOrder) : 'XYZ';
+        const sample = (cs, t) => [0, 1, 2].map(i => (cs[i] ? floatAt(keysOf(cs[i]), t) : null) ?? 0);
+        const at = t => {
+          const p3 = sample(pc, t), r = !rot ? IDENTITY : rot.ClassName === 'RotationCurve' ? rotationAt(keysOf(rot), t) : eulerCF(...sample(ec, t), order);
+          return new CF([p3[0], p3[1], p3[2], ...r.m.slice(3)]);
+        };
+        found.push([f.props.Name, at, times]);
+        for (const t of times) length = Math.max(length, t);
+      }
+      walk(f);
+    }
+  };
+  walk(clip);
+  for (const m of markers) length = Math.max(length, m.t);
+  markers.sort((a, b) => a.t - b.t);
+  for (const [name, at, times] of found) {
+    const ts = new Set(times);
+    for (let i = 0; i / 60 < length; i++) ts.add(i / 60);
+    joints.set(name, [...ts].sort((a, b) => a - b).map(t => ({ t, cf: at(t), w: 1, style: 'Linear', dir: 'In' })));
+  }
+  return { length, loop: clip.props.Loop, priority: clip.props.Priority, joints, names: [], markers };
 }
 
 // Roblox's legacy pose styles (Cubic, Elastic, Bounce) run In and Out the other

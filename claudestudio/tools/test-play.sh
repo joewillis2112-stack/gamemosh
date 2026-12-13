@@ -247,6 +247,7 @@ timeout 600 node test/guinotifications.test.mjs | tail -1 | grep -q PASS && echo
 timeout 600 node test/inputactions.test.mjs | tail -1 | grep -q PASS && echo "Input Action System test PASS" || { echo "FAILED: Input Action System test"; fail=1; }
 timeout 600 node test/handles.test.mjs | tail -1 | grep -q PASS && echo "Axes, Faces and Handles test PASS" || { echo "FAILED: Axes, Faces and Handles test"; fail=1; }
 timeout 600 node test/encoding.test.mjs | tail -1 | grep -q PASS && echo "EncodingService test PASS" || { echo "FAILED: EncodingService test"; fail=1; }
+timeout 600 node test/curves.test.mjs | tail -1 | grep -q PASS && echo "animation curves test PASS" || { echo "FAILED: animation curves test"; fail=1; }
 timeout 600 node test/services20.test.mjs | tail -1 | grep -q PASS && echo "capture, notification and camera services test PASS" || { echo "FAILED: capture, notification and camera services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }

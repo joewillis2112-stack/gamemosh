@@ -862,6 +862,54 @@ function lib.methods.PreloadAsync(self, list, callback)
   if conn then conn:Disconnect() end
 end
 
+-- The curve key methods (classes/FloatCurve.yaml, RotationCurve.yaml, ValueCurve.yaml): keys are Luau datatypes
+-- (lib_raycast.h), kept by the engine as plain values (web/datamodel.js __CurveKeyAt, __CurveInsert, __CurveSet).
+local KEY_TYPE = { FloatCurve = "FloatCurveKey", RotationCurve = "RotationCurveKey", ValueCurve = "ValueCurveKey" }
+local function keyTypeOf(self, name)
+  local kt = typeof(self) == "Instance" and KEY_TYPE[self.ClassName]
+  if not kt then error(name .. " is not a valid member of " .. (typeof(self) == "Instance" and self.ClassName or typeof(self)), 3) end
+  return kt
+end
+local function keyParts(k, kt, name)
+  if typeof(k) ~= kt then error(name .. ": expected a " .. kt .. ", got " .. typeof(k), 3) end
+  return k.Time, k.Value, k.Interpolation, k.LeftTangent or false, k.RightTangent or false
+end
+local function makeKey(kt, t, v, mode, lt, rt)
+  local m = Enum.KeyInterpolationMode[mode]
+  local k = (kt == "FloatCurveKey" and FloatCurveKey or kt == "RotationCurveKey" and RotationCurveKey or ValueCurveKey).new(t, v, m)
+  if type(lt) == "number" then k.LeftTangent = lt end
+  if type(rt) == "number" and m == Enum.KeyInterpolationMode.Cubic then k.RightTangent = rt end
+  return k
+end
+function lib.methods.GetKeyAtIndex(self, i)
+  local kt = keyTypeOf(self, "GetKeyAtIndex")
+  if type(i) ~= "number" then error("GetKeyAtIndex: index must be a number", 2) end
+  return makeKey(kt, self:__CurveKeyAt(i))
+end
+function lib.methods.GetKeys(self)
+  local kt = keyTypeOf(self, "GetKeys")
+  local out = {}
+  for i = 1, self.Length do out[i] = makeKey(kt, self:__CurveKeyAt(i)) end
+  return out
+end
+function lib.methods.InsertKey(self, key)
+  local kt = keyTypeOf(self, "InsertKey")
+  local added, at = self:__CurveInsert(keyParts(key, kt, "InsertKey"))
+  return { added, at }
+end
+function lib.methods.InsertKeyValue(self, time, value, interp)
+  member(self, "ValueCurve", "InsertKeyValue")
+  local added, at = self:__CurveInsert(keyParts(ValueCurveKey.new(time, value, interp), "ValueCurveKey", "InsertKeyValue"))
+  return { added, at }
+end
+function lib.methods.SetKeys(self, keys)
+  local kt = keyTypeOf(self, "SetKeys")
+  if type(keys) ~= "table" then error("SetKeys: keys must be an array", 2) end
+  local raw = {}
+  for i, k in ipairs(keys) do raw[i] = { keyParts(k, kt, "SetKeys") } end
+  return self:__CurveSet(raw)
+end
+
 -- CaptureService's callbacks (classes/CaptureService.yaml; the capturing is web/datamodel.js __CaptureShot and the rest,
 -- and web/runtime/captures.js): each call gets a token, and its callback runs when __CaptureDone carries that token.
 local function captureDone(self, token, f)

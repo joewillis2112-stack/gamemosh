@@ -324,6 +324,55 @@ CPMT.__tostring = function(self) local d = CPData[self] return "{" .. tostring(d
 CPMT.__eq = function(a, b) local x, y = CPData[a], CPData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
 lib.Path2DControlPoint = Path2DControlPoint
 
+-- FloatCurveKey, RotationCurveKey and ValueCurveKey (datatypes/FloatCurveKey.yaml, RotationCurveKey.yaml,
+-- ValueCurveKey.yaml): a curve's key: Time, Value (a number; a CFrame, whose rotation is used; any value),
+-- Interpolation (Enum.KeyInterpolationMode: new's default Cubic, a ValueCurveKey's Constant), LeftTangent and
+-- RightTangent (nil until set; "attempting to set a RightTangent value on a key that doesn't use the cubic interpolation
+-- mode will result in a runtime error", and it's cleared when the key stops being Cubic). Their fields can be set (OURS:
+-- Time and Value too); equal when all five are. They reach the engine as plain values (lib_callbacks.h's curve methods).
+local CurveKeyData = setmetatable({}, { __mode = "k" })
+local function curveKeyType(name, checkValue, defaultMode)
+  local MT = locked({ __type = name })
+  local T = {}
+  local function checkMode(v, lvl)
+    if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.KeyInterpolationMode then error(name .. ": Interpolation must be an Enum.KeyInterpolationMode", lvl + 1) end
+  end
+  function T.new(time, value, interp)
+    if type(time) ~= "number" then error("invalid argument #1 to 'new' (number expected, got " .. typeof(time) .. ")", 2) end
+    checkValue(value, 2)
+    if interp ~= nil then checkMode(interp, 2) end
+    local k = setmetatable({}, MT)
+    CurveKeyData[k] = { Time = time, Value = value, Interpolation = interp or Enum.KeyInterpolationMode[defaultMode] }
+    return k
+  end
+  MT.__index = function(self, k)
+    local d = CurveKeyData[self]
+    if k == "Time" or k == "Value" or k == "Interpolation" or k == "LeftTangent" or k == "RightTangent" then return d[k] end
+    error(tostring(k) .. " is not a valid member of " .. name, 2)
+  end
+  MT.__newindex = function(self, k, v)
+    local d = CurveKeyData[self]
+    if k == "Time" then if type(v) ~= "number" then error(name .. ": Time must be a number", 2) end
+    elseif k == "Value" then checkValue(v, 2)
+    elseif k == "Interpolation" then checkMode(v, 2) if v ~= Enum.KeyInterpolationMode.Cubic then d.RightTangent = nil end
+    elseif k == "LeftTangent" then if v ~= nil and type(v) ~= "number" then error(name .. ": LeftTangent must be a number", 2) end
+    elseif k == "RightTangent" then
+      if d.Interpolation ~= Enum.KeyInterpolationMode.Cubic then error(name .. ": RightTangent can only be set on a key whose Interpolation is Cubic", 2) end
+      if v ~= nil and type(v) ~= "number" then error(name .. ": RightTangent must be a number", 2) end
+    else error(tostring(k) .. " is not a valid member of " .. name, 2) end
+    d[k] = v
+  end
+  MT.__tostring = function(self) local d = CurveKeyData[self] return name .. "(" .. tostring(d.Time) .. ", " .. tostring(d.Value) .. ", " .. d.Interpolation.Name .. ")" end -- (OURS: the format)
+  MT.__eq = function(a, b)
+    local x, y = CurveKeyData[a], CurveKeyData[b]
+    return x ~= nil and y ~= nil and x.Time == y.Time and x.Value == y.Value and x.Interpolation == y.Interpolation and x.LeftTangent == y.LeftTangent and x.RightTangent == y.RightTangent
+  end
+  return T
+end
+lib.FloatCurveKey = curveKeyType("FloatCurveKey", function(v, lvl) if type(v) ~= "number" then error("FloatCurveKey: Value must be a number, got " .. typeof(v), lvl + 1) end end, "Cubic")
+lib.RotationCurveKey = curveKeyType("RotationCurveKey", function(v, lvl) if typeof(v) ~= "CFrame" then error("RotationCurveKey: Value must be a CFrame, got " .. typeof(v), lvl + 1) end end, "Cubic")
+lib.ValueCurveKey = curveKeyType("ValueCurveKey", function(v, lvl) if v == nil then error("ValueCurveKey: Value can't be nil", lvl + 1) end end, "Constant")
+
 -- SharedTable (datatypes/SharedTable.yaml): a table for Parallel Luau's Actors to share (one VM here, so shared by
 -- reference). Keys: strings, or whole numbers in [0, 2^32); values: booleans, numbers, vectors, strings, SharedTables
 -- or other datatypes (not tables or functions; SharedTable.new turns a table's tables into SharedTables). Distinct

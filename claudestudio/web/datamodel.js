@@ -6,7 +6,7 @@ import { CF } from './cframe.js';
 import { castRay } from './raycast.js';
 import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid } from './overlap.js';
 import { ease, lerpValue } from './tween.js';
-import { compileSequence, stepTracks, stopTrack, animatedJoints } from './animation.js';
+import { compileSequence, compileCurveAnimation, stepTracks, stopTrack, animatedJoints } from './animation.js';
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS, MATERIAL_INDEX } from './terrain/voxels.js';
 import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Terrain)
 import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
@@ -21,6 +21,7 @@ import { PixelImage, MAX_SIZE as IMAGE_MAX } from './editable/image.js';
 import { EditMesh } from './editable/mesh.js';
 import { zstdCompress, zstdDecompress, zstdContentSize } from './codec/zstd.js';
 import { HASHES } from './codec/hash.js';
+import { MODES, insertKey, sortedKeys, keyIndicesAt, floatAt, rotationAt, valueAt, eulerCF } from './curves.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29, AXES: 30, FACES: 31 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
@@ -172,6 +173,8 @@ export const ENUMS = {
   HashAlgorithm: { Blake2b: 0, Blake3: 1, Md5: 2, Sha1: 3, Sha256: 4 },
   CompressionAlgorithm: { Zstd: 0 },
   CaptureType: { Screenshot: 1, Video: 2 },
+  KeyInterpolationMode: { Constant: 0, Linear: 1, Cubic: 2 },
+  CompositeValueCurveType: { ColorRGB: 0, ColorHSV: 1, NumberRange: 2, Rect: 3, UDim: 4, UDim2: 5, Vector2: 6, Vector3: 7 },
   ConfigSnapshotErrorState: { None: 0, LoadFailed: 1 },
   ScreenshotCaptureResult: { Success: 0, OtherError: 1, NoDeviceSupport: 2, NoSpaceOnDevice: 3 },
   UICaptureMode: { All: 0, None: 1 },
@@ -4013,6 +4016,139 @@ defineClass('Animation', 'Instance', { props: { AnimationId: ['string', ''] } })
 // Roblox registers a sequence as a temporary id (for testing in Studio); here
 // that is the way to play one, as is "studio://" plus its full name
 // ("studio://ServerStorage.RBX_ANIMSAVES.Rig.Wave"). UNSURE: the id's form.
+// Animation curves (web/curves.js samples them; classes/FloatCurve.yaml and the rest). A curve's keys live on the instance
+// (inst.curveKeys: { t, v, mode, lt, rt }; place files keep them; Clone copies them); the key datatypes
+// (FloatCurveKey, RotationCurveKey, ValueCurveKey) are written in Luau, and InsertKey, GetKeyAtIndex, GetKeys, SetKeys and
+// InsertKeyValue there too (luau/lib_callbacks.h), over __CurveKeyAt, __CurveInsert and __CurveSet below.
+// - FloatCurve, RotationCurve, ValueCurve: Length; GetKeyIndicesAtTime; GetValueAtTime (nil when empty; a rotation
+//   curve's identity); RemoveKeyAtIndex(start, count = 1) gives how many went. A ValueCurve's keys all hold one type
+//   ("attempting to insert a key whose value type differs ... produces an error"); ValueType names it ("Nil" when empty).
+// - Vector3Curve and EulerRotationCurve: X(), Y(), Z() are their first FloatCurve children of those names, made when
+//   missing; GetValueAtTime / GetAnglesAtTime sample all three (nil for an empty or missing one; OURS: a missing one is
+//   not made by sampling); GetRotationAtTime composes them in RotationOrder (empty ones as 0; angles in radians, UNSURE).
+// - CompositeValueCurve: GetComponentCurves (the type's named FloatCurves, made when missing), GetValueAtTime (missing
+//   ones as 0).
+// - MarkerCurve: markers in time order (64 printable characters at most); InsertMarkerAtTime replaces one at the same time.
+const CURVE_DATA = { FloatCurve: 'Float', RotationCurve: 'Rotation', ValueCurve: 'Value' };
+export const curveKeysOf = inst => inst.curveKeys || (inst.curveKeys = []);
+const curveTime = (t, m) => { if (typeof t !== 'number' || !Number.isFinite(t)) throw new Error(`${m}: time must be a number`); return t; };
+function curveKey(self, t, v, mode, lt, rt, m) {
+  const kind = CURVE_DATA[self.ClassName];
+  curveTime(t, m);
+  if (kind === 'Float' && typeof v !== 'number') throw new Error(`${m}: a FloatCurveKey's value must be a number`);
+  if (kind === 'Rotation' && !(v instanceof CF)) throw new Error(`${m}: a RotationCurveKey's value must be a CFrame`);
+  const md = enumName(mode);
+  return { t, v, mode: MODES.includes(md) ? md : kind === 'Value' ? 'Constant' : 'Cubic', lt: typeof lt === 'number' ? lt : null, rt: typeof rt === 'number' ? rt : null };
+}
+const valueTypeOf = v => { const t = attributeType(v); return t === 'bool' ? 'boolean' : t && t.startsWith('Enum.') ? 'EnumItem' : t || (v == null ? 'Nil' : typeof v); };
+function checkValueKey(self, key, m) {
+  const keys = curveKeysOf(self);
+  if (key.v == null) throw new Error(`${m}: a ValueCurveKey needs a value`);
+  const others = keys.filter(k => k.t !== key.t);
+  if (others.length && valueTypeOf(others[0].v) !== valueTypeOf(key.v)) throw new Error(`${m}: this curve holds ${valueTypeOf(others[0].v)} values, not ${valueTypeOf(key.v)}`);
+}
+function removeKeys(list, start, count) {
+  const i = Math.trunc(+start), n = count == null ? 1 : Math.trunc(+count);
+  if (!(i >= 1) || !(n >= 0)) return 0;
+  return list.splice(i - 1, n).length;
+}
+const keyCurveMethods = {
+  GetKeyIndicesAtTime(self, t) { return [keyIndicesAt(curveKeysOf(self), curveTime(t, 'GetKeyIndicesAtTime'))]; },
+  RemoveKeyAtIndex(self, start, count) { return [removeKeys(curveKeysOf(self), start, count)]; },
+  // (the Luau key methods' engine side)
+  __CurveKeyAt(self, i) {
+    const k = curveKeysOf(self)[Math.trunc(+i) - 1];
+    if (!k || i !== Math.trunc(i)) throw new Error(`GetKeyAtIndex: index ${i} is out of range`);
+    return [k.t, k.v, k.mode, k.lt, k.rt];
+  },
+  __CurveInsert(self, t, v, mode, lt, rt) {
+    const key = curveKey(self, t, v, mode, lt, rt, 'InsertKey');
+    if (self.ClassName === 'ValueCurve') checkValueKey(self, key, 'InsertKey');
+    const [added, at] = insertKey(curveKeysOf(self), key);
+    return [added, at];
+  },
+  __CurveSet(self, list) {
+    const keys = sortedKeys((list instanceof LuaTable ? list.entries.map(([, v]) => v) : list).map(e => { const a = e instanceof LuaTable ? e.entries.map(([, v]) => v) : e; return curveKey(self, a[0], a[1], a[2], a[3], a[4], 'SetKeys'); }));
+    if (self.ClassName === 'ValueCurve' && keys.some(k => valueTypeOf(k.v) !== valueTypeOf(keys[0].v))) throw new Error('SetKeys: a ValueCurve\'s keys must all hold one type');
+    self.curveKeys = keys;
+    return [keys.length];
+  },
+};
+defineClass('FloatCurve', 'Instance', { props: { Length: ['number', 0] }, methods: { ...keyCurveMethods, GetValueAtTime(self, t) { return [floatAt(curveKeysOf(self), curveTime(t, 'GetValueAtTime'))]; }, InsertKey() { return []; }, GetKeyAtIndex() { return []; }, GetKeys() { return []; }, SetKeys() { return []; } } });
+defineClass('RotationCurve', 'Instance', { props: { Length: ['number', 0] }, methods: { ...keyCurveMethods, GetValueAtTime(self, t) { return [rotationAt(curveKeysOf(self), curveTime(t, 'GetValueAtTime'))]; }, InsertKey() { return []; }, GetKeyAtIndex() { return []; }, GetKeys() { return []; }, SetKeys() { return []; } } });
+defineClass('ValueCurve', 'Instance', { props: { Length: ['number', 0], ValueType: ['string', 'Nil'] }, methods: { ...keyCurveMethods, GetValueAtTime(self, t) { return [valueAt(curveKeysOf(self), curveTime(t, 'GetValueAtTime'))]; }, InsertKey() { return []; }, InsertKeyValue() { return []; }, GetKeyAtIndex() { return []; }, GetKeys() { return []; }, SetKeys() { return []; } } });
+// A named FloatCurve child (the first), made when missing.
+function channel(self, name, make = true) {
+  let c = self.children.find(x => x.ClassName === 'FloatCurve' && x.props.Name === name);
+  if (!c && make) { c = new Instance(self.dm, 'FloatCurve'); c.props.Name = name; self.dm.setParent(c, self); }
+  return c || null;
+}
+const sampleChannel = (self, name, t) => { const c = channel(self, name, false); return c ? floatAt(curveKeysOf(c), t) : null; };
+const xyzMethods = { X(self) { return [channel(self, 'X')]; }, Y(self) { return [channel(self, 'Y')]; }, Z(self) { return [channel(self, 'Z')]; } };
+defineClass('Vector3Curve', 'Instance', { methods: { ...xyzMethods, GetValueAtTime(self, t) { curveTime(t, 'GetValueAtTime'); return [['X', 'Y', 'Z'].map(n => sampleChannel(self, n, t))]; } } });
+defineClass('EulerRotationCurve', 'Instance', {
+  props: { RotationOrder: ['Enum.RotationOrder', 'XYZ'] },
+  methods: {
+    ...xyzMethods,
+    GetAnglesAtTime(self, t) { curveTime(t, 'GetAnglesAtTime'); return [['X', 'Y', 'Z'].map(n => sampleChannel(self, n, t))]; },
+    GetRotationAtTime(self, t) { curveTime(t, 'GetRotationAtTime'); const [x, y, z] = ['X', 'Y', 'Z'].map(n => sampleChannel(self, n, t) ?? 0); return [eulerCF(x, y, z, enumName(self.props.RotationOrder))]; },
+  },
+});
+const COMPOSITE = { ColorRGB: ['R', 'G', 'B'], ColorHSV: ['H', 'S', 'V'], NumberRange: ['Min', 'Max'], Rect: ['MinX', 'MaxX', 'MinY', 'MaxY'], UDim: ['Scale', 'Offset'], UDim2: ['ScaleX', 'OffsetX', 'ScaleY', 'OffsetY'], Vector2: ['X', 'Y'], Vector3: ['X', 'Y', 'Z'] };
+function compositeValue(type, v) {
+  if (type === 'ColorRGB') return new C3(v[0], v[1], v[2]);
+  if (type === 'ColorHSV') { const [h, s, val] = v, i = Math.floor(((h % 1) + 1) % 1 * 6), f = ((h % 1) + 1) % 1 * 6 - i, p = val * (1 - s), q = val * (1 - f * s), u = val * (1 - (1 - f) * s); const [r, g, b] = [[val, u, p], [q, val, p], [p, val, u], [p, q, val], [u, p, val], [val, p, q]][i % 6]; return new C3(r, g, b); }
+  if (type === 'NumberRange') return new NumberRange(Math.min(v[0], v[1]), Math.max(v[0], v[1]));
+  if (type === 'Rect') return new Rect(v[0], v[2], v[1], v[3]);
+  if (type === 'UDim') return new UDim(v[0], v[1]);
+  if (type === 'UDim2') return new UDim2(v[0], v[1], v[2], v[3]);
+  if (type === 'Vector2') return new V2(v[0], v[1]);
+  return new V3(v[0], v[1], v[2]);
+}
+defineClass('CompositeValueCurve', 'Instance', {
+  props: { CurveType: ['Enum.CompositeValueCurveType', 'Vector3'] },
+  methods: {
+    GetComponentCurves(self) { return [COMPOSITE[enumName(self.props.CurveType)].map(n => channel(self, n))]; },
+    GetValueAtTime(self, t) { curveTime(t, 'GetValueAtTime'); const type = enumName(self.props.CurveType); return [compositeValue(type, COMPOSITE[type].map(n => sampleChannel(self, n, t) ?? 0))]; },
+  },
+});
+export const markersOf = inst => inst.markers || (inst.markers = []);
+const markerTable = m => new LuaTable([['Time', m.t], ['Value', m.value]]);
+defineClass('MarkerCurve', 'Instance', {
+  props: { Length: ['number', 0] },
+  methods: {
+    GetMarkers(self) { return [markersOf(self).map(markerTable)]; },
+    GetMarkerAtIndex(self, i) { const m = markersOf(self)[Math.trunc(+i) - 1]; if (!m) throw new Error(`GetMarkerAtIndex: index ${i} is out of range`); return [markerTable(m)]; },
+    InsertMarkerAtTime(self, t, marker) {
+      curveTime(t, 'InsertMarkerAtTime');
+      const v = String(marker ?? '');
+      if (v.length > 64 || /[^\x20-\x7e]/.test(v)) throw new Error('InsertMarkerAtTime: a marker is at most 64 printable characters');
+      const [added, at] = insertKey(markersOf(self), { t, value: v });
+      return [[added, at]];
+    },
+    RemoveMarkerAtIndex(self, start, count) { return [removeKeys(markersOf(self), start, count)]; },
+  },
+});
+// CurveAnimation (classes/CurveAnimation.yaml): an AnimationClip of curves: a Folder per joint (nested as the rig's joints
+// are), each with a Position Vector3Curve and a Rotation EulerRotationCurve or RotationCurve; MarkerCurves for markers.
+// Played by an Animator (web/animation.js compileCurveAnimation) once registered (AnimationClipProvider, below) or named
+// by a studio:// id. OURS: FaceControls channels aren't animated.
+defineClass('CurveAnimation', 'AnimationClip', {});
+// AnimationClipProvider (classes/AnimationClipProvider.yaml): RegisterAnimationClip(clip) gives a temporary id an
+// Animation can play; RegisterActiveAnimationClip the same (OURS: a track reads the clip when it's loaded, so later edits
+// show from the next LoadAnimation); GetAnimationClipAsync(id) a copy of the clip an id names.
+defineClass('AnimationClipProvider', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    RegisterAnimationClip(self, clip) { return [self.dm.registerSequence(clip, true)]; },
+    RegisterActiveAnimationClip(self, clip) { return [self.dm.registerSequence(clip, true)]; },
+    GetAnimationClipAsync(self, id) {
+      const c = self.dm.sequenceOf(String(id ?? ''));
+      if (!c) throw new Error(`GetAnimationClipAsync: no animation found for ${id}`);
+      return self.dm.defer(self, [self.dm.clone(c)]);
+    },
+  },
+});
 defineClass('KeyframeSequenceProvider', 'Instance', {
   creatable: false, service: true,
   methods: {
@@ -4918,7 +5054,7 @@ defineClass('ScreenshotCapture', 'Capture', { creatable: false });
 defineClass('VideoCapture', 'Capture', { creatable: false, props: { TimeLength: ['number', 0] } });
 // A capture the device made ({ url, mime, w, h, seconds }): its temporary id, and the Capture object when asked for.
 function keepCapture(dm, type, shot, object) {
-  const id = `rbxtemp://${(dm.captureSeq = (dm.captureSeq || 0) + 1)}`;
+  const id = 'rbxtemp://' + dm.nextSequence++; // (one counter for every temporary id: registered animations' too)
   (dm.captures || (dm.captures = new Map())).set(id, { type, ...shot });
   if (!object) return id;
   const c = new Instance(dm, type === 'Video' ? 'VideoCapture' : 'ScreenshotCapture');
@@ -6349,7 +6485,10 @@ export class DataModel {
       const S = inst.props.Size;
       inst.props.ResizeableFaces = new FacesV(inst.ClassName !== 'TrussPart' ? 63 : S.x > S.y && S.x >= S.z ? FACE_BITS.Right | FACE_BITS.Left : S.z > S.y && S.z > S.x ? FACE_BITS.Back | FACE_BITS.Front : FACE_BITS.Top | FACE_BITS.Bottom);
     }
-    if (key === 'Length' && isA(inst.ClassName, 'AnimationClip')) inst.props.Length = Math.max(0, ...inst.children.filter(c => c.ClassName === 'Keyframe').map(k => +k.props.Time || 0));
+    if (key === 'Length' && isA(inst.ClassName, 'AnimationClip')) inst.props.Length = inst.ClassName === 'CurveAnimation' ? compileCurveAnimation(inst).length : Math.max(0, ...inst.children.filter(c => c.ClassName === 'Keyframe').map(k => +k.props.Time || 0));
+    if (key === 'Length' && CURVE_DATA[inst.ClassName]) inst.props.Length = curveKeysOf(inst).length;
+    if (key === 'Length' && inst.ClassName === 'MarkerCurve') inst.props.Length = markersOf(inst).length;
+    if (key === 'ValueType' && inst.ClassName === 'ValueCurve') { const k = curveKeysOf(inst); inst.props.ValueType = k.length ? valueTypeOf(k[0].v) : 'Nil'; }
     if (inst.ClassName === 'RunService' && key === 'FrameNumber') inst.props.FrameNumber = this.frames || 0;
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (massless(q, a) ? 0 : partMass(q)), 0) : partMass(inst); }
   }
@@ -6400,20 +6539,20 @@ export class DataModel {
     tw.goals.forEach(([k, to], i) => this.set(inst, k, lerpValue(tw.from[i], to, alpha >= 1 ? 1 : alpha <= 0 ? 0 : e)));
   }
   // ---- animation (Animator, AnimationTrack; the maths is in animation.js)
-  registerSequence(ks) {
-    if (!(ks instanceof Instance) || ks.ClassName !== 'KeyframeSequence') throw new Error('Unable to cast value to KeyframeSequence');
+  registerSequence(ks, anyClip = false) {
+    if (!(ks instanceof Instance) || !(anyClip ? isA(ks.ClassName, 'AnimationClip') : ks.ClassName === 'KeyframeSequence')) throw new Error(`Unable to cast value to ${anyClip ? 'AnimationClip' : 'KeyframeSequence'}`);
     const id = 'rbxtemp://' + this.nextSequence++;
     this.sequences.set(id, ks);
     return id;
   }
-  // The KeyframeSequence an AnimationId names (registered, or studio:// and a full name), or null.
+  // The KeyframeSequence or CurveAnimation an AnimationId names (registered, or studio:// and a full name), or null.
   sequenceOf(id) {
     if (this.sequences.has(id)) return this.sequences.get(id);
     const m = /^studio:\/\/(.+)$/.exec(id || '');
     if (!m) return null;
     let at = this.game;
     for (const name of m[1].split('.')) at = at && (at === this.game && CLASSES[name] && CLASSES[name].service ? this.service(name) : at.children.find(c => c.props.Name === name));
-    return at && at.ClassName === 'KeyframeSequence' ? at : null;
+    return at && (at.ClassName === 'KeyframeSequence' || at.ClassName === 'CurveAnimation') ? at : null;
   }
   animatorOf(hum) {
     let a = hum.children.find(c => c.ClassName === 'Animator');
@@ -6427,7 +6566,7 @@ export class DataModel {
     const tr = new Instance(this, 'AnimationTrack');
     tr.props.Name = anim.props.Name;
     tr.props.Animation = anim;
-    tr.seq = ks ? compileSequence(ks) : null;
+    tr.seq = ks ? (ks.ClassName === 'CurveAnimation' ? compileCurveAnimation(ks) : compileSequence(ks)) : null;
     tr.props.Length = tr.seq ? tr.seq.length : 0;
     tr.props.Looped = tr.seq ? !!tr.seq.loop : false;
     tr.props.Priority = tr.seq ? tr.seq.priority : 'Action';
@@ -6497,6 +6636,8 @@ export class DataModel {
       for (const m of ['styleProps', 'transitions', 'conditions']) if (i[m]) c[m] = new Map(i[m]); // (a StyleRule's properties and transitions, a StyleQuery's conditions)
       if (i.attributes) c.attributes = new Map(i.attributes);
       if (i.path2d) c.path2d = i.path2d.map(cp => cp.slice()); // (a Path2D's control points)
+      if (i.curveKeys) c.curveKeys = i.curveKeys.map(k => ({ ...k })); // (a curve's keys, a MarkerCurve's markers)
+      if (i.markers) c.markers = i.markers.map(m => ({ ...m }));
       if (i.tags) for (const t of i.tags) this.addTag(c, t); // (outside the DataModel: no signals yet)
       map.set(i, c);
       for (const ch of i.children) if (ch.props.Archivable) { const cc = copy(ch); cc.parent = c; c.children.push(cc); }
@@ -7021,7 +7162,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 const STUDIO_ONLY = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
-for (const k of ['ConfigSnapshot.Error', 'ConfigSnapshot.Outdated', 'Capture.CaptureTime', 'Capture.CaptureType', 'Capture.FilePathString', 'Capture.LocalId', 'Capture.SourcePlaceId', 'Capture.SourceUniverseId', 'VideoCapture.TimeLength', 'Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
+for (const k of ['FloatCurve.Length', 'RotationCurve.Length', 'ValueCurve.Length', 'ValueCurve.ValueType', 'MarkerCurve.Length', 'ConfigSnapshot.Error', 'ConfigSnapshot.Outdated', 'Capture.CaptureTime', 'Capture.CaptureType', 'Capture.FilePathString', 'Capture.LocalId', 'Capture.SourcePlaceId', 'Capture.SourceUniverseId', 'VideoCapture.TimeLength', 'Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host

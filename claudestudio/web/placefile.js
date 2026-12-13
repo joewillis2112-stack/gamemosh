@@ -96,6 +96,9 @@ function extras(inst, n) {
   // A StyleRule's properties and transitions, a StyleQuery's conditions (web/uistyles.js): [name, type, value], as attributes.
   for (const m of ['styleProps', 'conditions']) if (inst[m] && inst[m].size) n[m] = [...inst[m]].map(([k, v]) => { const ty = attributeType(v); return [k, ty, ty ? encode(ty, v, new Map()) : null]; }).filter(x => x[1]);
   if (inst.transitions && inst.transitions.size) n.transitions = [...inst.transitions].map(([k, v]) => [k, v instanceof TweenInfo ? [v.time, v.style, v.dir, v.delay] : String(v)]);
+  // A curve's keys ([time, type, value, mode, left tangent, right tangent]) and a MarkerCurve's markers ([time, string]).
+  if (inst.curveKeys && inst.curveKeys.length) n.curveKeys = inst.curveKeys.map(k => { const ty = attributeType(k.v); return ty ? [k.t, ty, ty.startsWith('Enum.') ? k.v.name : encode(ty, k.v, new Map()), k.mode, k.lt, k.rt] : null; }).filter(Boolean);
+  if (inst.markers && inst.markers.length) n.markers = inst.markers.map(m => [m.t, m.value]);
   return n;
 }
 function loadExtras(dm, inst, n) {
@@ -114,6 +117,13 @@ function loadExtras(dm, inst, n) {
   }
   for (const [k, v] of n.transitions || []) (inst.transitions || (inst.transitions = new Map())).set(k, Array.isArray(v) ? new TweenInfo(v[0], v[1], v[2], 0, false, v[3]) : String(v));
   if (Array.isArray(n.path2d)) inst.path2d = n.path2d.map(cp => cp.map(u => new UDim2(...u)));
+  if (Array.isArray(n.curveKeys)) inst.curveKeys = n.curveKeys.map(([t, ty, v, mode, lt, rt]) => {
+    try {
+      const val = ty.startsWith('Enum.') ? (ENUMS[ty.slice(5)] && v in ENUMS[ty.slice(5)] ? new EnumItem(ty.slice(5), v, ENUMS[ty.slice(5)][v]) : null) : decode(ty, v);
+      return val == null ? null : { t: +t, v: val, mode: ['Constant', 'Linear', 'Cubic'].includes(mode) ? mode : 'Cubic', lt: typeof lt === 'number' ? lt : null, rt: typeof rt === 'number' ? rt : null };
+    } catch { return null; } // (a value the type refuses is left out)
+  }).filter(Boolean).sort((a, b) => a.t - b.t);
+  if (Array.isArray(n.markers)) inst.markers = n.markers.map(([t, value]) => ({ t: +t, value: String(value) })).sort((a, b) => a.t - b.t);
 }
 
 /** The place file (a JSON-ready object) for a DataModel. */

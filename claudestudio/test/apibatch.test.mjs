@@ -371,12 +371,12 @@ print("pred", before, rs:GetPredictionStatus(p).Name, rs:IsResimulating(), typeo
 frame(1);
 check(said('pred')[0] === 'Authoritative None false RBXScriptSignal RBXScriptSignal false', `RunService prediction: Authoritative, None when Off, never resimulating; the events exist (${said('pred')[0]})`);
 // A method written in Luau (lib.methods) stands in for every class's method of that name (luau/binding.cpp): a name two
-// engine classes both have needs handling there. Known: UpdateAsync (one Luau method serves all three), SetPosition, and DragDetector's and UIDragDetector's SetDragStyleFunction and AddConstraintFunction (each branches on the class).
+// engine classes both have needs handling there. Known: UpdateAsync (one Luau method serves all three), SetPosition, and DragDetector's and UIDragDetector's SetDragStyleFunction and AddConstraintFunction, and the curves' InsertKey, GetKeyAtIndex, GetKeys and SetKeys (each branches on the class).
 {
   const src = ['lib_callbacks.h', 'lib_chat.h'].map(f => fs.readFileSync(new URL('../luau/' + f, import.meta.url), 'utf8')).join('\n');
   const names = new Set([...src.matchAll(/lib\.methods\.([A-Za-z_]+)/g)].map(m => m[1])), owners = new Map();
   for (const c of allClasses()) for (const m of membersOf(c.name).methods) if (m.owner === c.name && names.has(m.name)) owners.set(m.name, [...(owners.get(m.name) || []), c.name]);
-  const clash = [...owners].filter(([n, cs]) => cs.length > 1 && n !== 'UpdateAsync' && n !== 'SetPosition' && n !== 'SetDragStyleFunction' && n !== 'AddConstraintFunction').map(([n, cs]) => n + ': ' + cs.join(', '));
+  const clash = [...owners].filter(([n, cs]) => cs.length > 1 && !['UpdateAsync', 'SetPosition', 'SetDragStyleFunction', 'AddConstraintFunction', 'InsertKey', 'GetKeyAtIndex', 'GetKeys', 'SetKeys'].includes(n)).map(([n, cs]) => n + ': ' + cs.join(', '));
   check(!clash.length, `no Luau-written method shares its name with another class's engine method (${clash.join('; ')})`);
 }
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops|^ERR Missed Bo$/.test(l));
