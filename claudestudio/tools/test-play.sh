@@ -144,6 +144,8 @@ run --phone --place places/gradient-lab.luau --scenario test/scenarios/gui-gradi
 run --place places/uistyles-lab.luau --scenario test/scenarios/gui-uistyles.mjs
 run --phone --place places/uistyles-lab.luau --scenario test/scenarios/gui-uistyles.mjs
 run --scenario test/scenarios/gui-shadow.mjs
+run --scenario test/scenarios/gui-uidrag.mjs
+run --scenario test/scenarios/handles.mjs
 run --scenario test/scenarios/editableimage.mjs
 run --phone --scenario test/scenarios/editableimage.mjs
 run --scenario test/scenarios/editablemesh.mjs
@@ -242,6 +244,7 @@ timeout 600 node test/bodyparts.test.mjs | tail -1 | grep -q PASS && echo "Repla
 timeout 600 node test/contentprovider.test.mjs | tail -1 | grep -q PASS && echo "ContentProvider test PASS" || { echo "FAILED: ContentProvider test"; fail=1; }
 timeout 600 node test/guinotifications.test.mjs | tail -1 | grep -q PASS && echo "GuiService notifications test PASS" || { echo "FAILED: GuiService notifications test"; fail=1; }
 timeout 600 node test/inputactions.test.mjs | tail -1 | grep -q PASS && echo "Input Action System test PASS" || { echo "FAILED: Input Action System test"; fail=1; }
+timeout 600 node test/handles.test.mjs | tail -1 | grep -q PASS && echo "Axes, Faces and Handles test PASS" || { echo "FAILED: Axes, Faces and Handles test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }

@@ -20,7 +20,7 @@ import { StyleEngine, QUERY_CONDITIONS } from './uistyles.js';
 import { PixelImage, MAX_SIZE as IMAGE_MAX } from './editable/image.js';
 import { EditMesh } from './editable/mesh.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29, AXES: 30, FACES: 31 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -79,6 +79,11 @@ export class RayV {
 }
 // A Luau buffer, copied across the binding both ways (luau/binding.cpp T_BUFFER): its bytes.
 export class BufferV { constructor(bytes) { this.bytes = bytes; } }
+// Axes and Faces (datatypes/Axes.yaml, Faces.yaml; the Luau side is luau/int16_types.h): which axes or faces, as a bitmask
+// (X 1, Y 2, Z 4; Right 1, Top 2, Back 4, Left 8, Bottom 16, Front 32, NormalId's order).
+export const FACE_BITS = { Right: 1, Top: 2, Back: 4, Left: 8, Bottom: 16, Front: 32 };
+export class AxesV { constructor(mask = 0) { this.mask = mask & 7; } has(a) { return !!(this.mask & { X: 1, Y: 2, Z: 4 }[a]); } equals(o) { return o instanceof AxesV && o.mask === this.mask; } }
+export class FacesV { constructor(mask = 0) { this.mask = mask & 63; } has(f) { return !!(this.mask & FACE_BITS[f]); } equals(o) { return o instanceof FacesV && o.mask === this.mask; } }
 // Content (datatypes/Content.yaml; written in Luau, luau/lib_raycast.h): a reference to an asset, by URI, or to an object
 // (fromObject), or none. The ...Content properties are views of their string properties (CONTENT_VIEWS, below).
 export class ContentV {
@@ -156,6 +161,9 @@ export const ENUMS = {
   CurrencyType: { Default: 0, Robux: 1, Tix: 2 },
   InfoType: { Asset: 0, Product: 1, GamePass: 2, Subscription: 3, Bundle: 4 },
   MarketplaceProductType: { AvatarAsset: 1, AvatarBundle: 2 },
+  HandlesStyle: { Resize: 0, Movement: 1 },
+  UIDragDetectorBoundingBehavior: { Automatic: 0, EntireObject: 1, HitPoint: 2 }, UIDragDetectorDragRelativity: { Absolute: 0, Relative: 1 }, UIDragDetectorDragSpace: { Parent: 0, LayerCollector: 1, Reference: 2 },
+  UIDragDetectorDragStyle: { TranslatePlane: 0, TranslateLine: 1, Rotate: 2, Scriptable: 3 }, UIDragDetectorResponseStyle: { Offset: 0, Scale: 1, CustomOffset: 2, CustomScale: 3 }, UIDragSpeedAxisMapping: { XY: 0, XX: 1, YY: 2 },
   InputActionType: { Bool: 0, Direction1D: 1, Direction2D: 2, Direction3D: 3, ViewportPosition: 4, CFrame: 5 }, InputBindingType: { Automatic: 0, Scriptable: 1 },
   AssetFetchStatus: { Success: 0, Failure: 1, None: 2, Loading: 3, TimedOut: 4 },
   NotificationButtonType: { Primary: 0, Secondary: 1 },
@@ -1456,6 +1464,34 @@ defineClass('UIComponent', 'UIBase', { creatable: false });
 defineClass('UIConstraint', 'UIComponent', { creatable: false });
 // UICorner (classes/UICorner.yaml): each corner's radius; CornerRadius "sets all four ... and reads from TopLeftRadius"
 // (DataModel.set, readout; not saved: placefile.js).
+// UIDragDetector (classes/UIDragDetector.yaml): makes its parent GuiObject draggable; runtime/uidragdetectors.js does the
+// dragging. SetDragStyleFunction and AddConstraintFunction are written in Luau (luau/lib_callbacks.h): with either set, a
+// drag's proposed motion goes there (__DragProposal) and comes back through __ApplyDrag.
+defineClass('UIDragDetector', 'UIComponent', {
+  props: {
+    ActivatedCursorIcon: ['string', ''], ActivatedCursorIconContent: ['Content', null], BoundingBehavior: ['Enum.UIDragDetectorBoundingBehavior', 'Automatic'], BoundingUI: ['Instance', null],
+    CursorIcon: ['string', ''], CursorIconContent: ['Content', null], DragAxis: ['Vector2', [1, 0]], DragRelativity: ['Enum.UIDragDetectorDragRelativity', 'Absolute'], DragRotation: ['number', 0],
+    DragSpace: ['Enum.UIDragDetectorDragSpace', 'Parent'], DragStyle: ['Enum.UIDragDetectorDragStyle', 'TranslatePlane'], DragUDim2: ['UDim2', [0, 0, 0, 0]], Enabled: ['bool', true],
+    MaxDragAngle: ['number', 0], MaxDragTranslation: ['UDim2', [0, 0, 0, 0]], MinDragAngle: ['number', 0], MinDragTranslation: ['UDim2', [0, 0, 0, 0]], ReferenceUIInstance: ['Instance', null],
+    ResponseStyle: ['Enum.UIDragDetectorResponseStyle', 'Offset'], SelectionModeDragSpeed: ['UDim2', [0, 300, 0, 300]], SelectionModeRotateSpeed: ['number', 90], UIDragSpeedAxisMapping: ['Enum.UIDragSpeedAxisMapping', 'XY'],
+  },
+  methods: {
+    // The reference element's Position and Rotation: ReferenceUIInstance's, else the dragged object's parent GuiObject's,
+    // else the dragged object's.
+    GetReferencePosition(self) { const r = uiDragReference(self); return [r ? r.props.Position : new UDim2()]; },
+    GetReferenceRotation(self) { const r = uiDragReference(self); return [r ? +r.props.Rotation || 0 : 0]; },
+    SetDragStyleFunction() { return []; }, AddConstraintFunction() { return [null]; }, // (stubs: luau/lib_callbacks.h)
+    __SetScripted(self, on) { self.scripted = !!on; return []; }, // (a style or constraint function is set: proposals go to Luau)
+    __ApplyDrag(self, pos, rot, rel, space) { if (self.dm.hooks.uiDrag) self.dm.hooks.uiDrag.apply(self, pos, rot, enumName(rel), enumName(space)); return []; },
+  },
+  events: ['DragStart', 'DragContinue', 'DragEnd', '__DragProposal', '__ConstraintSlot'],
+});
+export function uiDragReference(d) {
+  const ref = d.props.ReferenceUIInstance, obj = d.parent;
+  if (ref instanceof Instance) return ref;
+  if (obj && obj.parent && isA(obj.parent.ClassName, 'GuiObject')) return obj.parent;
+  return obj && isA(obj.ClassName, 'GuiObject') ? obj : null;
+}
 // UIShadow (classes/UIShadow.yaml): a shadow for its parent GuiObject, drawn by runtime/gui.js.
 defineClass('UIShadow', 'UIComponent', { props: { BlurRadius: ['UDim', [0, 0]], Color: ['Color3', [0, 0, 0]], Enabled: ['bool', true], Inset: ['bool', false], Mode: ['Enum.ApplyShadowMode', 'Shape'], Offset: ['UDim2', [0, 0, 0, 0]], ShowBehindParent: ['bool', true], Spread: ['UDim2', [0, 0, 0, 0]], Transparency: ['number', 0], ZIndex: ['number', -1] } });
 defineClass('UICorner', 'UIComponent', { props: { CornerRadius: ['UDim', [0, 8]], TopLeftRadius: ['UDim', [0, 8]], TopRightRadius: ['UDim', [0, 8]], BottomRightRadius: ['UDim', [0, 8]], BottomLeftRadius: ['UDim', [0, 8]] } });
@@ -1878,6 +1914,7 @@ defineClass('BasePart', 'PVInstance', {
     // CenterOfMass (local: a block's centre, a wedge's centroid), AssemblyCenterOfMass (world: its assembly's parts
     // weighted by mass; an anchored assembly's is its anchored part's), ExtentsCFrame / ExtentsSize (its own box).
     ResizeIncrement: ['number', 1], // (read-only; worked out when read: a TrussPart's is 2)
+    ResizeableFaces: ['Faces', 63], // (read-only; worked out when read: every face, or a TrussPart's two along its long axis)
     Mass: ['number', 0], CenterOfMass: ['Vector3', [0, 0, 0]], AssemblyCenterOfMass: ['Vector3', [0, 0, 0]], ExtentsCFrame: ['CFrame'], ExtentsSize: ['Vector3', [4, 1, 2]],
     // PivotOffset: GetPivot is CFrame * PivotOffset. CastShadow false: it casts no shadow (runtime/world.js). CollisionGroup:
     // the group it collides as (PhysicsService; runtime/world.js). The surfaces, AudioCanCollide, EnableFluidForces,
@@ -2635,6 +2672,13 @@ defineClass('InstanceAdornment', 'GuiBase3d', { creatable: false, props: { Adorn
 defineClass('SelectionBox', 'InstanceAdornment', { props: { LineThickness: ['number', 0.15], SurfaceColor3: ['Color3', ADORN_BLUE], SurfaceTransparency: ['number', 1] } });
 defineClass('SelectionSphere', 'PVAdornment', { props: { SurfaceColor3: ['Color3', ADORN_BLUE], SurfaceTransparency: ['number', 1] } });
 // (ZIndex: -1 by default (rbx-dom), which the docs say overrides AlwaysOnTop: give a ZIndex of 0 to 10 to draw on top.)
+// Handles and ArcHandles (classes/Handles.yaml, ArcHandles.yaml): 3D handles on the Adornee's faces (Style Resize: balls;
+// Movement: arrows) or arcs about its axes, interactive in a player's PlayerGui (runtime/handles.js draws them in our own
+// look and fires the mouse events: a face or an axis, MouseDrag's distance in studs or its angle in radians).
+defineClass('PartAdornment', 'GuiBase3d', { creatable: false, props: { Adornee: ['Instance', null] } });
+defineClass('HandlesBase', 'PartAdornment', { creatable: false });
+defineClass('Handles', 'HandlesBase', { props: { Faces: ['Faces', 63], Style: ['Enum.HandlesStyle', 'Resize'] }, events: ['MouseButton1Down', 'MouseButton1Up', 'MouseDrag', 'MouseEnter', 'MouseLeave'] });
+defineClass('ArcHandles', 'HandlesBase', { props: { Axes: ['Axes', 7] }, events: ['MouseButton1Down', 'MouseButton1Up', 'MouseDrag', 'MouseEnter', 'MouseLeave'] });
 defineClass('HandleAdornment', 'PVAdornment', { creatable: false, props: { AdornCullingMode: ['Enum.AdornCullingMode', 'Automatic'], AlwaysOnTop: ['bool', false], CFrame: ['CFrame'], SizeRelativeOffset: ['Vector3', [0, 0, 0]], ZIndex: ['number', -1] },
   events: ['MouseButton1Down', 'MouseButton1Up', 'MouseEnter', 'MouseLeave'] });
 // DoubleSided (Box, Sphere, Cylinder, Cone, Pyramid, Image; in the API dump, undescribed): kept. OURS: adornments draw
@@ -5449,7 +5493,7 @@ defineClass('RemoteFunction', 'Instance', { methods: { InvokeServer() { return [
 // ------------------------------------------------------------------ instances
 // A property's value in a new instance of its class (Instance.new's).
 function propDefault(ty, d) {
-  return ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Ray' ? new RayV() : ty === 'Content' ? new ContentV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
+  return ty === 'Vector3' ? new V3(...d) : ty === 'Color3' ? new C3(...d) : ty === 'CFrame' ? new CF() : ty === 'UDim2' ? new UDim2(...(d || [])) : ty === 'UDim' ? new UDim(...(d || [])) : ty === 'Vector2' ? new V2(...(d || [])) : ty === 'Rect' ? new Rect(...(d || [])) : ty === 'Axes' ? new AxesV(d) : ty === 'Faces' ? new FacesV(d) : ty === 'Ray' ? new RayV() : ty === 'Content' ? new ContentV() : ty === 'NumberRange' ? new NumberRange(...String(d).trim().split(/\s+/).map(Number)) : ty === 'NumberSequence' ? NumberSequence.parse(d) : ty === 'ColorSequence' ? ColorSequence.parse(d) : ty === 'Font' ? new Font(...d) : ty === 'BrickColor' && typeof d === 'number' ? BrickColor.byNumber(d) : d;
 }
 // What Instance.new(cls) gives a property (undefined: not one of its properties).
 export function defaultOf(cls, key) {
@@ -5990,6 +6034,12 @@ export class DataModel {
       else inst.props.WorldRotationAxis = new V3(...l);
     }
     if (key === 'ResizeIncrement' && isA(inst.ClassName, 'BasePart')) inst.props.ResizeIncrement = inst.ClassName === 'TrussPart' ? 2 : 1;
+    // ResizeableFaces: "For most implementations of BasePart ... all faces"; a TrussPart "only two faces since those kinds of
+    // parts must have two Size dimensions of length 2" (OURS: the long axis's; Top and Bottom when it's a cube).
+    if (key === 'ResizeableFaces' && isA(inst.ClassName, 'BasePart')) {
+      const S = inst.props.Size;
+      inst.props.ResizeableFaces = new FacesV(inst.ClassName !== 'TrussPart' ? 63 : S.x > S.y && S.x >= S.z ? FACE_BITS.Right | FACE_BITS.Left : S.z > S.y && S.z > S.x ? FACE_BITS.Back | FACE_BITS.Front : FACE_BITS.Top | FACE_BITS.Bottom);
+    }
     if (key === 'Length' && isA(inst.ClassName, 'AnimationClip')) inst.props.Length = Math.max(0, ...inst.children.filter(c => c.ClassName === 'Keyframe').map(k => +k.props.Time || 0));
     if (inst.ClassName === 'RunService' && key === 'FrameNumber') inst.props.FrameNumber = this.frames || 0;
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (massless(q, a) ? 0 : partMass(q)), 0) : partMass(inst); }
@@ -6528,6 +6578,7 @@ function sameValue(a, b) {
   if (a instanceof V3 && b instanceof V3) return a.x === b.x && a.y === b.y && a.z === b.z;
   if (a instanceof C3 && b instanceof C3) return a.r === b.r && a.g === b.g && a.b === b.b;
   if (a instanceof CF) return a.equals(b);
+  if ((a instanceof AxesV || a instanceof FacesV) && a.equals) return a.equals(b);
   if (a instanceof UDim2 && b instanceof UDim2) return a.xs === b.xs && a.xo === b.xo && a.ys === b.ys && a.yo === b.yo;
   if (a instanceof UDim && b instanceof UDim) return a.s === b.s && a.o === b.o;
   if (a instanceof V2 && b instanceof V2) return a.x === b.x && a.y === b.y;
@@ -6617,7 +6668,7 @@ export function partMass(p) {
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
-const READ_ONLY = new Set(['InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -6720,6 +6771,8 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
       else if (v instanceof DateTimeV) o.push({ t: T.DATETIME, n: v.ms });
       else if (v instanceof BufferV) o.push({ t: T.BUFFER, b: v.bytes });
+      else if (v instanceof AxesV) o.push({ t: T.AXES, n: v.mask });
+      else if (v instanceof FacesV) o.push({ t: T.FACES, n: v.mask });
       else if (v instanceof RayV) o.push({ t: T.RAY, v: [v.origin.x, v.origin.y, v.origin.z, v.direction.x, v.direction.y, v.direction.z] });
       else if (v instanceof ContentV) o.push({ t: T.CONTENT, s: v.uri || '', n: v.object instanceof Instance && !v.object.destroyed ? v.object.handle : 0, v: [v.kind === 'Uri' ? 1 : v.kind === 'Object' && v.object ? 2 : 0, 0, 0] });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
@@ -6772,6 +6825,8 @@ export function makeHost(dm, log = console.log) {
         case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
         case T.DATETIME: return new DateTimeV(a.n);
         case T.BUFFER: return new BufferV(a.b);
+        case T.AXES: return new AxesV(a.n);
+        case T.FACES: return new FacesV(a.n);
         case T.RAY: return new RayV(new V3(a.v[0], a.v[1], a.v[2]), new V3(a.v[3], a.v[4], a.v[5]));
         case T.CONTENT: return a.v[0] === 1 ? new ContentV('Uri', a.s || '') : a.v[0] === 2 && dm.byHandle[a.n] ? new ContentV('Object', null, dm.byHandle[a.n]) : new ContentV();
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }
@@ -6849,6 +6904,8 @@ export function makeHost(dm, log = console.log) {
       if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
       if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
       if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
+      if (ty === 'Axes' && !(v instanceof AxesV)) return host.err(`Unable to assign property ${key}. Axes expected`);
+      if (ty === 'Faces' && !(v instanceof FacesV)) return host.err(`Unable to assign property ${key}. Faces expected`);
       if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected`);
       if (ty === 'Ray' && !(v instanceof RayV)) return host.err(`Unable to assign property ${key}. Ray expected`);
       if (ty === 'Content' && !(v instanceof ContentV)) return host.err(`Unable to assign property ${key}. Content expected, got ${v === null ? 'nil' : typeof v}`);

@@ -313,7 +313,46 @@ local function dragOf(self)
   return st
 end
 local function dragTell(self, st) self:__studioDragFunctions(st.style ~= nil, #st.constraints > 0, st.permit ~= nil) end
+-- UIDragDetector's (classes/UIDragDetector.yaml), the same two names: SetDragStyleFunction(fn): with DragStyle Scriptable,
+-- fn(inputPosition) gives the motion (a UDim2 and a rotation, and optionally a DragRelativity and a DragSpace for them;
+-- nil: no move). AddConstraintFunction(priority, fn): fn(proposed UDim2, proposed rotation) gives the motion to use
+-- (optionally with a DragRelativity and DragSpace), chained in priority order (OURS: lowest first, as DragDetector's
+-- here). runtime/uidragdetectors.js asks through __DragProposal(inputPosition, proposed UDim2, rotation); the answer goes
+-- back through __ApplyDrag.
+local uiDragFns = setmetatable({}, { __mode = "k" })
+local function uiDragOf(self)
+  local st = uiDragFns[self]
+  if st then return st end
+  st = { constraints = {}, seq = 0 }
+  uiDragFns[self] = st
+  self.__DragProposal:Connect(function(input, pos, rot)
+    local rel, space = self.DragRelativity, self.DragSpace
+    if self.DragStyle == Enum.UIDragDetectorDragStyle.Scriptable then
+      if not st.style then return end
+      local ok, p, r, rel2, space2 = pcall(st.style, input)
+      if not ok then task.spawn(error, p, 0) return end
+      if typeof(p) ~= "UDim2" then return end -- ("If the function returns nil, the object will not be moved")
+      pos, rot, rel, space = p, tonumber(r) or 0, rel2 or rel, space2 or space
+    end
+    local live = {}
+    for _, c in ipairs(st.constraints) do if c.conn.Connected then table.insert(live, c) end end
+    st.constraints = live
+    for _, c in ipairs(table.clone(live)) do
+      local ok, p, r, rel2, space2 = pcall(c.fn, pos, rot)
+      if not ok then task.spawn(error, p, 0)
+      elseif typeof(p) == "UDim2" then pos, rot = p, tonumber(r) or rot if rel2 then rel = rel2 end if space2 then space = space2 end end
+    end
+    self:__ApplyDrag(pos, rot, rel, space)
+  end)
+  return st
+end
+local function uiDragTell(self, st) self:__SetScripted(st.style ~= nil or #st.constraints > 0) end
 function lib.methods.SetDragStyleFunction(self, fn)
+  if typeof(self) == "Instance" and self:IsA("UIDragDetector") then
+    if fn ~= nil and type(fn) ~= "function" then error("SetDragStyleFunction: function expected", 2) end
+    local st = uiDragOf(self) st.style = fn uiDragTell(self, st)
+    return
+  end
   member(self, "DragDetector", "SetDragStyleFunction")
   if fn ~= nil and type(fn) ~= "function" then error("SetDragStyleFunction: function expected", 2) end
   local st = dragOf(self) st.style = fn dragTell(self, st)
@@ -324,15 +363,16 @@ function lib.methods.SetPermissionPolicyFunction(self, fn)
   local st = dragOf(self) st.permit = fn dragTell(self, st)
 end
 function lib.methods.AddConstraintFunction(self, priority, fn)
-  member(self, "DragDetector", "AddConstraintFunction")
+  local ui = typeof(self) == "Instance" and self:IsA("UIDragDetector")
+  if not ui then member(self, "DragDetector", "AddConstraintFunction") end
   if type(fn) ~= "function" then error("AddConstraintFunction: function expected", 2) end
-  local st = dragOf(self)
+  local st = ui and uiDragOf(self) or dragOf(self)
   st.seq += 1
   local token = Instance.new("BindableEvent") -- (its connection is the one returned: Disconnect removes the function)
   local conn = token.Event:Connect(function() end)
   table.insert(st.constraints, { priority = tonumber(priority) or 0, fn = fn, seq = st.seq, conn = conn })
   table.sort(st.constraints, function(a, b) if a.priority ~= b.priority then return a.priority < b.priority end return a.seq < b.seq end)
-  dragTell(self, st)
+  if ui then uiDragTell(self, st) else dragTell(self, st) end
   return conn
 end
 

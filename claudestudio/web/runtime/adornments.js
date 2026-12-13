@@ -36,7 +36,7 @@ export class Adornments {
   // Every adornment where adornments are drawn.
   adornments() {
     if (this.list) return this.list;
-    const out = [], walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'GuiBase3d')) out.push(c); walk(c); } };
+    const out = [], walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'GuiBase3d') && !isA(c.ClassName, 'HandlesBase')) out.push(c); walk(c); } }; // (Handles and ArcHandles: runtime/handles.js)
     walk(this.dm.workspace);
     const lp = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer, pg = lp && lp.children.find(c => c.ClassName === 'PlayerGui');
     if (pg) walk(pg);

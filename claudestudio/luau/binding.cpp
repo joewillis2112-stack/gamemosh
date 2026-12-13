@@ -21,7 +21,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28, T_BUFFER = 29 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28, T_BUFFER = 29, T_AXES = 30, T_FACES = 31 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -240,6 +240,10 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
         if (FontV* f = to_font(L, idx)) { js_arg(T_FONT, f->weight, f->family, f->style, 0, 0); break; }
         if (RectV* q = to_ud<RectV>(L, idx, RECT_MT)) { js_arg(T_RECT, q->x0, nullptr, q->y0, q->x1, q->y1); break; }
         if (DT* d = to_ud<DT>(L, idx, DATETIME_MT)) { js_arg(T_DATETIME, d->ms, nullptr, 0, 0, 0); break; }
+        // Axes and Faces cross as bitmasks: X 1, Y 2, Z 4; the faces in NormalId order (Right 1, Top 2, Back 4, Left 8,
+        // Bottom 16, Front 32).
+        if (AxesV* a = to_ud<AxesV>(L, idx, AXES_MT)) { js_arg(T_AXES, (a->x ? 1 : 0) | (a->y ? 2 : 0) | (a->z ? 4 : 0), nullptr, 0, 0, 0); break; }
+        if (FacesV* f = to_ud<FacesV>(L, idx, FACES_MT)) { int m = 0; for (int k = 0; k < 6; k++) if (f->f[k]) m |= 1 << k; js_arg(T_FACES, m, nullptr, 0, 0, 0); break; }
         if (PhysProps* p = to_ud<PhysProps>(L, idx, PHYSPROPS_MT)) { std::string k = fmt_num(p->ew) + "," + fmt_num(p->aa); js_arg(T_PHYSPROPS, p->d, k.c_str(), p->f, p->e, p->fw); break; }
         if (TI* t = to_ti(L, idx)) { std::string k = std::string(t->style) + "," + t->dir; js_arg(T_TWEENINFO, t->time, k.c_str(), t->repeat, t->reverses, t->delay); break; }
         if (EnumItem* e = to_enum(L, idx)) { std::string k = std::string(e->type) + "." + e->name; js_arg(T_ENUM, e->value, k.c_str(), 0, 0, 0); break; }
@@ -337,6 +341,8 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
     case T_RECT: push_rect(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2)); break;
     case T_DATETIME: push_dt(L, js_ret_num(i)); break;
+    case T_AXES: { int m = (int)js_ret_num(i); AxesV* u = (AxesV*)lua_newuserdata(L, sizeof(AxesV)); u->x = m & 1; u->y = (m & 2) != 0; u->z = (m & 4) != 0; luaL_getmetatable(L, AXES_MT); lua_setmetatable(L, -2); break; }
+    case T_FACES: { int m = (int)js_ret_num(i); FacesV* u = (FacesV*)lua_newuserdata(L, sizeof(FacesV)); for (int k = 0; k < 6; k++) u->f[k] = (m >> k) & 1; luaL_getmetatable(L, FACES_MT); lua_setmetatable(L, -2); break; }
     case T_BUFFER: { int len = js_ret_buf_len(i); void* p = lua_newbuffer(L, len); if (len) js_ret_buf_copy(i, p); break; }
     case T_CONTENT: { // Content.fromUri / fromObject / none (lib_raycast.h)
         int kind = (int)js_ret_vec(i, 0);

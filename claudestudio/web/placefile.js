@@ -8,7 +8,7 @@
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
 // type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore, scriptValue, TweenInfo } from './datamodel.js';
+import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, AxesV, FacesV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore, scriptValue, TweenInfo } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
@@ -55,6 +55,7 @@ function encode(type, v, ids) {
     case 'UDim2': return [v.xs, v.xo, v.ys, v.yo];
     case 'NumberRange': return [v.min, v.max];
     case 'Rect': return [v.x0, v.y0, v.x1, v.y1];
+    case 'Axes': case 'Faces': return v.mask;
     case 'Ray': return [v.origin.x, v.origin.y, v.origin.z, v.direction.x, v.direction.y, v.direction.z];
     case 'BrickColor': return v.number;
     case 'Font': return [v.family, v.weight, v.style];
@@ -75,6 +76,8 @@ function decode(type, v) {
     case 'UDim2': return new UDim2(v[0], v[1], v[2], v[3]);
     case 'NumberRange': return new NumberRange(v[0], v[1]);
     case 'Rect': return new Rect(...v);
+    case 'Axes': return new AxesV(v);
+    case 'Faces': return new FacesV(v);
     case 'Ray': return new RayV(new V3(v[0], v[1], v[2]), new V3(v[3], v[4], v[5]));
     case 'BrickColor': return BrickColor.byNumber(v);
     case 'Font': return new Font(v[0], v[1], v[2]);
