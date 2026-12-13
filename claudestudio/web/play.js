@@ -50,6 +50,7 @@ import { Prompts } from './runtime/prompts.js';
 import { PromptUI } from './runtime/promptui.js';
 import { Overhead } from './runtime/overhead.js';
 import { ChatUI } from './runtime/chat.js';
+import { MicButton } from './runtime/mic.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
@@ -339,6 +340,7 @@ async function main() {
   // The chat: TextChatService's default channels and commands start (luau/lib_chat.h), before the place's scripts;
   // the window, input bar and bubbles (runtime/chat.js).
   const chat = new ChatUI(dm, gui.root, { gui, players, touch: controls.isTouch });
+  const mic = new MicButton(dm, gui.root, audioGraph); // (AudioDeviceInput: the local player's microphone, runtime/mic.js)
   chat.onFocus = () => controls.keys.clear();
   dm.hooks.memoryBytes = () => (performance.memory && performance.memory.usedJSHeapSize) || 0; // (Stats:GetTotalMemoryUsageMb; Chromium tells)
   dm.hooks.chatConsole = () => { if (output && output.el) { output.el.classList.remove('closed'); } };
@@ -456,6 +458,7 @@ async function main() {
     dialogs.update(dt);
     overhead.update(dt);
     chat.update(dt);
+    mic.update();
     notifications.update(dt);
     vehicleHud.update();
     surfaces.update();
@@ -505,7 +508,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

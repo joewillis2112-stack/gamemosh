@@ -14,9 +14,9 @@ import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate.js
 import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody.js';
 import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShapeConvexHull } from '@babylonjs/core/Physics/v2/physicsShape.js';
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
-import { partShape } from './shapes.js';
+import { partShape, capsuleHits } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3, physicalOf, variantOf, meshOffset } from '../datamodel.js';
+import { isA, CF, V3, physicalOf, variantOf, meshOffset, boxCFrame } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent, smoothNormals } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -28,6 +28,7 @@ import { operate, faceColors } from '../modeling/csg.js';
 import * as geometry from '../modeling/geometry.js';
 import { characterOf } from './charforces.js';
 import { rayTriangles, rayPart } from '../raycast.js';
+import { overlapAny, capsuleSolid } from '../overlap.js';
 import { objectImage, objectImageUrl, imageCurrent, captureUrl } from './editableimages.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
@@ -157,6 +158,10 @@ export class World {
       dm.hooks.loadMesh = url => this.meshAsset(tierUrl(url, this.texRes)).then(a => ({ size: a.size.map(v => v / STUD) }));
       dm.hooks.csg = (op, part, parts, opts) => operate(dm, op, part, parts, opts); // BasePart:UnionAsync and the rest (modeling/csg.js)
       dm.hooks.geometry = geometry; // GeometryService (modeling/geometry.js)
+      // GetPartsInPart and GetTouchingParts against MeshParts and unions: the same triangles (web/overlap.js meshSolid).
+      // A MeshPart's or union's mass and centre of mass (datamodel.js partMass, centerOfMass): its closed volume's.
+      dm.hooks.meshMass = p => { const e = this.parts.get(p), mp = e && e.meshPart; return mp && mp.tris ? { volume: mp.volume, centroid: mp.centroid } : null; };
+      dm.hooks.meshTris = p => { const e = this.parts.get(p), mp = e && e.meshPart; return mp && mp.tris ? { tris: mp.tris, closed: mp.closed } : null; };
       // WorldRoot:Raycast against MeshParts and unions: their collision triangles (colliderGeometry), once loaded.
       dm.hooks.meshRaycast = (c, origin, dir, len) => {
         const e = this.parts.get(c.inst), mp = e && e.meshPart;
@@ -839,7 +844,7 @@ export class World {
   colliderGeometry(e) {
     const holderInv = e.mesh.computeWorldMatrix(true).clone().invert();
     const pos = [], idx = [], v = Vector3.Zero();
-    let vol = 0;
+    let vol = 0; const cen = [0, 0, 0]; // (the centroid: each tetrahedron's to the origin, by its signed volume)
     for (const m of e.meshPart.render) {
       const rel = m.computeWorldMatrix(true).multiply(holderInv), P = m.getVerticesData('position'), I = m.getIndices(), base = pos.length / 3;
       if (!P) continue;
@@ -848,7 +853,8 @@ export class World {
       for (let i = 0; i < tri.length; i += 3) {
         const [a, b, c] = [tri[i], tri[i + 1], tri[i + 2]].map(k => (base + k) * 3);
         idx.push(base + tri[i], base + tri[i + 1], base + tri[i + 2]);
-        vol += (pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c])) / 6;
+        const tv = (pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c])) / 6;
+        vol += tv; for (let k = 0; k < 3; k++) cen[k] += tv * (pos[a + k] + pos[b + k] + pos[c + k]) / 4;
       }
     }
     if (!idx.length) return;
@@ -860,6 +866,7 @@ export class World {
     const tris = new Float32Array(idx.length * 3), flip = vol < 0;
     for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { const j = idx[i + (flip && k ? 3 - k : k)] * 3; tris.set([pos[j], pos[j + 1], pos[j + 2]], (i + k) * 3); }
     e.meshPart.tris = tris; e.meshPart.closed = Math.abs(vol) > 0.02;
+    e.meshPart.centroid = e.meshPart.closed ? cen.map(x => x / vol) : null; // (BasePart.CenterOfMass: dm.hooks.meshMass)
   }
   // DoubleSided and TextureID, on this part's own copies of the file's materials.
   meshLook(inst, e) {
@@ -1077,12 +1084,23 @@ export class World {
     // is exact when both weights are 1 (most materials) and not for Ice, Sand,
     // Rubber and a few others. CustomPhysicalProperties replace the material's.
     const [density, elasticity, , friction] = physicalOf(inst), S = P.Size;
-    const volume = e.meshPart ? e.meshPart.volume * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
+    const volume = e.meshPart ? (P.CollisionFidelity === 'Box' ? 1 : e.meshPart.volume) * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
     const mass = e.fixed ? 0 : density * volume;
     e.agg = new PhysicsAggregate(e.mesh, type, { mass, friction, restitution: elasticity }, this.scene);
     e.agg.shape.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
     undamped(e.agg.body);
     this.groupMasks(inst, e.agg.shape);
+  }
+
+  /** Does the capsule from a to b, radius r, meet a part? Its shape (runtime/shapes.js); a MeshPart or union by its
+   *  collision triangles (DataModel.exactSolid), after a sphere about its box. (Characters' touches, spawn room.) */
+  capsuleMeets(inst, e, a, b, r) {
+    if (!isA(inst.ClassName, 'TriangleMeshPart')) return capsuleHits(a[0], a[1], a[2], b[0], b[1], b[2], r, e.shape);
+    const cf = boxCFrame(inst), S = inst.props.Size, R = Math.hypot(S.x, S.y, S.z) / 2 + r, c = [cf.x, cf.y, cf.z];
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    const t = L > 0 ? Math.max(0, Math.min(1, ((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1] + (c[2] - a[2]) * ab[2]) / L)) : 0;
+    if (Math.hypot(a[0] + ab[0] * t - c[0], a[1] + ab[1] * t - c[1], a[2] + ab[2] * t - c[2]) > R) return false;
+    return overlapAny(capsuleSolid(a, b, r), this.dm.exactSolid(inst), 0);
   }
 
   changed(inst, key) {

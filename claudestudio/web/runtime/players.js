@@ -7,7 +7,6 @@
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES } from '../datamodel.js';
-import { capsuleHits } from './shapes.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
 import { CharacterAssembly } from './charforces.js';
@@ -222,7 +221,7 @@ export class Players {
         const [x0, z0] = at(lx, box.min.z + r), [x1, z1] = at(lx, box.max.z - r);
         for (const [inst, e] of this.world.parts) {
           if (inst.isCharacter || !inst.props.CanCollide) continue;
-          if (capsuleHits(x0, y, z0, x1, y, z1, r, e.shape)) return false;
+          if (this.world.capsuleMeets(inst, e, [x0, y, z0], [x1, y, z1], r)) return false;
         }
       }
       return true;

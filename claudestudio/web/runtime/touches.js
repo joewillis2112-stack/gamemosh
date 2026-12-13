@@ -15,14 +15,14 @@
 // a terrain chunk's Havok contacts count as Terrain's), Touched(Terrain) on the part and Touched(part) on Terrain when a
 // script listens there; a character's body against it is humevents'. OURS: water doesn't touch.
 import { isA, boxCFrame } from '../datamodel.js';
-import { solid, solidsOverlap } from '../overlap.js';
+import { overlapAny } from '../overlap.js';
 import { characterOf } from './charforces.js';
 
 const SKIN = 0.05;
 const shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
 // A part's world box (lo, hi), grown by the skin.
 function box(p) {
-  const m = p.props.CFrame.m, S = p.props.Size, lo = [0, 0, 0], hi = [0, 0, 0];
+  const m = boxCFrame(p).m, S = p.props.Size, lo = [0, 0, 0], hi = [0, 0, 0]; // (where its mesh sits: MeshOffset)
   for (let r = 0; r < 3; r++) { const e = (Math.abs(m[3 + r * 3]) * S.x + Math.abs(m[4 + r * 3]) * S.y + Math.abs(m[5 + r * 3]) * S.z) / 2 + SKIN; lo[r] = m[r] - e; hi[r] = m[r] + e; }
   return { lo, hi };
 }
@@ -62,7 +62,7 @@ export class PartTouches {
     let best = null, bd = Infinity;
     for (const p of parts) {
       if (!p.props || !p.props.CFrame || !p.props.Size) continue;
-      const m = p.props.CFrame.m, S = p.props.Size, d = [pt[0] - m[0], pt[1] - m[1], pt[2] - m[2]], h = [S.x / 2, S.y / 2, S.z / 2];
+      const m = boxCFrame(p).m, S = p.props.Size, d = [pt[0] - m[0], pt[1] - m[1], pt[2] - m[2]], h = [S.x / 2, S.y / 2, S.z / 2];
       let q = 0; for (let k = 0; k < 3; k++) { const x = Math.abs(d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k]) - h[k]; if (x > 0) q += x * x; }
       if (q < bd) { bd = q; best = p; }
     }
@@ -138,7 +138,7 @@ export class PartTouches {
     for (const A of L) {
       const a = byPart.get(A);
       if (!a) continue;
-      const now = new Set(), S = solid(shapeOf(A), boxCFrame(A).m, [A.props.Size.x, A.props.Size.y, A.props.Size.z]), aAsm = asm(A), hit = struck.get(A);
+      const now = new Set(), S = this.dm.exactSolid(A), aAsm = asm(A), hit = struck.get(A);
       for (const b of all) {
         const B = b.p, struckB = !!(hit && hit.has(B));
         if (B === A || (!struckB && !meets(a.box, b.box))) continue;
@@ -148,7 +148,7 @@ export class PartTouches {
         if (A.props.Anchored && B.props.Anchored && !ra.tool && !rb.tool) continue; // (no physical movement)
         if (!ra.ch && !rb.ch && aAsm && aAsm === asm(B)) continue; // (one rigid assembly)
         if (groups && !groups.collides(A.props.CollisionGroup || 'Default', B.props.CollisionGroup || 'Default')) continue;
-        if (struckB || solidsOverlap(S, solid(shapeOf(B), boxCFrame(B).m, [B.props.Size.x, B.props.Size.y, B.props.Size.z]), -SKIN)) now.add(B);
+        if (struckB || overlapAny(S, this.dm.exactSolid(B), -SKIN)) now.add(B); // (a MeshPart or union by its triangles: DataModel.exactSolid)
       }
       if (T && onTerrain(a, !!(hit && hit.has(T)))) now.add(T);
       const was = this.touching.get(A) || new Set();

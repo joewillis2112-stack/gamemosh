@@ -2,7 +2,7 @@
 // turns; GJK's verdict must match a dense point-sampling of their overlap wherever the sampling is decisive (a clear
 // overlap or a clear gap; near-touching pairs are skipped). Also the separating-axis box test and sphere-box test against
 // the same sampling, and fixed cases.
-import { obbOverlap, sphereObb, solid, solidsOverlap, solidsDistance, castSolid, moved } from '../web/overlap.js';
+import { obbOverlap, sphereObb, solid, solidsOverlap, solidsDistance, castSolid, moved, meshSolid, overlapAny, insideMesh, castAny } from '../web/overlap.js';
 
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 function rot() { // a random rotation matrix (rows) from a random unit quaternion
@@ -99,6 +99,38 @@ for (let n = 0; n < 400; n++) {
     for (let t = 0; t <= 30 && !hitAny; t += 0.05) hitAny = solidsOverlap(moved(A, u, t), B, 1e-3);
     check(!hitAny, `#${n} ${ka} cast at ${kb}: reported a miss but the path overlaps it`);
   }
+}
+// Meshes (meshSolid, overlapAny): a hollow box (Size 4: walls from 1 to 2 studs out, faces wound out, the inner ones
+// toward the hollow), and a small cube at places whose answers are known.
+{
+  const quad = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d];
+  const cubeTris = (h, flip) => {
+    const P = (x, y, z) => [x * h, y * h, z * h], f = flip ? (a, b, c, d) => quad(a, d, c, b) : quad;
+    return [f(P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)), f(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1)),
+      f(P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1)), f(P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1)),
+      f(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)), f(P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), P(1, -1, -1))].flat();
+  };
+  const hollow = new Float32Array([...cubeTris(0.5, false), ...cubeTris(0.25, true)]); // (over Size 4: out to 2, in to 1)
+  const at = (x, y, z) => [x, y, z, ...I0], H = meshSolid(at(10, 0, 0), [4, 4, 4], hollow, true), small = (x, y, z, s = 0.4) => solid('Block', at(x, y, z), [s, s, s]);
+  const say = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
+  say(!overlapAny(small(10, 0, 0), H) && !insideMesh([10, 0, 0], H), 'a mesh: a cube in its hollow middle doesn\'t meet it');
+  say(overlapAny(small(11.5, 0, 0), H) && insideMesh([11.5, 0, 0], H), 'a cube wholly inside its wall meets it (inside, touching no triangle)');
+  say(overlapAny(small(12, 0, 0), H) && overlapAny(H, small(12, 0, 0)), 'a cube across its outer face meets it (either way round)');
+  say(!overlapAny(small(13, 0, 0), H), 'a cube outside doesn\'t');
+  say(!overlapAny(solid('Block', at(10, 2.5, 0), [1, 1, 1]), H) && overlapAny(solid('Block', at(10, 2.45, 0), [1, 1, 1]), H), 'resting on its top face doesn\'t count; pressed 0.05 into it does');
+  const hull = meshSolid(at(10, 0, 0), [4, 4, 4], hollow, true, true);
+  say(!hull.mesh && solidsOverlap(small(10, 0, 0), hull) && !solidsOverlap(small(13, 0, 0), hull), 'as its hull (CollisionFidelity Hull): the hollow is filled');
+  const cube = new Float32Array(cubeTris(0.5, false)), C = (x, y, z) => meshSolid(at(x, y, z), [2, 2, 2], cube, true);
+  say(overlapAny(C(11.5, 0, 0), H) && overlapAny(C(10, 0, 0), C(10.5, 0.5, 0)) && !overlapAny(C(10, 0, 0), C(13, 0, 0)), 'two meshes: crossing, overlapping, apart');
+  const tiny = meshSolid(at(11.5, 0, 0), [0.4, 0.4, 0.4], cube, true);
+  say(overlapAny(tiny, H) && overlapAny(H, tiny), 'a small mesh wholly inside the other\'s wall meets it, either way round');
+  const turned = meshSolid([10, 0, 0, Math.cos(0.7), 0, Math.sin(0.7), 0, 1, 0, -Math.sin(0.7), 0, Math.cos(0.7)], [4, 4, 4], hollow, true);
+  // Shapecasts (castAny): along +X from outside, to its outer face; from its hollow, to the inner face; from inside the
+  // wall, nothing (it starts inside).
+  const near = (a, b, e = 2e-3) => Math.abs(a - b) < e;
+  const out = castAny(small(5, 0, 0), [1, 0, 0], 20, H), hol = castAny(small(10, 0, 0), [1, 0, 0], 20, H), wall = castAny(small(11.5, 0, 0), [1, 0, 0], 20, H);
+  say(out && near(out.t, 2.8) && near(out.normal[0], -1) && hol && near(hol.t, 0.8) && near(hol.normal[0], -1) && wall === null, `castAny: the outer face at 2.8, the inner at 0.8 from the hollow, none from inside the wall (${out && out.t.toFixed(3)}, ${hol && hol.t.toFixed(3)}, ${wall})`);
+  say(!overlapAny(small(10, 0, 0), turned) && overlapAny(small(10 + 1.5 * Math.cos(0.7), 0, -1.5 * Math.sin(0.7)), turned), 'turned with its CFrame');
 }
 console.log(`casts ${casts}, hits ${hits}`);
 console.log(`decided ${decided}, skipped ${skipped} near-touching pairs`);

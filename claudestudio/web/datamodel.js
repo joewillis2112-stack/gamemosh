@@ -4,7 +4,7 @@
 // {t, n, s, v} with the tags in binding.cpp.
 import { CF } from './cframe.js';
 import { castRay } from './raycast.js';
-import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid } from './overlap.js';
+import { obbOverlap, sphereObb, solid, solidsOverlap, castSolid, castAny, meshSolid, overlapAny } from './overlap.js';
 import { ease, lerpValue } from './tween.js';
 import { compileSequence, compileCurveAnimation, stepTracks, stopTrack, animatedJoints } from './animation.js';
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS, MATERIAL_INDEX } from './terrain/voxels.js';
@@ -272,6 +272,7 @@ export const ENUMS = {
   Style: { AlternatingSupports: 0, BridgeStyleSupports: 1, NoSupports: 2 },
   SensorUpdateType: { OnRead: 0, Manual: 1 },
   SensorMode: { Floor: 0, Ladder: 1, ClassicFloor: 2, ClassicLadder: 3 }, // (Enum/SensorMode.yaml)
+  AccessModifierType: { Allow: 0, Deny: 1 },
   SurfaceGuiSizingMode: { FixedSize: 0, PixelsPerStud: 1 }, // (API dump)
   // Constraints' (API dump).
   ActuatorType: { None: 0, Motor: 1, Servo: 2 }, ActuatorRelativeTo: { Attachment0: 0, Attachment1: 1, World: 2 }, ForceLimitMode: { Magnitude: 0, PerAxis: 1 },
@@ -1641,7 +1642,9 @@ function centerOfMass(p) {
   const S = p.props.Size, sh = enumName(p.props.Shape);
   if (p.ClassName === 'WedgePart' || sh === 'Wedge') return [0, -S.y / 6, S.z / 6];
   if (p.ClassName === 'CornerWedgePart' || sh === 'CornerWedge') return [S.x / 8, -S.y / 4, S.z / 8];
-  return meshOffset(p); // (OURS: a mesh's as its box's centre)
+  const mm = meshMassOf(p);
+  if (mm && mm.centroid) return [mm.centroid[0] * S.x, mm.centroid[1] * S.y, mm.centroid[2] * S.z];
+  return meshOffset(p); // (a mesh not loaded yet, or open, or colliding as its box: its box's centre)
 }
 // Adds no mass to its assembly: Massless, or in an Accoutrement (an Accessory's parts, worn: Accoutrement's page), unless
 // it's the assembly's root.
@@ -1840,7 +1843,7 @@ function jointed(dm, a, b) {
 }
 // The face of part a nearest part b (toward the point of b closest to a's centre), as its surface property's value.
 function facing(a, b) {
-  const A = a.props.CFrame.m, B = b.props.CFrame.m, SB = b.props.Size, hb = [SB.x / 2, SB.y / 2, SB.z / 2];
+  const A = boxCFrame(a).m, B = boxCFrame(b).m, SB = b.props.Size, hb = [SB.x / 2, SB.y / 2, SB.z / 2];
   const toLocal = (m, w) => { const d = [w[0] - m[0], w[1] - m[1], w[2] - m[2]]; return [0, 1, 2].map(k => d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k]); };
   const q = toLocal(B, [A[0], A[1], A[2]]).map((v, k) => Math.max(-hb[k], Math.min(hb[k], v))); // (b's point nearest a's centre, in b's frame)
   const w = [0, 1, 2].map(i => B[i] + B[3 + 3 * i] * q[0] + B[4 + 3 * i] * q[1] + B[5 + 3 * i] * q[2]);
@@ -2027,7 +2030,8 @@ defineClass('BasePart', 'PVInstance', {
       return world(q.map((v, i) => Math.max(-h[i], Math.min(h[i], v))));
     },
     CanCollideWith(self, other) { if (!(other instanceof Instance) || !isA(other.ClassName, 'BasePart')) throw new Error('Unable to cast value to BasePart'); return [self.props.CanCollide !== false && other.props.CanCollide !== false && self.dm.groups.collides(self.props.CollisionGroup, other.props.CollisionGroup)]; },
-    // Its mass: its material's density x its shape's volume (as World's bodies have it; OURS: a MeshPart's as its box).
+    // Its mass: its material's density x its shape's volume (as World's bodies have it: a MeshPart's or union's, its
+    // closed mesh's, unless CollisionFidelity is Box).
     GetMass(self) { return [partMass(self)]; },
     GetPivot(self) { return [self.props.PivotOffset ? self.props.CFrame.mul(self.props.PivotOffset) : self.props.CFrame]; },
     // Network ownership (classes/BasePart.yaml): one machine runs the whole game here, so there's no one else to own a
@@ -4493,6 +4497,23 @@ defineAudio('AudioPlayer', { inputs: [], effect: false,
   },
   events: ['Ended', 'Looped'] });
 defineAudio('AudioDeviceOutput', { outputs: [], effect: false, props: { Player: ['Instance', null] } });
+// AudioDeviceInput (classes/AudioDeviceInput.yaml): a device's sound (a microphone) on its Output pin, heard only while
+// Active and not Muted, at Volume (0 to 3). Active is set by the engine, not scripts (Roblox's core scripts; here
+// runtime/mic.js: the local player's microphone, once they allow it from the mic button, which shows only while some
+// AudioDeviceInput's Player is the local player). IsReady once the device's stream is live. AccessType and the user ID
+// list are kept (OURS: one player here, so they decide nothing). Defaults from robloxapi.github.io. UNSURE: Roblox's
+// own mic button mutes through Muted; ours does.
+defineAudio('AudioDeviceInput', { inputs: [], effect: false,
+  props: { AccessType: ['Enum.AccessModifierType', 'Deny'], Active: ['bool', false], IsReady: ['bool', false], Muted: ['bool', false], Player: ['Instance', null], Volume: ['number', 1] },
+  methods: {
+    GetUserIdAccessList(self) { return [(self.accessList || []).slice()]; },
+    SetUserIdAccessList(self, ids) {
+      const list = listOf(ids);
+      if (!list.every(v => typeof v === 'number')) throw new Error('SetUserIdAccessList: userIds must be a list of numbers');
+      self.accessList = list.map(Math.trunc);
+      return [];
+    },
+  } });
 defineAudio('AudioEmitter', { outputs: [], effect: false,
   props: { ...SPATIAL, DistanceAttenuationMode: ['Enum.DistanceAttenuationMode', 'Custom'], DistanceAttenuationBounds: ['NumberRange', '4 10000'], PositionType: ['Enum.EmitterPositionType', 'Parent'] },
   methods: { ...curveMethods, GetAudibilityFor(self, l) { return [l instanceof Instance && l.ClassName === 'AudioListener' ? self.dm.audibility(self, l) : 0]; }, GetInteractingListeners(self) { return [interacting(self, 'AudioListener')]; } } });
@@ -6027,7 +6048,7 @@ function detonate(dm, e) {
   const P = e.props, c = P.Position, R = Math.max(0, Math.min(100, P.BlastRadius)), jr = R * Math.max(0, Math.min(1, P.DestroyJointRadiusPercent));
   const parts = [], walk = i => i.children.forEach(ch => { if (isA(ch.ClassName, 'BasePart') && ch.ClassName !== 'Terrain' && ch.props.CFrame) parts.push(ch); walk(ch); });
   walk(dm.workspace);
-  const near = p => { const m = p.props.CFrame.m, S = p.props.Size, d = [c.x - m[0], c.y - m[1], c.z - m[2]]; let q = 0; for (let k = 0; k < 3; k++) { const x = d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k], h = [S.x, S.y, S.z][k] / 2, o = Math.max(Math.abs(x) - h, 0); q += o * o; } return Math.sqrt(q); };
+  const near = p => { const m = boxCFrame(p).m, S = p.props.Size, d = [c.x - m[0], c.y - m[1], c.z - m[2]]; let q = 0; for (let k = 0; k < 3; k++) { const x = d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k], h = [S.x, S.y, S.z][k] / 2, o = Math.max(Math.abs(x) - h, 0); q += o * o; } return Math.sqrt(q); };
   const killed = new Set();
   for (const p of parts) {
     const gap = near(p);
@@ -6266,7 +6287,7 @@ export class DataModel {
     this.playingSounds = new Set(); // Sounds whose Playing is true (stepSounds)
     this.collections = new Map(); this.collectionSeq = 0; // (CreateCollection: collectionNew)
     this.playingAudio = new Set(); // AudioPlayers whose IsPlaying is true (stepAudio)
-    this.audioSets = { Wire: new Set(), AudioEmitter: new Set(), AudioListener: new Set() }; // (each made, until destroyed)
+    this.audioSets = { Wire: new Set(), AudioEmitter: new Set(), AudioListener: new Set(), AudioDeviceInput: new Set() }; // (each made, until destroyed)
     this.pendingImpulses = []; // [part, impulse, at | null, angular]: runtime/world.js applies them before physics
     this.conns = new Map(); // id -> {inst, ev, ref, once}
     this.connsOf = new Map(); // inst -> Map(ev -> Set(id)): fire looks up only its own
@@ -6943,7 +6964,7 @@ export class DataModel {
           const m = boxCFrame(c).m, S = c.props.Size;
           const e = [0, 1, 2].map(k => (Math.abs(m[3 + k * 3]) * S.x + Math.abs(m[4 + k * 3]) * S.y + Math.abs(m[5 + k * 3]) * S.z) / 2);
           if ([0, 1, 2].every(k => m[k] + e[k] >= lo[k] && m[k] - e[k] <= hi[k])) {
-            const h = castSolid(A, u, best ? best.t : len, solid(shapeOf(c), m, [S.x, S.y, S.z]));
+            const h = castAny(A, u, best ? best.t : len, this.exactSolid(c));
             if (h && h.point && (!best || h.t < best.t)) best = { ...h, inst: c };
           }
         }
@@ -6954,14 +6975,37 @@ export class DataModel {
     if (!best) return [];
     return [best.inst, new V3(...best.point), new V3(...best.normal), enumItem('Material', best.inst.props.Material || 'Plastic'), best.t];
   }
+  // A part's solid for the exact queries and shapecasts (web/overlap.js): its shape; a MeshPart's or union's by its
+  // CollisionFidelity once the renderer has its triangles (meshSolid; dm.hooks.meshTris), else its box.
+  exactSolid(p) {
+    const S = [p.props.Size.x, p.props.Size.y, p.props.Size.z], fid = enumName(p.props.CollisionFidelity);
+    if (isA(p.ClassName, 'TriangleMeshPart') && fid !== 'Box' && this.hooks.meshTris) {
+      const t = this.hooks.meshTris(p), hull = fid === 'Hull' || (fid === 'Tunable' && p.props.CollisionPrecision < 0.5);
+      if (t) { // (kept while its CFrame, Size, triangles and fidelity are the same: a character's touches ask every frame)
+        const c = p.solidCache;
+        if (c && c.cf === p.props.CFrame && c.size === p.props.Size && c.tris === t.tris && c.hull === hull) return c.solid;
+        const solid = meshSolid(p.props.CFrame.m, S, t.tris, t.closed, hull);
+        p.solidCache = { cf: p.props.CFrame, size: p.props.Size, tris: t.tris, hull, solid };
+        return solid;
+      }
+    }
+    return solid(p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block'), boxCFrame(p).m, S);
+  }
   // The spatial queries' engine half (Workspace:GetPartBoundsInBox and the rest, above; web/overlap.js).
   overlap(kind, a, b, { root = this.workspace, filter = [], include = false, respectCanCollide = false, maxParts = 0, tolerance = 0, shrink = 1e-3, touching = false, group = null } = {}) {
     const listed = new Set(filter.filter(i => i instanceof Instance)), inList = inst => { for (let x = inst; x; x = x.parent) if (listed.has(x)) return true; return false; };
-    const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2], shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
+    const m = cf => cf.m, half = s => [s.x / 2, s.y / 2, s.z / 2];
     let test, centre;
     if (kind === 'box') { const h = half(b).map(v => v + tolerance); test = p => obbOverlap(m(a), h, m(boxCFrame(p)), half(p.props.Size)); centre = [a.x, a.y, a.z]; }
     else if (kind === 'sphere') { const c = [a.x, a.y, a.z], r = b + tolerance; test = p => sphereObb(c, r, m(boxCFrame(p)), half(p.props.Size)); centre = c; }
-    else { const ac = boxCFrame(a), A = solid(shapeOf(a), m(ac), [a.props.Size.x, a.props.Size.y, a.props.Size.z]); test = p => p !== a && solidsOverlap(A, solid(shapeOf(p), m(boxCFrame(p)), [p.props.Size.x, p.props.Size.y, p.props.Size.z]), shrink); centre = [ac.x, ac.y, ac.z]; }
+    else {
+      // Exact: each part's shape; a MeshPart's or union's by its CollisionFidelity once the renderer has its triangles
+      // (web/overlap.js meshSolid; dm.hooks.meshTris), else its box. Boxes first, to skip what's far.
+      const exact = p => this.exactSolid(p);
+      const ac = boxCFrame(a), A = exact(a), ha = half(a.props.Size);
+      test = p => p !== a && obbOverlap(m(ac), ha, m(boxCFrame(p)), half(p.props.Size)) && overlapAny(A, exact(p), shrink);
+      centre = [ac.x, ac.y, ac.z];
+    }
     const out = [];
     const walk = inst => {
       for (const c of inst.children) {
@@ -7297,13 +7341,21 @@ export function contentText(text, rich) {
   return text.replace(/<!--[\s\S]*?-->/g, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/?(b|i|u|s|font|stroke|mark|uppercase|uc|smallcaps|sc)\b[^>]*>/gi, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }
+// A MeshPart's or union's volume (as a share of its box) and centroid (over its Size), from the renderer's collision
+// triangles once loaded (runtime/world.js dm.hooks.meshMass), unless it collides as its box; else null.
+function meshMassOf(p) {
+  if (!isA(p.ClassName, 'TriangleMeshPart') || enumName(p.props.CollisionFidelity) === 'Box' || !p.dm || !p.dm.hooks.meshMass) return null;
+  return p.dm.hooks.meshMass(p);
+}
 export function partMass(p) {
   const P = p.props, S = P.Size, density = physicalOf(p)[0], wedge = p.ClassName === 'WedgePart' || P.Shape === 'Wedge';
+  const mm = meshMassOf(p);
+  if (mm) return density * mm.volume * S.x * S.y * S.z;
   const volume = P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

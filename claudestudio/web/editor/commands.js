@@ -8,7 +8,7 @@
 //   original, raised by its height; Group makes a Model at the common parent.
 // - Move snaps to the grid increment, Rotate to the rotate increment (Studio: 1 stud, 15°).
 import { CF } from '../cframe.js';
-import { V3, isA } from '../datamodel.js';
+import { V3, isA, boxCFrame } from '../datamodel.js';
 import { History } from './history.js';
 
 export const SNAP = { move: 1, rotate: 15 }; // Studio's defaults (studs, degrees)
@@ -167,7 +167,7 @@ export function allParts(items) {
 export function centre(list) {
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of list) {
-    const cf = p.props.CFrame.m, h = [p.props.Size.x / 2, p.props.Size.y / 2, p.props.Size.z / 2];
+    const cf = boxCFrame(p).m, h = [p.props.Size.x / 2, p.props.Size.y / 2, p.props.Size.z / 2];
     for (let k = 0; k < 3; k++) {
       const e = Math.abs(cf[3 + k * 3]) * h[0] + Math.abs(cf[4 + k * 3]) * h[1] + Math.abs(cf[5 + k * 3]) * h[2];
       lo[k] = Math.min(lo[k], cf[k] - e); hi[k] = Math.max(hi[k], cf[k] + e);

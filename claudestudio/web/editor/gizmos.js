@@ -182,7 +182,7 @@ export class Gizmos {
 function bounds(ps) {
   const c = centre(ps); let hi = [-Infinity, -Infinity, -Infinity];
   for (const p of ps) {
-    const cf = p.props.CFrame.m, h = [p.props.Size.x / 2, p.props.Size.y / 2, p.props.Size.z / 2];
+    const cf = boxCFrame(p).m, h = [p.props.Size.x / 2, p.props.Size.y / 2, p.props.Size.z / 2];
     for (let k = 0; k < 3; k++) hi[k] = Math.max(hi[k], cf[k] + Math.abs(cf[3 + k * 3]) * h[0] + Math.abs(cf[4 + k * 3]) * h[1] + Math.abs(cf[5 + k * 3]) * h[2]);
   }
   return { c, size: new V3(2 * (hi[0] - c.x), 2 * (hi[1] - c.y), 2 * (hi[2] - c.z)) };

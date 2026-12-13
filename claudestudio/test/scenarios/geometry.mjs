@@ -6,7 +6,7 @@
 // - a wall broken by FragmentAsync about a point (GenerateFragmentSites with Origin and Radius): the rest stays (Index 1,
 //   anchored), the pieces near the point, let go and thrown out, fall to the floor;
 // - SweepPartAsync: a ball swept along a line, a MeshPart as long as the line plus the ball;
-// - rays hit a union by its triangles: an L's empty corner is missed.
+// - rays and GetPartsInPart meet a union by its triangles: an L's empty corner is missed.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -57,6 +57,17 @@ export default async function (t) {
     local corner = workspace:Raycast(Vector3.new(203, 10, -27), Vector3.new(0, -20, 0))
     local arm = workspace:Raycast(Vector3.new(197, 10, -25), Vector3.new(0, -20, 0))
     print("lray", corner and corner.Instance.Name or "none", arm and arm.Instance.Name or "none", arm and arm.Position.Y)
+    local function inL(pos)
+      local hb = Instance.new("Part") hb.Size = Vector3.new(1, 1, 1) hb.CFrame = CFrame.new(pos) hb.Anchored = true hb.CanCollide = false hb.Transparency = 1 hb.Parent = workspace
+      local found = false for _, q in workspace:GetPartsInPart(hb) do if q == L then found = true end end
+      hb:Destroy() return found
+    end
+    print("lquery", inL(Vector3.new(203, 1, -27)), inL(Vector3.new(197, 1, -25)))
+    L.Touched:Connect(function(p) print("ltouch", p.Name) end)
+    for _, b in { { "BallCorner", Vector3.new(203, 6, -27) }, { "BallArm", Vector3.new(197, 6, -25) } } do
+      local ball = Instance.new("Part") ball.Name = b[1] ball.Shape = Enum.PartType.Ball ball.Size = Vector3.new(1.5, 1.5, 1.5) ball.Position = b[2] ball.Parent = workspace
+    end
+    print("lmass", math.round(L.Mass * 100) / 100, math.round(L.AssemblyCenterOfMass.X * 100) / 100, math.round(L.AssemblyCenterOfMass.Y * 100) / 100, math.round(L.AssemblyCenterOfMass.Z * 100) / 100)
     local b = Instance.new("Part") b.Name = "Drop" b.Shape = Enum.PartType.Ball b.Size = Vector3.new(1.5, 1.5, 1.5) b.Position = Vector3.new(0, 14, -30) b.Parent = workspace
     print("done", true)
   `));
@@ -69,6 +80,11 @@ export default async function (t) {
   check(ex.length === 6 && ex[0] === 0 && ex[2] === 0 && Math.abs(Math.abs(ex[1] + 30) - 5) < 1e-6 && Math.abs(ex[3] + 30 + (ex[1] + 30)) < 1e-6 && ex[4] === 6 && ex[5] === 6, `each half's ExtentsCFrame is its body's centre; Size 6 x 6 (${line('extents')})`);
   check(line('ray') === 'ray Half1 7 1' || line('ray') === 'ray Half2 7 1', `a ray down through one half hits its top, facing up (${line('ray')})`);
   check(line('gapray').startsWith('gapray') && !/Half/.test(line('gapray')), `a ray down the gap misses both halves (${line('gapray')})`);
+  check(line('lquery') === 'lquery false true', `GetPartsInPart: a box in the L's empty corner doesn't find it, one in its arm does (${line('lquery')})`);
+  // The L: two 8 x 2 x 2 arms sharing a 2 x 2 x 2 corner, 56 cubic studs of Plastic (0.7), centred at (198.71, 1, -28.29).
+  check(line('lmass') === 'lmass 39.2 198.71 1 -28.29', `the L's Mass and AssemblyCenterOfMass are its own solid's, not its box's (${line('lmass')})`);
+  const lt = out().filter(l => l.startsWith('ltouch '));
+  check(lt.includes('ltouch BallArm') && !lt.includes('ltouch BallCorner'), `Touched: a ball landing on the L's arm touches it, one falling into its empty corner doesn't (${[...new Set(lt)].join(', ') || 'none'})`);
   check(line('lray') === 'lray Baseplate L 2', `a ray down an L-shaped union's empty corner misses it, one down its arm hits its top (${line('lray')})`);
   check(line('sites') === 'sites table true true', `GenerateFragmentSites with Origin and Radius: a first list of the rest's sites, then the near ones (${line('sites')})`);
   check(line('frags') === 'frags 1 true MeshPart', `FragmentAsync: one rest piece (Index 1), several near pieces, MeshParts (${line('frags')})`);
@@ -91,6 +107,15 @@ export default async function (t) {
   const sorted = [...st.lows].sort((a, b) => a - b), median = sorted[sorted.length >> 1];
   check(st.lows.length > 3 && st.lows.every(y => y > -0.2) && median < 0.5, `the loose pieces, thrown out of the wall, fell to the floor and none through it (lowest points: least ${sorted[0].toFixed(2)}, median ${median.toFixed(2)}, most ${sorted[sorted.length - 1].toFixed(2)})`);
   check(Math.abs(st.restY - 4) < 1e-6 && Math.abs(st.restLow) < 0.05, `the rest of the wall stays: at the wall's CFrame, its base on the floor (${st.restY}, ${st.restLow.toFixed(3)})`);
+  // The player's character, put in the L's empty corner, doesn't touch it; stood on its arm, it does (humevents).
+  await E(() => window.studio.vm.run('charL', 'local c = game.Players.LocalPlayer.Character if c then c:PivotTo(CFrame.new(203, 3.2, -25.5)) end print("charL", c ~= nil)'));
+  await t.sim(30);
+  const before = out().filter(l => l.startsWith('ltouch ') && !/^ltouch Ball/.test(l)).length;
+  await E(() => window.studio.vm.run('charL2', 'local c = game.Players.LocalPlayer.Character if c then c:PivotTo(CFrame.new(197, 5.2, -27.5)) end'));
+  await t.sim(30);
+  const onArm = out().filter(l => l.startsWith('ltouch ') && !/^ltouch Ball/.test(l));
+  if (line('charL') === 'charL true') check(before === 0 && onArm.length > 0, `a character in the L's empty corner doesn't touch it; on its arm it does (${before} touches, then ${onArm.slice(0, 2).join(', ')})`);
+  else console.log('skip the character touches: no character');
   await E(() => window.studio.vm.run('cam', 'local c = workspace.CurrentCamera c.CameraType = Enum.CameraType.Scriptable c.CFrame = CFrame.lookAt(Vector3.new(0, 26, 8), Vector3.new(0, 2, -30))'));
   if (t.shot) { await t.frames(3); await t.golden('geometry'); }
   check(!t.logs.some(l => /\[luau\].*(\berror\b|attempt to)/i.test(l)), 'no script errors');

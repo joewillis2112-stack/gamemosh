@@ -224,5 +224,35 @@ const onGround = (V, w) => w.every(p => Math.abs(p.pos[1] - ground(V, p.pos[0], 
   const t0 = performance.now(), { status, waypoints: w } = solve(dm, [-100, 3, -100], [100, 3, 100]), ms = performance.now() - t0;
   check(status === 'Success' && ms < 6000 && onGround(V, w), `200 studs over terrain round boulders: ${status} in ${ms.toFixed(0)} ms (${w.length} waypoints)`);
 }
+// MeshParts and unions: their collision triangles (the renderer's, through dm.hooks.meshTris; stubbed here with
+// boxes made of triangles, in the part's space over its Size). Without them, a mesh is its box.
+{
+  const shell = (lo, hi) => { // a closed box, wound outward
+    const [lx, ly, lz] = lo, [hx, hy, hz] = hi, q = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d];
+    return [q([hx, ly, lz], [hx, hy, lz], [hx, hy, hz], [hx, ly, hz]), q([lx, ly, lz], [lx, ly, hz], [lx, hy, hz], [lx, hy, lz]), q([lx, hy, lz], [lx, hy, hz], [hx, hy, hz], [hx, hy, lz]),
+      q([lx, ly, lz], [hx, ly, lz], [hx, ly, hz], [lx, ly, hz]), q([lx, ly, hz], [hx, ly, hz], [hx, hy, hz], [lx, hy, hz]), q([lx, ly, lz], [lx, hy, lz], [hx, hy, lz], [hx, ly, lz])].flat();
+  };
+  const meshOf = (size, boxes) => new Float32Array(boxes.flatMap(([lo, hi]) => shell(lo, hi)).map((v, i) => v / [size[0], size[1], size[2]][i % 3]));
+  const meshPart = (dm, name, size, pos) => { const p = dm.create('MeshPart'); dm.set(p, 'Name', name); dm.set(p, 'Size', new V3(...size)); dm.set(p, 'Anchored', true); dm.set(p, 'CFrame', new CF([...pos, 1, 0, 0, 0, 1, 0, 0, 0, 1])); dm.setParent(p, dm.workspace); return p; };
+  // A gate across the way: two pillars and a lintel, a 6-wide, 6-high opening between them.
+  const gateTris = meshOf([2, 8, 10], [[[-1, -4, -5], [1, 4, -3]], [[-1, -4, 3], [1, 4, 5]], [[-1, 2, -3], [1, 4, 3]]]);
+  for (const hooked of [false, true]) {
+    const dm = place(), gate = meshPart(dm, 'Gate', [2, 8, 10], [10, 4, 0]);
+    if (hooked) dm.hooks.meshTris = p => (p === gate ? { tris: gateTris, closed: true } : null);
+    const { status, waypoints: w } = solve(dm, [0, 3, 0], [20, 3, 0]);
+    const wide = Math.max(...w.map(p => Math.abs(p.pos[2])));
+    if (hooked) check(status === 'Success' && wide < 0.5 && length(w) < 20.5, `a mesh gate: the path goes straight through its opening (${status}, ${length(w).toFixed(1)} studs, ${wide.toFixed(1)} off the line)`);
+    else check(status === 'Success' && crosses(w, [9, 11, -5, 5]) === false, `the same gate as its box (no triangles yet): the path goes round it (${status})`);
+  }
+  // A hollow room (a union: floor, roof, walls, a 6-wide doorway): in through the door, ending on the floor inside.
+  const size = [20, 8, 20], room = meshOf(size, [
+    [[-10, -4, -10], [10, -3, 10]], [[-10, 3, -10], [10, 4, 10]], [[9, -3, -10], [10, 3, 10]], [[-9, -3, -10], [9, 3, -9]], [[-9, -3, 9], [9, 3, 10]],
+    [[-10, -3, -10], [-9, 3, -3]], [[-10, -3, 3], [-9, 3, 10]], [[-10, 2.5, -3], [-9, 3, 3]]]);
+  const dm = place(), R = meshPart(dm, 'Room', size, [30, 4, 0]);
+  dm.hooks.meshTris = p => (p === R ? { tris: room, closed: true } : null);
+  const { status, waypoints: w } = solve(dm, [10, 3, 0], [30, 2, 0]);
+  const end = w[w.length - 1], door = w.slice(1).some((p, i) => { const a = w[i].pos, b = p.pos; if ((a[0] - 20) * (b[0] - 20) > 0) return false; const t = (20 - a[0]) / (b[0] - a[0] || 1); return Math.abs(a[2] + (b[2] - a[2]) * t) < 3; });
+  check(status === 'Success' && Math.abs(end.pos[1] - 1) < 0.05 && door, `a hollow union room: in through its doorway, onto the floor inside (${status}, ends at y ${end && end.pos[1].toFixed(2)})`);
+}
 if (fail.length) { console.log(fail.length + ' failed'); process.exit(1); }
 console.log('PASS');

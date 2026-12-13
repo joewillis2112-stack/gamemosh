@@ -3,14 +3,14 @@
 // - after each step: the state (robloxState: GetState, StateChanged(old, new)); MoveDirection, FloorMaterial; Jumping(true) on takeoff, Climbing(speed), FreeFalling(true/false)
 //   entering and leaving a fall, Running(speed over the floor) whenever it changes (including to 0);
 // - Touched / TouchEnded: the body as a capsule from the soles to the top of the head, radius the collision
-//   capsule's plus a 0.15-stud skin, tested exactly against each part's shape (box, ball, cylinder, wedge);
+//   capsule's plus a 0.15-stud skin, tested exactly against each part's shape (box, ball, cylinder, wedge; a MeshPart
+//   or union by its collision triangles: World.capsuleMeets);
 //   on the part, the root part and the Humanoid, as Roblox fires them. Terrain too: the same capsule against solid
 //   terrain as drawn (voxels.capsuleHits; OURS: water doesn't touch).
 // - Characters touching characters (their parts aren't the World's): two bodies whose capsules meet touch
 //   root part to root part, so `hit.Parent:FindFirstChildOfClass("Humanoid")` finds the other (OURS: Roblox
 //   fires it per limb).
 import { V3, EnumItem, ENUMS } from '../datamodel.js';
-import { capsuleHits } from './shapes.js';
 
 const SKIN = 0.15;
 
@@ -69,7 +69,7 @@ export class HumanoidEvents {
     const own = root && root.parent, mine = p => { for (let a = p.parent; a; a = a.parent) if (a === own) return true; return false; }; // (its held tool, its accessories)
     for (const [inst, e] of this.world.parts) {
       if (inst.isCharacter || inst.props.CanTouch === false || mine(inst)) continue;
-      if (capsuleHits(ax, ay, az, ax, by, az, R, e.shape)) now.add(inst);
+      if (this.world.capsuleMeets(inst, e, [ax, ay, az], [ax, by, az], R)) now.add(inst);
     }
     const T = this.world.terrain && this.world.terrain.terrain();
     if (T && T.voxels && T.props.CanTouch !== false && T.voxels.capsuleHits([ax, ay, az], [ax, by, az], R)) now.add(T);

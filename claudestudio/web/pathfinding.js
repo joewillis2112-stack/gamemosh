@@ -7,7 +7,9 @@
 //   quarter stud) is swum instead: at the water's level, flat, of material Water (so Costs.Water prices it), the
 //   level taken from the water's cells, not the mesh, which bevels down where water meets ground (OURS). A floor is walkable if it slopes under
 //   60 degrees and a vertical capsule of AgentRadius, from a step above it to AgentHeight, is clear of parts and
-//   terrain (exact shape tests). Characters and the parts of humanoid models aren't obstacles.
+//   terrain (exact shape tests). Characters and the parts of humanoid models aren't obstacles. MeshParts and unions
+//   are their collision triangles once the renderer has them (dm.hooks.meshTris; CollisionFidelity Box: their box), so
+//   a path goes through a union's doorway; else their box, where their mesh sits (MeshOffset).
 // - Moves: to a neighbour (8 ways, no corner cutting) within a 1-stud step; a jump up to 7 studs (AgentCanJump)
 //   or a drop of up to 20, reaching across the ledge the clearance keeps the agent from; out of water onto land is a
 //   jump too (a swimmer gets out with one). With AgentCanClimb, up an upright TrussPart: from a floor beside it to
@@ -23,7 +25,8 @@
 // - A* (Costs multiply the cost of walking on a floor of that material), then the walking runs straightened by line
 //   of sight over walkable floor (never across a floor costlier than the segment's ends) and spaced by WaypointSpacing. Waypoints stand on the floor; a jump's take-off is
 //   Action Jump, Label "Jump".
-import { rayPart } from './raycast.js';
+import { rayPart, rayTriangles } from './raycast.js';
+import { meshSolid, overlapAny, insideMesh, capsuleSolid } from './overlap.js';
 import { partShape, capsuleHits, sphereHits } from './runtime/shapes.js';
 import { TERRAIN_MATERIALS } from './terrain/voxels.js';
 
@@ -32,6 +35,14 @@ const CELL = 0.5, STEP = 1, JUMP = 7, DROP = 20, MARGIN = 32, MAX_SIDE = 768, LE
 const MIN_UP = Math.cos(60 * Math.PI / 180), BUCKET = 8;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
+// A part's box's CFrame: its CFrame, moved by MeshOffset (a mesh off its centre: GeometryService's results), as
+// datamodel.js boxCFrame.
+function boxCF(c) {
+  const o = c.props.MeshOffset, cf = c.props.CFrame;
+  if (!o || (!o.x && !o.y && !o.z)) return cf;
+  const S = c.props.Size, M = c.props.MeshSize, k = (a, b) => (b ? a / b : 1);
+  return cf.mul(new cf.constructor([o.x * k(S.x, M && M.x), o.y * k(S.y, M && M.y), o.z * k(S.z, M && M.z), 1, 0, 0, 0, 1, 0, 0, 0, 1]));
+}
 /** The obstacles in a DataModel's Workspace: collidable parts that aren't a character's or a humanoid model's. */
 export function collectObstacles(dm, isA) {
   const out = [];
@@ -41,8 +52,10 @@ export function collectObstacles(dm, isA) {
       if (c.ClassName === 'Model' && c.children.some(k => k.ClassName === 'Humanoid')) continue; // characters move: not the map
       const passThrough = c.children.some(k => k.ClassName === 'PathfindingModifier' && k.props.PassThrough);
       if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanCollide && !passThrough) {
-        const shape = c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block'; // (meshes as their boxes)
-        out.push({ inst: c, cf: c.props.CFrame, size: c.props.Size, shape, material: c.props.Material || 'Plastic', truss: c.ClassName === 'TrussPart' });
+        const shape = c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block';
+        const fid = c.props.CollisionFidelity && (c.props.CollisionFidelity.name || c.props.CollisionFidelity);
+        const mesh = isA(c.ClassName, 'TriangleMeshPart') && fid !== 'Box' && dm.hooks && dm.hooks.meshTris ? dm.hooks.meshTris(c) : null;
+        out.push({ inst: c, cf: boxCF(c), pcf: c.props.CFrame, mesh, size: c.props.Size, shape, material: c.props.Material || 'Plastic', truss: c.ClassName === 'TrussPart' });
       }
       walk(c);
     }
@@ -98,6 +111,7 @@ export class NavWorld {
       const ext = [0, 1, 2].map(r => Math.abs(m[3 + r * 3]) * h[0] + Math.abs(m[4 + r * 3]) * h[1] + Math.abs(m[5 + r * 3]) * h[2]);
       const [x, y, z, w] = p.cf.toQuat();
       const rec = { ...p, lo: [m[0] - ext[0], m[1] - ext[1], m[2] - ext[2]], hi: [m[0] + ext[0], m[1] + ext[1], m[2] + ext[2]], S: partShape({ ClassName: p.shape === 'Wedge' ? 'WedgePart' : 'Part', props: { Size: p.size, Position: { x: m[0], y: m[1], z: m[2] }, Shape: p.shape === 'Block' || p.shape === 'Wedge' ? 'Block' : p.shape } }, { x, y, z, w }) };
+      if (p.mesh) rec.M = meshSolid((p.pcf || p.cf).m, [p.size.x, p.size.y, p.size.z], p.mesh.tris, p.mesh.closed);
       for (let bx = Math.floor(rec.lo[0] / BUCKET); bx <= Math.floor(rec.hi[0] / BUCKET); bx++)
         for (let bz = Math.floor(rec.lo[2] / BUCKET); bz <= Math.floor(rec.hi[2] / BUCKET); bz++) {
           const k = bx + ',' + bz; if (!this.buckets.has(k)) this.buckets.set(k, []); this.buckets.get(k).push(rec);
@@ -124,6 +138,16 @@ export class NavWorld {
     const out = [];
     for (const p of this.near(x, z, x, z)) {
       if (x < p.lo[0] || x > p.hi[0] || z < p.lo[2] || z > p.hi[2]) continue;
+      if (p.M) { // a mesh: every face looking up down the column (a union's roof, and the floor inside it)
+        let from = this.top;
+        for (let k = 0; k < LEVELS + 2; k++) {
+          const hit = rayTriangles([x, from, z], [0, -1, 0], from - p.lo[1] + 1, p.pcf || p.cf, p.size, p.mesh.tris, p.mesh.closed);
+          if (!hit) break;
+          if (hit.normal[1] > 0) out.push({ h: from - hit.t, up: hit.normal[1], material: p.material });
+          from -= hit.t + 0.01;
+        }
+        continue;
+      }
       const hit = rayPart([x, this.top, z], [0, -1, 0], this.top - p.lo[1] + 1, p);
       if (hit) out.push({ h: this.top - hit.t, up: hit.normal[1], material: p.material });
     }
@@ -155,13 +179,13 @@ export class NavWorld {
     const y0 = h + STEP + r + r * slope, y1 = Math.max(y0, h + this.agent.AgentHeight - r);
     for (const p of this.near(x - r, z - r, x + r, z + r)) {
       if (p.hi[1] < y0 - r || p.lo[1] > y1 + r || p.hi[0] < x - r || p.lo[0] > x + r || p.hi[2] < z - r || p.lo[2] > z + r) continue;
-      if (capsuleHits(x, y0, z, x, y1, z, r, p.S)) return false;
+      if (p.M ? overlapAny(capsuleSolid([x, y0, z], [x, y1, z], r), p.M, 0) : capsuleHits(x, y0, z, x, y1, z, r, p.S)) return false;
     }
     return !this.terrain || !this.terrain.capsuleHits([x, y0, z], [x, y1, z], r);
   }
   /** Is the point inside a part? */
   solid(x, y, z) {
-    for (const p of this.near(x, z, x, z)) if (y >= p.lo[1] && y <= p.hi[1] && sphereHits(x, y, z, 0.01, p.S)) return true;
+    for (const p of this.near(x, z, x, z)) if (y >= p.lo[1] && y <= p.hi[1] && (p.M ? p.M.closed && insideMesh([x, y, z], p.M) : sphereHits(x, y, z, 0.01, p.S))) return true;
     return !!this.terrain && this.terrain.inside(x, y, z);
   }
 }

@@ -101,6 +101,10 @@ export class AudioGraph {
     else if (cls === 'AudioDeviceOutput') {
       const g = ctx.createGain(); g.connect(this.audio.master);
       n = { inputs: { Input: g }, update: P => { const lp = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer; g.gain.value = !P.Player || P.Player === lp ? 1 : 0; }, stop() { g.disconnect(); } };
+    } else if (cls === 'AudioDeviceInput') {
+      // The local player's microphone (runtime/mic.js hands it over: setMic), heard while Active and not Muted.
+      const g = ctx.createGain();
+      n = { output: g, inputs: {}, src: null, update: P => { g.gain.value = P.Active && !P.Muted ? Math.min(3, Math.max(0, +P.Volume || 0)) : 0; this.micInto(inst, n); }, stop() { if (n.src) n.src.disconnect(); g.disconnect(); } };
     } else if (cls === 'AudioEmitter') n = { inputs: { Input: ctx.createGain() }, pairs: new Map() };
     else if (cls === 'AudioListener') n = { output: ctx.createGain(), inputs: {} };
     else if (cls === 'AudioAnalyzer') {
@@ -113,6 +117,13 @@ export class AudioGraph {
     if (n.update) n.update(inst.props);
     this.nodes.set(inst, n);
     return n;
+  }
+  /** The microphone's stream (runtime/mic.js, once the player allows it): into every AudioDeviceInput of the local player. */
+  setMic(stream) { this.mic = stream; for (const [inst, n] of this.nodes) if (inst.ClassName === 'AudioDeviceInput') this.micInto(inst, n); }
+  micInto(inst, n) {
+    const lp = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer, mine = !!this.mic && inst.props.Player === lp && !!lp;
+    if (mine && !n.src) { n.src = this.ctx.createMediaStreamSource(this.mic); n.src.connect(n.output); }
+    else if (!mine && n.src) { n.src.disconnect(); n.src = null; }
   }
   drop(inst) {
     const n = this.nodes.get(inst); if (!n) return;

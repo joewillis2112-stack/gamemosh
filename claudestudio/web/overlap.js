@@ -5,8 +5,12 @@
 //   a sphere against a box by its closest point.
 // - Exact queries test the parts' shapes: Block, Ball (the smallest size axis its diameter), Cylinder (along X, the
 //   smaller of Y and Z its diameter), Wedge (sloped face to -Z, rising to the back top edge), as convex solids by GJK
-//   on their support functions. OURS: CornerWedge, MeshParts and unions as their boxes; a contact counts when the
-//   solids overlap by more than `shrink` studs (faces merely touching don't).
+//   on their support functions; MeshParts and unions by their collision geometry once the renderer has their
+//   triangles (meshSolid): CollisionFidelity Box their box, Hull the hull of their vertices, Default and
+//   PreciseConvexDecomposition the triangles themselves (a solid meets the mesh when it meets one of its triangles or,
+//   the mesh closed, lies inside it). OURS: CornerWedge, and a mesh not loaded yet, as their boxes; a contact counts
+//   when the solids overlap by more than `shrink` studs (faces merely touching don't; between two meshes, touching
+//   triangles count).
 // CFrames: m = [x, y, z, R00, R01, R02, R10, R11, R12, R20, R21, R22] (rows), as web/cframe.js.
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -56,6 +60,71 @@ export function solid(kind, m, size) {
     return { centre: toWorld([0, -h[1] / 3, h[2] / 3]), support: d => { const l = toLocal(d); let best = V[0], bd = -Infinity; for (const v of V) { const s = dot(v, l); if (s > bd) { bd = s; best = v; } } return toWorld(best); } };
   }
   return { centre: c, support: d => { const l = toLocal(d); return toWorld([sg(l[0]) * h[0], sg(l[1]) * h[1], sg(l[2]) * h[2]]); } };
+}
+
+/** A mesh's solid: tris (flat x, y, z x 3, in the part's space over its Size: the renderer's collision triangles) in the
+ *  world, at CFrame m and size; `hull`: as the hull of its vertices (a convex solid); else { mesh, tris, closed, centre,
+ *  lo, hi }. */
+export function meshSolid(m, size, tris, closed, hull = false) {
+  const c = pos(m), R = [axis(m, 0), axis(m, 1), axis(m, 2)], w = new Float64Array(tris.length), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < tris.length; i += 3) {
+    const l = [tris[i] * size[0], tris[i + 1] * size[1], tris[i + 2] * size[2]];
+    for (let k = 0; k < 3; k++) { const v = c[k] + R[0][k] * l[0] + R[1][k] * l[1] + R[2][k] * l[2]; w[i + k] = v; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+  }
+  const centre = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  if (hull) return { centre, support: d => { let b = 0, bd = -Infinity; for (let i = 0; i < w.length; i += 3) { const s = w[i] * d[0] + w[i + 1] * d[1] + w[i + 2] * d[2]; if (s > bd) { bd = s; b = i; } } return [w[b], w[b + 1], w[b + 2]]; } };
+  return { mesh: true, tris: w, closed: !!closed, centre, lo, hi };
+}
+const triSolid = (w, i) => {
+  const a = [w[i], w[i + 1], w[i + 2]], b = [w[i + 3], w[i + 4], w[i + 5]], c = [w[i + 6], w[i + 7], w[i + 8]];
+  return { centre: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], support: d => { const x = dot(a, d), y = dot(b, d), z = dot(c, d); return x >= y && x >= z ? a : y >= z ? b : c; } };
+};
+const triBox = (w, i) => [0, 1, 2].map(k => [Math.min(w[i + k], w[i + 3 + k], w[i + 6 + k]), Math.max(w[i + k], w[i + 3 + k], w[i + 6 + k])]);
+/** Is the point inside the closed mesh? (crossings of a ray from it, counted). */
+export function insideMesh(p, M) {
+  const dir = [0.5773, 0.5775, 0.5771], w = M.tris;
+  if (p[0] < M.lo[0] || p[1] < M.lo[1] || p[2] < M.lo[2] || p[0] > M.hi[0] || p[1] > M.hi[1] || p[2] > M.hi[2]) return false;
+  let n = 0;
+  for (let i = 0; i < w.length; i += 9) {
+    const e1 = [w[i + 3] - w[i], w[i + 4] - w[i + 1], w[i + 5] - w[i + 2]], e2 = [w[i + 6] - w[i], w[i + 7] - w[i + 1], w[i + 8] - w[i + 2]];
+    const q = cross(dir, e2), det = dot(e1, q);
+    if (Math.abs(det) < 1e-12) continue;
+    const t0 = [p[0] - w[i], p[1] - w[i + 1], p[2] - w[i + 2]], u = dot(t0, q) / det;
+    if (u < 0 || u > 1) continue;
+    const r = cross(t0, e1), v = dot(dir, r) / det;
+    if (v < 0 || u + v > 1) continue;
+    if (dot(e2, r) / det > 0) n++;
+  }
+  return n % 2 === 1;
+}
+// A convex solid's world box (its support along the axes).
+const boxOf = A => { const lo = [0, 1, 2].map(k => { const d = [0, 0, 0]; d[k] = -1; return A.support(d)[k]; }), hi = [0, 1, 2].map(k => { const d = [0, 0, 0]; d[k] = 1; return A.support(d)[k]; }); return { lo, hi }; };
+/** Do two solids (convex, or meshes from meshSolid) overlap by more than `shrink` studs? */
+export function overlapAny(A, B, shrink = 1e-3) {
+  if (!A.mesh && !B.mesh) return solidsOverlap(A, B, shrink);
+  if (A.mesh && !B.mesh) return overlapAny(B, A, shrink);
+  if (!A.mesh) { // a convex solid (shrunk) against each triangle; or inside the mesh
+    const bx = boxOf(A);
+    for (let i = 0; i < B.tris.length; i += 9) {
+      const t = triBox(B.tris, i);
+      if (t.some(([l, h], k) => h < bx.lo[k] + shrink || l > bx.hi[k] - shrink)) continue;
+      if (solidsOverlap(A, triSolid(B.tris, i), shrink)) return true;
+    }
+    return B.closed && insideMesh(A.centre, B);
+  }
+  // Two meshes: a triangle of each meeting, or one inside the other (its first vertex).
+  if ([0, 1, 2].some(k => A.hi[k] < B.lo[k] || B.hi[k] < A.lo[k])) return false;
+  for (let i = 0; i < A.tris.length; i += 9) {
+    const ta = triBox(A.tris, i);
+    if (ta.some(([l, h], k) => h < B.lo[k] || l > B.hi[k])) continue;
+    const SA = triSolid(A.tris, i);
+    for (let j = 0; j < B.tris.length; j += 9) {
+      const tb = triBox(B.tris, j);
+      if (tb.some(([l, h], k) => h < ta[k][0] || l > ta[k][1])) continue;
+      if (solidsOverlap(SA, triSolid(B.tris, j), 0)) return true;
+    }
+  }
+  return (B.closed && insideMesh([A.tris[0], A.tris[1], A.tris[2]], B)) || (A.closed && insideMesh([B.tris[0], B.tris[1], B.tris[2]], A));
 }
 
 /** Do two convex solids overlap by more than `shrink` studs? GJK on the Minkowski difference A - B, A shrunk. */
@@ -169,6 +238,23 @@ export function moved(A, u, t) {
 }
 /** Cast A along u (unit) up to `max` studs against B: { t, point, normal } at first contact, or null (missed, or A
  *  starts inside B). The normal is B's surface's, facing back toward A. */
+/** A capsule (the segment a to b swept by a ball of radius r) as a convex solid. */
+export const capsuleSolid = (a, b, r) => ({ centre: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], support: d => { const l = Math.hypot(d[0], d[1], d[2]) || 1, e = (b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1] + (b[2] - a[2]) * d[2] > 0 ? b : a; return [e[0] + d[0] / l * r, e[1] + d[1] / l * r, e[2] + d[2] / l * r]; } });
+/** castSolid against a convex solid or a mesh (meshSolid): a mesh is met at its nearest triangle; one A starts
+ *  inside or against is skipped, as a convex one is. */
+export function castAny(A, u, max, B) {
+  if (!B.mesh) return castSolid(A, u, max, B);
+  if (overlapAny(A, B, 1e-4)) return null;
+  const bx = boxOf(A), lo = bx.lo.map((l, k) => Math.min(l, l + u[k] * max)), hi = bx.hi.map((h, k) => Math.max(h, h + u[k] * max));
+  let best = null;
+  for (let i = 0; i < B.tris.length; i += 9) {
+    const t = triBox(B.tris, i);
+    if (t.some(([l, h], k) => h < lo[k] || l > hi[k])) continue;
+    const r = castSolid(A, u, best ? best.t : max, triSolid(B.tris, i));
+    if (r && r.point && (!best || r.t < best.t)) best = r;
+  }
+  return best;
+}
 export function castSolid(A, u, max, B) {
   let t = 0;
   for (let it = 0; it < 64; it++) {
