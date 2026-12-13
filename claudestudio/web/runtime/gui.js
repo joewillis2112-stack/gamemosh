@@ -24,7 +24,7 @@ import { V2, EnumItem, isA, contentText, pagesOf, methodOf, openType, path2dSegm
 import { ease } from '../tween.js';
 
 import { PlayerList } from './playerlist.js';
-import { objectImageUrl, imageUrls } from './editableimages.js';
+import { objectImageUrl, imageUrls, captureUrl } from './editableimages.js';
 import { BackpackHotbar } from './backpackgui.js';
 import { faceFrame, toWorld, canvasPoint, surfaceMatrix, measure, raster } from './surfacegui.js';
 import { ENUM_FONTS, fontFromEnum, cssFont } from '../fonts.js';
@@ -384,6 +384,23 @@ export class Gui {
     e.sgBusy = true;
     raster(snap, this.sgScale, GUI_CSS).then(img => { e.sgImage = { ...img, version: (e.sgImage ? e.sgImage.version : 0) + 1 }; this.sgDrawn = (this.sgDrawn || 0) + 1; }, err => console.warn('SurfaceGui', err))
       .finally(() => { e.sgBusy = false; if (e.sgLayout && e.sgKey !== null) e.sgPending = true; });
+  }
+  /** The local player's enabled ScreenGuis drawn into images, bottom first, for CaptureService's UICaptureMode All
+   *  (runtime/captures.js): each { canvas, x, y, w, h } in page pixels, drawn at k pixels per page pixel.
+   *  OURS: BillboardGuis, SurfaceGuis and our own UI aren't among them; a ScreenGui's UIScale isn't applied. */
+  async screenImages(k = 1) {
+    const pg = this.players.player && child(this.players.player, 'PlayerGui'), out = [];
+    if (!pg) return out;
+    for (const g of pg.children.filter(c => c.ClassName === 'ScreenGui' && c.props.Enabled).sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder)) {
+      const e = this.els.get(g);
+      if (!e || !e.el.isConnected) continue;
+      const r = e.el.getBoundingClientRect();
+      let snap;
+      try { snap = measure(e.el, e.el.offsetWidth, e.el.offsetHeight, false); } catch (err) { console.warn('capture', err); continue; }
+      const img = await raster(snap, k, GUI_CSS), [bx, by, bw, bh] = img.bounds;
+      out.push({ canvas: img.canvas, x: r.left + bx, y: r.top + by, w: bw, h: bh });
+    }
+    return out;
   }
   // A press on a SurfaceGui's (invisible) copy over its face, at a point something in the world hides.
   sgBlocked(sg, e, ev) {
@@ -1044,8 +1061,9 @@ export class Gui {
   // repeats it at TileSize; ResampleMode Pixelated keeps its pixels sharp. IsLoaded once the image has loaded.
   // Returns the element's own background image (the gradient's, or none).
   drawImage(inst, P, e, set, r, bgImage) {
-    // Images by URL (a path in the game, https or data:). Roblox asset ids can't be fetched here.
-    const ok = u => u && !/^rbxasset/.test(u) ? u : '';
+    // Images by URL (a path in the game, https or data:). Roblox asset ids can't be fetched here. A capture's temporary
+    // id (CaptureService) shows that screenshot.
+    const ok = u => { const t = captureUrl(this.dm, u); return t !== null ? t : u && !/^rbxasset/.test(u) ? u : ''; };
     // (an EditableImage in a Content property: its pixels' URL, runtime/editableimages.js)
     const pick = (key, cv) => ok(P[key]) || objectImageUrl(inst, cv);
     let url = pick('Image', 'ImageContent');

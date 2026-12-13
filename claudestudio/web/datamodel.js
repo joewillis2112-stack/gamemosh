@@ -19,6 +19,8 @@ import { compileSelector, queryDescendants, matchesSelector } from './selector.j
 import { StyleEngine, QUERY_CONDITIONS } from './uistyles.js';
 import { PixelImage, MAX_SIZE as IMAGE_MAX } from './editable/image.js';
 import { EditMesh } from './editable/mesh.js';
+import { zstdCompress, zstdDecompress, zstdContentSize } from './codec/zstd.js';
+import { HASHES } from './codec/hash.js';
 export { CF, BrickColor, Font };
 export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29, AXES: 30, FACES: 31 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
@@ -167,6 +169,14 @@ export const ENUMS = {
   InputActionType: { Bool: 0, Direction1D: 1, Direction2D: 2, Direction3D: 3, ViewportPosition: 4, CFrame: 5 }, InputBindingType: { Automatic: 0, Scriptable: 1 },
   AssetFetchStatus: { Success: 0, Failure: 1, None: 2, Loading: 3, TimedOut: 4 },
   NotificationButtonType: { Primary: 0, Secondary: 1 },
+  HashAlgorithm: { Blake2b: 0, Blake3: 1, Md5: 2, Sha1: 3, Sha256: 4 },
+  CompressionAlgorithm: { Zstd: 0 },
+  CaptureType: { Screenshot: 1, Video: 2 },
+  ConfigSnapshotErrorState: { None: 0, LoadFailed: 1 },
+  ScreenshotCaptureResult: { Success: 0, OtherError: 1, NoDeviceSupport: 2, NoSpaceOnDevice: 3 },
+  UICaptureMode: { All: 0, None: 1 },
+  VideoCaptureResult: { Success: 0, OtherError: 1, ScreenSizeChanged: 2, TimeLimitReached: 3 },
+  VideoCaptureStartedResult: { Success: 0, OtherError: 1, CapturingAlready: 2, NoDeviceSupport: 3, NoSpaceOnDevice: 4 },
   UIInteractionMode: { AllowUserChoice: 0, FocusSelection: 1, VirtualCursor: 2 },
   LightAttenuationMode: { Legacy: 0, Realistic: 1 },
   ReplicationMode: { Automatic: 0, Low: 1, Medium: 2, High: 3 },
@@ -3022,8 +3032,44 @@ defineClass('Camera', 'PVInstance', {
       const { o, u } = cameraRay(self, x, y + inset);
       return [new V3(o[0] + u[0] * (depth || 0), o[1] + u[1] * (depth || 0), o[2] + u[2] * (depth || 0)), new V3(u[0], u[1], u[2])];
     },
+    // Interpolate(endPos, endFocus, duration) (deprecated, still used): a linear tween of CFrame's position and Focus,
+    // stepped each frame (stepCameraTweens), CFrame turned towards Focus throughout; InterpolationFinished at the end.
+    // Another call stops the older tween without the event. Scriptable only, else an error. UNSURE: whether the end
+    // keeps endPos's own rotation (here it faces endFocus, as throughout).
+    Interpolate(self, endPos, endFocus, duration) {
+      if (!(endPos instanceof CF) || !(endFocus instanceof CF)) throw new Error('Interpolate: endPos and endFocus must be CFrames');
+      if (enumName(self.props.CameraType) !== 'Scriptable') throw new Error('Interpolate can only be used when CameraType is Scriptable');
+      const dm = self.dm, P = self.props, c0 = P.CFrame || new CF(), f0 = P.Focus || new CF();
+      (dm.cameraTweens || (dm.cameraTweens = new Map())).set(self, { c0, f0, c1: endPos, f1: endFocus, t: 0, d: Math.max(0, +duration || 0) });
+      return [];
+    },
   },
+  events: ['InterpolationFinished'],
 });
+// A CFrame at `at` looking at `to` (Roblox's CFrame.lookAt, up +Y).
+function lookAtCF(at, to) {
+  let lx = to[0] - at[0], ly = to[1] - at[1], lz = to[2] - at[2];
+  const n = Math.hypot(lx, ly, lz);
+  if (n < 1e-9) return new CF([at[0], at[1], at[2], 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  lx /= n; ly /= n; lz /= n;
+  let rx = -lz, rz = lx, ry = 0; // look x up
+  let rn = Math.hypot(rx, ry, rz);
+  if (rn < 1e-9) { rx = 1; ry = 0; rz = 0; rn = 1; } // (looking straight up or down)
+  rx /= rn; rz /= rn;
+  const ux = ry * lz - rz * ly, uy = rz * lx - rx * lz, uz = rx * ly - ry * lx;
+  return new CF([at[0], at[1], at[2], rx, ux, -lx, ry, uy, -ly, rz, uz, -lz]);
+}
+function stepCameraTweens(dm, dt) {
+  for (const [cam, w] of dm.cameraTweens) {
+    if (cam.destroyed) { dm.cameraTweens.delete(cam); continue; }
+    w.t += dt;
+    const a = w.d > 0 ? Math.min(1, w.t / w.d) : 1, L = (p, q) => p + (q - p) * a;
+    const pos = [L(w.c0.x, w.c1.x), L(w.c0.y, w.c1.y), L(w.c0.z, w.c1.z)], focus = w.f0.lerp(w.f1, a);
+    dm.set(cam, 'Focus', focus);
+    dm.set(cam, 'CFrame', lookAtCF(pos, [focus.x, focus.y, focus.z]));
+    if (a >= 1) { dm.cameraTweens.delete(cam); dm.fire(cam, 'InterpolationFinished', []); }
+  }
+}
 const GUI_INSET_PX = 58; // Roblox's top bar (runtime/gui.js GUI_INSET)
 export function renderCFrame(cam) { const cf = cam.props.CFrame || new CF(); return cam.roll ? cf.mul(CF.fromOrientation(0, 0, 0, 0, 0, cam.roll * 180 / Math.PI)) : cf; }
 // FieldOfView (vertical, degrees) and the diagonal and longer-side ones, for a viewport W x H.
@@ -3108,6 +3154,13 @@ defineClass('Players', 'Instance', {
     // fail as an unknown user does. A thumbnail: the rbxthumb:// address Roblox documents (OURS: not drawn yet).
     GetNameFromUserIdAsync(self, id) { const p = self.children.find(c => c.ClassName === 'Player' && c.props.UserId === id); if (!p) throw new Error('Players:GetNameFromUserIdAsync() failed: Unknown user'); return [p.props.Name]; },
     GetUserIdFromNameAsync(self, name) { const p = self.children.find(c => c.ClassName === 'Player' && String(c.props.Name).toLowerCase() === String(name).toLowerCase()); if (!p) throw new Error('Players:GetUserIdFromNameAsync() failed: Unknown user'); return [p.props.UserId]; },
+    // GetProfileConfigurationFromUserIdAsync(userId) (classes/Players.yaml): the profile's BackgroundAssetId and FrameAssetId
+    // when it has them. OURS: users here have no profile decorations, so it's an empty dictionary; "can only be called
+    // from the server" isn't enforced (one machine runs both sides).
+    GetProfileConfigurationFromUserIdAsync(self, id) {
+      if (typeof id !== 'number' || !Number.isFinite(id)) throw new Error('GetProfileConfigurationFromUserIdAsync: userId must be a number');
+      return self.dm.defer(self, [new LuaTable([])]);
+    },
     GetUserThumbnailAsync(self, id, type, size) {
       const t = enumName(type) || 'HeadShot', n = (/(\d+)x\d+/.exec(enumName(size) || '') || [0, 150])[1];
       return [`rbxthumb://type=${t === 'HeadShot' ? 'AvatarHeadShot' : t === 'AvatarBust' ? 'AvatarBust' : 'Avatar'}&id=${id}&w=${n}&h=${n}`, true];
@@ -4302,6 +4355,79 @@ function jsonEncode(v, seen = new Set()) {
   return 'null';
 }
 const fromJson = v => Array.isArray(v) ? v.map(fromJson) : v && typeof v === 'object' ? new LuaTable(Object.entries(v).map(([k, x]) => [k, fromJson(x)])) : v;
+// EncodingService (classes/EncodingService.yaml): Base64, compression and hashes over buffers.
+// - Base64Encode / Base64Decode: the standard alphabet with = padding; decoding "throws an error" for input that isn't
+//   Base64. UNSURE: whether Roblox accepts missing padding or whitespace; here padding may be left off, and anything
+//   outside the alphabet is an error.
+// - CompressBuffer(input, Zstd, level = 1): levels -7 to 22 (web/codec/zstd.js; OURS: a smaller ratio than Roblox's,
+//   plain zstd either way). DecompressBuffer reads any zstd with its content size; it errors when the size is missing,
+//   over 1 GB or the data is invalid. GetDecompressedBufferSize: that size, or nil.
+// - ComputeBufferHash(input, algorithm): the digest as a buffer (web/codec/hash.js). ComputeStringHash is written in
+//   Luau over it (luau/lib_callbacks.h), so binary strings keep their bytes.
+// OURS: the error wordings.
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', B64_INDEX = new Map([...B64].map((c, i) => [c.charCodeAt(0), i]));
+const bufArg = (v, m, what = 'input') => { if (!(v instanceof BufferV)) throw new Error(`${m}: ${what} must be a buffer`); return v.bytes; };
+const zstdArg = (a, m) => { if (enumName(a) !== 'Zstd') throw new Error(`${m}: algorithm must be an Enum.CompressionAlgorithm`); };
+function base64Encode(b) {
+  const out = new Uint8Array(Math.ceil(b.length / 3) * 4);
+  for (let i = 0, o = 0; i < b.length; i += 3, o += 4) {
+    const n = b[i] << 16 | (b[i + 1] ?? 0) << 8 | (b[i + 2] ?? 0);
+    out[o] = B64.charCodeAt(n >> 18); out[o + 1] = B64.charCodeAt((n >> 12) & 63);
+    out[o + 2] = i + 1 < b.length ? B64.charCodeAt((n >> 6) & 63) : 61; out[o + 3] = i + 2 < b.length ? B64.charCodeAt(n & 63) : 61;
+  }
+  return out;
+}
+function base64Decode(b) {
+  let n = b.length;
+  if (n % 4 === 0 && n && b[n - 1] === 61) n -= b[n - 2] === 61 ? 2 : 1;
+  if (n % 4 === 1) throw new Error('Base64Decode: input is not valid Base64');
+  const out = new Uint8Array((n * 3) >> 2);
+  let acc = 0, k = 0, o = 0;
+  for (let i = 0; i < n; i++) {
+    const v = B64_INDEX.get(b[i]);
+    if (v === undefined) throw new Error('Base64Decode: input is not valid Base64');
+    acc = acc << 6 | v; k += 6;
+    if (k >= 8) { k -= 8; out[o++] = (acc >> k) & 255; }
+  }
+  if (acc & ((1 << k) - 1)) throw new Error('Base64Decode: input is not valid Base64');
+  return out;
+}
+defineClass('EncodingService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    Base64Encode(self, input) { return [new BufferV(base64Encode(bufArg(input, 'Base64Encode')))]; },
+    Base64Decode(self, input) { return [new BufferV(base64Decode(bufArg(input, 'Base64Decode')))]; },
+    CompressBuffer(self, input, algorithm, level) {
+      const b = bufArg(input, 'CompressBuffer');
+      zstdArg(algorithm, 'CompressBuffer');
+      const l = level == null ? 1 : +level;
+      if (!Number.isInteger(l) || l < -7 || l > 22) throw new Error('CompressBuffer: compressionLevel must be an integer from -7 to 22 for Zstd');
+      return [new BufferV(zstdCompress(b, l))];
+    },
+    DecompressBuffer(self, input, algorithm) {
+      const b = bufArg(input, 'DecompressBuffer');
+      zstdArg(algorithm, 'DecompressBuffer');
+      const size = zstdContentSize(b);
+      if (size == null) throw new Error("DecompressBuffer: the compressed data doesn't give its decompressed size");
+      if (size > 2 ** 30) throw new Error('DecompressBuffer: the decompressed data would be larger than 1 GB');
+      let out;
+      try { out = zstdDecompress(b); } catch (e) { throw new Error('DecompressBuffer: ' + e.message.replace(/^zstd: /, '')); }
+      return [new BufferV(out)];
+    },
+    GetDecompressedBufferSize(self, input, algorithm) {
+      const b = bufArg(input, 'GetDecompressedBufferSize');
+      zstdArg(algorithm, 'GetDecompressedBufferSize');
+      const size = zstdContentSize(b);
+      return [size == null || size > 2 ** 30 ? null : size];
+    },
+    ComputeBufferHash(self, input, algorithm) {
+      const b = bufArg(input, 'ComputeBufferHash'), f = HASHES[enumName(algorithm)];
+      if (!f) throw new Error('ComputeBufferHash: algorithm must be an Enum.HashAlgorithm');
+      return [new BufferV(f(b))];
+    },
+    ComputeStringHash() { return []; }, // (written in Luau: luau/lib_callbacks.h; this stub names it for the class table)
+  },
+});
 defineClass('HttpService', 'Instance', {
   creatable: false, service: true,
   props: { HttpEnabled: ['bool', false] },
@@ -4591,7 +4717,7 @@ function standardPages(dm, items, size = 50, cls = 'StandardPages') { const p = 
 // Studio test: products, passes and badges are the place's own (dm.store, saved by placefile.js as `store`; OURS), and
 // test purchases and awarded badges are kept in this browser's per-place storage, as DataStores are (OURS).
 const MARKET_PREFIX = 'cs-market|', BADGE_PREFIX = 'cs-badge|';
-export const emptyStore = () => ({ products: [], passes: [], badges: [], subscriptions: [] });
+export const emptyStore = () => ({ products: [], passes: [], badges: [], subscriptions: [], configs: [] });
 const storeItem = (dm, list, id) => ((dm.store && dm.store[list]) || []).find(x => x.id === id) || null;
 const isPlayer = p => p instanceof Instance && p.ClassName === 'Player';
 const playerByUserId = (dm, id) => dm.service('Players').children.find(p => isPlayer(p) && p.props.UserId === id) || null;
@@ -4636,6 +4762,9 @@ export function buyPrompted(dm) {
   const uid = req.player.props.UserId;
   if (req.kind === 'Subscription') subscribe(dm, uid, req.id);
   else if (req.kind === 'CancelSubscription') unsubscribe(dm, uid, req.id);
+  else if (req.kind === 'NotifyOptIn') storage(dm).set(notifyKey(uid), String(Date.now()));
+  else if (req.kind === 'SaveCaptures') { if (dm.hooks.saveCaptures) dm.hooks.saveCaptures(req.items); }
+  else if (req.kind === 'ShareCapture') { req.sharing = dm.hooks.shareCapture ? dm.hooks.shareCapture(req.items[0], req.launchData) : null; }
   else if (req.kind === 'Bulk') for (const it of req.items) { it.status = owns(dm, it.kind, uid, it.id) ? 'AlreadyOwned' : 'Success'; storage(dm).set(ownedKey(it.kind, uid, it.id), String(Date.now())); }
   else if (req.kind === 'Product') {
     const r = { PurchaseId: uuid4(), PlayerId: uid, PlaceIdWherePurchased: dm.game.props.PlaceId, ProductId: req.id, CurrencyType: 'Robux', CurrencySpent: req.price ?? 0 };
@@ -4662,6 +4791,9 @@ export function closePrompted(dm) {
   } else if (req.kind === 'RobloxSubscription') dm.fire(svc, 'PromptRobloxSubscriptionPurchaseFinished', [req.player, false]);
   else if (req.kind === 'Premium') dm.fire(svc, 'PromptPremiumPurchaseFinished', []);
   else if (req.kind === 'VIPServer') { /* ("does not report whether the user completed the purchase") */ }
+  else if (req.kind === 'NotifyOptIn') dm.fire(dm.service('ExperienceNotificationService'), 'OptInPromptClosed', []);
+  else if (req.kind === 'SaveCaptures') req.done(req.bought);
+  else if (req.kind === 'ShareCapture') { if (req.sharing && req.sharing.then) req.sharing.then(ok => req.done(!!ok), () => req.done(false)); else req.done(req.bought); }
   else dm.fire(svc, req.kind === 'GamePass' ? 'PromptGamePassPurchaseFinished' : 'PromptPurchaseFinished', [req.player, req.id, req.bought]);
 }
 // Subscriptions: the place's own (dm.store.subscriptions: { id "EXP-…", name, description, icon, price in Robux }; OURS),
@@ -4711,6 +4843,183 @@ function promptOther(self, player, req, method) {
   if (dm.hooks.purchase) dm.hooks.purchase(dm.purchasing);
   return [];
 }
+// ConfigService and ConfigSnapshot (classes/ConfigService.yaml, ConfigSnapshot.yaml): the experience's configs, a key and
+// a value each, are the place's own (dm.store.configs: { id: key, value }, set in the editor's Store panel; OURS: Roblox
+// keeps them on its site). GetConfigAsync and GetConfigForPlayerAsync give a snapshot of them as they are then;
+// GetValue(key) is a testing value set with SetTestingValue when there is one, else the snapshot's (nil for a key it
+// hasn't); Refresh reads them again and fires GetValueChangedSignal(key) for each key whose value changed.
+// OURS: configs don't change while a place plays, so UpdateAvailable never fires, Outdated stays false and Error None;
+// there are no experiments, so a player's snapshot is everyone's; "only game servers" isn't enforced (one machine).
+const configValues = dm => new Map(((dm.store && dm.store.configs) || []).filter(c => typeof c.id === 'string' && c.id).map(c => [c.id, c.value]));
+const configLua = v => v == null ? null : typeof v === 'object' ? fromJson(v) : v;
+const configKey = (k, m) => { if (typeof k !== 'string') throw new Error(`${m}: key must be a string`); return k; };
+function configSnapshot(svc) {
+  const s = new Instance(svc.dm, 'ConfigSnapshot');
+  s.props.Name = 'ConfigSnapshot'; s.service = svc; s.values = configValues(svc.dm);
+  return s;
+}
+defineClass('ConfigSnapshot', 'Instance', {
+  creatable: false,
+  props: { Error: ['Enum.ConfigSnapshotErrorState', 'None'], Outdated: ['bool', false] },
+  methods: {
+    GetValue(self, key) {
+      configKey(key, 'GetValue');
+      const t = self.service && self.service.testValues;
+      return [t && t.has(key) ? t.get(key) : configLua(self.values.get(key))];
+    },
+    GetValueChangedSignal(self, key) { return [new SignalRef(self, 'ValueChanged:' + configKey(key, 'GetValueChangedSignal'))]; },
+    Refresh(self) {
+      const old = self.values, now = configValues(self.dm);
+      self.values = now;
+      for (const k of new Set([...old.keys(), ...now.keys()])) if (JSON.stringify(old.get(k)) !== JSON.stringify(now.get(k))) self.dm.fire(self, 'ValueChanged:' + k, []);
+      return [];
+    },
+  },
+  events: ['UpdateAvailable'],
+});
+defineClass('ConfigService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    GetConfigAsync(self) { return self.dm.defer(self, [configSnapshot(self)]); },
+    GetConfigForPlayerAsync(self, player) {
+      if (!isPlayer(player)) throw new Error('GetConfigForPlayerAsync: player must be a Player');
+      return self.dm.defer(self, [configSnapshot(self)]);
+    },
+    SetTestingValue(self, key, value) { (self.testValues || (self.testValues = new Map())).set(configKey(key, 'SetTestingValue'), value ?? null); return []; },
+    ClearTestingValue(self, key) { if (self.testValues) self.testValues.delete(configKey(key, 'ClearTestingValue')); return []; },
+  },
+});
+// CaptureService (classes/CaptureService.yaml, Capture.yaml, ScreenshotCapture.yaml, VideoCapture.yaml). The device side is
+// web/runtime/captures.js (dm.hooks.capture, videoStart, videoStop, saveCaptures, shareCapture); the callbacks run in
+// Luau (luau/lib_callbacks.h, over __CaptureShot, __VideoStart, __VideoStop, __SavePrompt, __SharePrompt and __CaptureDone).
+// - CaptureScreenshot(onCaptureReady) and TakeScreenshotCaptureAsync(onCaptureReady, captureParams): CaptureBegan
+//   (Screenshot) fires, and the screen is captured once its handlers have run and the screen has redrawn; then
+//   CaptureEnded(Screenshot). The callback gets a temporary content id ("rbxtemp://N", which image properties show), or
+//   an Enum.ScreenshotCaptureResult and a ScreenshotCapture (Content.fromObject shows it).
+//   captureParams.UICaptureMode: None (the default) leaves the UI out; All draws the player's ScreenGuis over the view.
+//   OURS: All leaves out BillboardGuis, SurfaceGuis and our own UI. UNSURE: whether CaptureScreenshot keeps the UI (here
+//   it doesn't).
+// - StartVideoCaptureAsync(onCaptureReady): records the 3D view until StopVideoCapture or 30 seconds. It returns an
+//   Enum.VideoCaptureStartedResult (CapturingAlready while one records; NoDeviceSupport with no recorder). The callback
+//   gets Success, or TimeLimitReached at 30 s, and a VideoCapture with its TimeLength. "captureParams is currently
+//   non-operational".
+// - PromptSaveCapturesToGallery(captures, resultCallback): the prompt card (web/runtime/purchases.js, kind
+//   SaveCaptures). Save downloads them; OURS: the device's downloads stand in for the Captures gallery. The callback
+//   gets each capture (content id or Capture) mapped to whether it was saved.
+// - PromptShareCapture(content, launchData, onAccepted, onDenied): the prompt card (kind ShareCapture). Share uses the
+//   device's share sheet with the file and launchData, or downloads it where there's none ("prompts them to download
+//   the capture instead").
+// Everything is on the client: with no local player these are errors. OURS: the gallery and upload calls aren't here.
+defineClass('Capture', 'Instance', {
+  creatable: false,
+  props: { CaptureTime: ['DateTime', null], CaptureType: ['Enum.CaptureType', 'Screenshot'], FilePathString: ['string', ''], LocalId: ['string', ''], SourcePlaceId: ['number', 0], SourceUniverseId: ['number', 0] },
+});
+defineClass('ScreenshotCapture', 'Capture', { creatable: false });
+defineClass('VideoCapture', 'Capture', { creatable: false, props: { TimeLength: ['number', 0] } });
+// A capture the device made ({ url, mime, w, h, seconds }): its temporary id, and the Capture object when asked for.
+function keepCapture(dm, type, shot, object) {
+  const id = `rbxtemp://${(dm.captureSeq = (dm.captureSeq || 0) + 1)}`;
+  (dm.captures || (dm.captures = new Map())).set(id, { type, ...shot });
+  if (!object) return id;
+  const c = new Instance(dm, type === 'Video' ? 'VideoCapture' : 'ScreenshotCapture');
+  Object.assign(c.props, { Name: c.ClassName, CaptureTime: new DateTimeV(Date.now()), CaptureType: type, LocalId: id, SourcePlaceId: dm.game.props.PlaceId || 0, SourceUniverseId: dm.game.props.GameId || 0 });
+  if (type === 'Video') c.props.TimeLength = shot.seconds || 0;
+  return c;
+}
+// The capture a content id, Content or Capture names (null when it isn't one of this session's).
+function captureOf(dm, v) {
+  if (v instanceof ContentV) v = v.kind === 'Object' ? v.object : v.uri;
+  if (v instanceof Instance && isA(v.ClassName, 'Capture')) v = v.props.LocalId;
+  const c = typeof v === 'string' && dm.captures && dm.captures.get(v);
+  return c ? { id: v, ...c } : null;
+}
+// An event the next frame (a Luau wrapper connects to __CaptureDone just after the call that may fire it).
+const later = (dm, inst, ev, args) => (dm.deferred || (dm.deferred = [])).push([inst, ev, args]);
+function captureClient(self, method) { const me = localPlayer(self.dm); if (!me) throw new Error(`${method} can only be called from the client`); return me; }
+defineClass('CaptureService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    // (written in Luau, luau/lib_callbacks.h; these stubs name them for the class table)
+    CaptureScreenshot() { return []; }, TakeScreenshotCaptureAsync() { return []; }, StartVideoCaptureAsync() { return []; },
+    PromptSaveCapturesToGallery() { return []; }, PromptShareCapture() { return []; },
+    StopVideoCapture(self) { captureClient(self, 'StopVideoCapture'); if (self.dm.hooks.videoStop) self.dm.hooks.videoStop('Success'); return []; },
+    // A screenshot: CaptureBegan now, then the device's picture; __CaptureDone(token, result, id or Capture).
+    __CaptureShot(self, object, ui) {
+      captureClient(self, object ? 'TakeScreenshotCaptureAsync' : 'CaptureScreenshot');
+      const dm = self.dm, token = (dm.captureTokens = (dm.captureTokens || 0) + 1), type = enumItem('CaptureType', 'Screenshot');
+      const done = (result, value) => { later(dm, self, 'CaptureEnded', [type]); later(dm, self, '__CaptureDone', [token, object ? enumItem('ScreenshotCaptureResult', result) : result, value ?? null]); };
+      dm.fire(self, 'CaptureBegan', [type]);
+      if (!dm.hooks.capture) { done('NoDeviceSupport'); return [token]; }
+      dm.hooks.capture({ ui: !!ui }).then(shot => done('Success', keepCapture(dm, 'Screenshot', shot, object)), err => { console.warn('CaptureService', err); done('OtherError'); });
+      return [token];
+    },
+    // A recording: started now (an Enum.VideoCaptureStartedResult, and the token its __CaptureDone will carry).
+    __VideoStart(self) {
+      captureClient(self, 'StartVideoCaptureAsync');
+      const dm = self.dm;
+      const res = r => enumItem('VideoCaptureStartedResult', r);
+      if (dm.recording) return [res('CapturingAlready'), 0];
+      if (!dm.hooks.videoStart) return [res('NoDeviceSupport'), 0];
+      const token = (dm.captureTokens = (dm.captureTokens || 0) + 1), type = enumItem('CaptureType', 'Video');
+      const started = dm.hooks.videoStart(30, (result, shot) => {
+        dm.recording = null;
+        dm.fire(self, 'CaptureEnded', [type]);
+        dm.fire(self, '__CaptureDone', [token, enumItem('VideoCaptureResult', shot ? result : 'OtherError'), shot ? keepCapture(dm, 'Video', shot, true) : null]);
+      });
+      if (started !== 'Success') return [res(started), 0];
+      dm.recording = token;
+      dm.fire(self, 'CaptureBegan', [type]);
+      return [res('Success'), token];
+    },
+    // The save prompt for these captures; __CaptureDone(token, saved) when it closes.
+    __SavePrompt(self, list) {
+      const me = captureClient(self, 'PromptSaveCapturesToGallery'), dm = self.dm;
+      const items = (list instanceof LuaTable ? list.entries.map(([, v]) => v) : []).map(v => captureOf(dm, v)).filter(Boolean);
+      const token = (dm.captureTokens = (dm.captureTokens || 0) + 1);
+      if (!items.length || dm.purchasing) { later(dm, self, '__CaptureDone', [token, false]); return [token]; } // (OURS: one prompt at a time)
+      dm.purchasing = { kind: 'SaveCaptures', player: me, name: items.length === 1 ? (items[0].type === 'Video' ? 'Video' : 'Screenshot') : `${items.length} captures`, price: null, icon: items.find(c => c.type === 'Screenshot')?.url || '', owned: false, bought: false, items, done: saved => dm.fire(self, '__CaptureDone', [token, saved]) };
+      if (dm.hooks.purchase) dm.hooks.purchase(dm.purchasing);
+      return [token];
+    },
+    // The share prompt for this capture; __CaptureDone(token, shared) when it closes.
+    __SharePrompt(self, content, launchData) {
+      const me = captureClient(self, 'PromptShareCapture'), dm = self.dm, item = captureOf(dm, content);
+      const token = (dm.captureTokens = (dm.captureTokens || 0) + 1);
+      if (!item || dm.purchasing) { later(dm, self, '__CaptureDone', [token, false]); return [token]; }
+      dm.purchasing = { kind: 'ShareCapture', player: me, name: item.type === 'Video' ? 'Video' : 'Screenshot', price: null, icon: item.type === 'Screenshot' ? item.url : '', owned: false, bought: false, items: [item], launchData: launchData == null ? '' : String(launchData), done: shared => dm.fire(self, '__CaptureDone', [token, shared]) };
+      if (dm.hooks.purchase) dm.hooks.purchase(dm.purchasing);
+      return [token];
+    },
+  },
+  events: ['CaptureBegan', 'CaptureEnded', 'UserCaptureSaved', '__CaptureDone'],
+});
+// ExperienceNotificationService (classes/ExperienceNotificationService.yaml): asking the local player to turn on the
+// experience's notifications. PromptOptIn shows the prompt card (web/runtime/purchases.js, kind NotifyOptIn; one at a
+// time with purchase prompts); OptInPromptClosed fires when it closes, either way. CanPromptOptInAsync: true until the
+// player turns them on (kept in this browser, as test purchases are; the Store panel's Forget clears it).
+// Both "always infer the local player" and run on the client: with no local player they're errors.
+// OURS: no notifications are ever sent; there's no age check. UNSURE: what PromptOptIn does for a player who already
+// turned them on (here, nothing shows and nothing fires).
+const notifyKey = uid => `${MARKET_PREFIX}notify|${uid}`;
+function notifyPlayer(self, method) {
+  const me = localPlayer(self.dm);
+  if (!me) throw new Error(`${method} can only be called from the client`);
+  return me;
+}
+defineClass('ExperienceNotificationService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    CanPromptOptInAsync(self) { const me = notifyPlayer(self, 'CanPromptOptInAsync'); return self.dm.defer(self, [!storage(self.dm).get(notifyKey(me.props.UserId))]); },
+    PromptOptIn(self) {
+      const dm = self.dm, me = notifyPlayer(self, 'PromptOptIn');
+      if (dm.purchasing || storage(dm).get(notifyKey(me.props.UserId))) return [];
+      dm.purchasing = { kind: 'NotifyOptIn', player: me, name: String(dm.game.props.Name || 'This experience'), price: null, icon: '', owned: false, bought: false };
+      if (dm.hooks.purchase) dm.hooks.purchase(dm.purchasing);
+      return [];
+    },
+  },
+  events: ['OptInPromptClosed'],
+});
 const dateOf = ms => ms == null ? null : new DateTimeV(ms);
 function rankedItem(dm, type, id) { return new LuaTable([['ProductIdentifier', new LuaTable([['InfoType', enumItem('InfoType', type)], ['Id', id]])], ['ProductInfo', productInfo(dm, id, type)]]); }
 const INFO_TYPES = { GamePass: 'passes', Product: 'products' };
@@ -6565,6 +6874,7 @@ export class DataModel {
     this.clock = (this.clock || 0) + dt; this.frames = (this.frames || 0) + 1;
     if (this.explosions && this.explosions.length) for (const e of this.explosions.splice(0)) { if (e.went || e.destroyed || !isDescendant(e, this.workspace)) continue; e.went = this.clock; detonate(this, e); (this.spent || (this.spent = [])).push(e); }
     if (this.spent && this.spent.length) this.spent = this.spent.filter(e => { if (this.clock - e.went < 3) return true; if (!e.destroyed && e.parent) this.setParent(e, null); return false; });
+    if (this.cameraTweens && this.cameraTweens.size) stepCameraTweens(this, dt);
     if (this.playingSounds.size) this.stepSounds(dt);
     if (this.audioActions && this.audioActions.length) this.runAudioActions();
     if (this.playingAudio.size) this.stepAudio(dt);
@@ -6711,7 +7021,7 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 const STUDIO_ONLY = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
 const STUDIO_READABLE = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
-for (const k of ['Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
+for (const k of ['ConfigSnapshot.Error', 'ConfigSnapshot.Outdated', 'Capture.CaptureTime', 'Capture.CaptureType', 'Capture.FilePathString', 'Capture.LocalId', 'Capture.SourcePlaceId', 'Capture.SourceUniverseId', 'VideoCapture.TimeLength', 'Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
 
 // ------------------------------------------------------------------ the Luau-facing host

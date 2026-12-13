@@ -26,7 +26,7 @@ import { Constraints } from './constraints.js';
 import { cubeProjectUVs } from './cubeuv.js';
 import { operate, faceColors } from '../modeling/csg.js';
 import { characterOf } from './charforces.js';
-import { objectImage, objectImageUrl, imageCurrent } from './editableimages.js';
+import { objectImage, objectImageUrl, imageCurrent, captureUrl } from './editableimages.js';
 
 const STUD = 0.28; // metres (Roblox's conversion); glTF files are in metres
 // A DataModelMesh's look (World.special): BlockMesh a Brick, CylinderMesh a cylinder along Y, else by MeshType.
@@ -379,7 +379,7 @@ export class World {
       // A built-in image, or an image by URL (a painted one is a PNG data URL); asset ids aren't loaded yet.
       const ed = objectImage(c, 'ColorMapContent') || objectImage(c, 'TextureContent'); // (an EditableImage: runtime/editableimages.js)
       if (ed) this.useImage(ed, inst, 'decal');
-      const D = c.props, url = (ed && objectImageUrl(c, objectImage(c, 'ColorMapContent') ? 'ColorMapContent' : 'TextureContent')) || this.builtinUrl(D.Texture) || (/^(data:image\/|blob:|https?:)/.test(D.Texture) || (!/^rbx/i.test(D.Texture) && /\.(png|jpe?g|webp)$/i.test(D.Texture)) ? this.resolveUrl(D.Texture) : null); // Roblox's own asset URLs (rbxasset://, rbxassetid://) aren't fetchable here
+      const D = c.props, url = (ed && objectImageUrl(c, objectImage(c, 'ColorMapContent') ? 'ColorMapContent' : 'TextureContent')) || captureUrl(this.dm, D.Texture) || this.builtinUrl(D.Texture) || (/^(data:image\/|blob:|https?:)/.test(D.Texture) || (!/^rbx/i.test(D.Texture) && /\.(png|jpe?g|webp)$/i.test(D.Texture)) ? this.resolveUrl(D.Texture) : null); // Roblox's own asset URLs (rbxasset://, rbxassetid://) aren't fetchable here
       if (!url || D.Transparency >= 1) continue;
       const wedgeFront = D.Face === 'Front' && isWedge(inst);
       const [pos, rot] = wedgeFront ? [[0, 0, 0], [Math.PI / 4, 0, 0]] : FACES[D.Face] || FACES.Front;

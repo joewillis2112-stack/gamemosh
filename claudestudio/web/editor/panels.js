@@ -3,7 +3,7 @@
 // changes (at most once a frame). Every edit is a command, so it can be undone.
 // Each Explorer row has Studio's + (Insert Object, under that row: onAdd); double-clicking a row
 // opens it (a script in the script editor: onOpen); a script's Properties offer Edit Script.
-import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, propertiesOf } from '../datamodel.js';
+import { ENUMS, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, AxesV, FacesV, FACE_BITS, propertiesOf } from '../datamodel.js';
 
 // Studio shows these services in the Explorer, in this order (others it hides).
 const SHOWN = ['Workspace', 'Players', 'Lighting', 'MaterialService', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'SoundService']; // (each when the place has it)
@@ -141,7 +141,14 @@ export class Properties {
 // sets both), NumberSequence one number (constant), "start end", or Roblox's serialised form
 // ("time value envelope" per keypoint, checked with Roblox's rules).
 const nums = s => { const m = String(s).match(/-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/gi); return m ? m.map(Number) : []; };
+// A set of faces or axes as their names ("Right, Top, Back"; "X, Z"); none is empty text.
+const setText = (names, bitOf, Make) => ({
+  show: v => names.filter(n => v.mask & bitOf(n)).join(', '),
+  parse: s => { let m = 0; for (const n of String(s).split(/[\s,]+/).filter(Boolean)) { const k = names.find(x => x.toLowerCase() === n.toLowerCase()); if (!k) return null; m |= bitOf(k); } return new Make(m); },
+});
 const TEXT_TYPES = {
+  Faces: setText(Object.keys(FACE_BITS), n => FACE_BITS[n], FacesV),
+  Axes: setText(['X', 'Y', 'Z'], n => ({ X: 1, Y: 2, Z: 4 })[n], AxesV),
   // A Font as 'Family, Weight, Style' with the family's short name (Oswald, Bold, Italic); a full rbxasset or
   // rbxassetid id is kept as typed. Weight and Style may be left out (Regular, Normal).
   Font: {

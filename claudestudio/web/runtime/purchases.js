@@ -14,7 +14,7 @@
 import { UI, injectKit, esc } from './uikit.js';
 import { buyPrompted, closePrompted } from '../datamodel.js';
 
-const KIND = { Product: 'Developer product', GamePass: 'Pass', Asset: 'Item', Bundle: 'Bundle', Subscription: 'Subscription', CancelSubscription: 'Subscription' };
+const KIND = { Product: 'Developer product', GamePass: 'Pass', Asset: 'Item', Bundle: 'Bundle', Subscription: 'Subscription', CancelSubscription: 'Subscription', NotifyOptIn: 'Notifications', SaveCaptures: 'Capture', ShareCapture: 'Capture' };
 // The words for each kind and stage: [heading, note, buttons] (buttons: [key, label, primary]).
 const UNAVAILABLE = { RobloxSubscription: 'Roblox Plus can\'t be bought in a test: there is no account here.', Premium: 'Premium can\'t be bought in a test: there is no account here.', VIPServer: 'Private servers can\'t be bought here: this place runs on one machine.', CancelSubscription: 'You aren\'t subscribed to this, or it already won\'t renew.' };
 function words(r, stage) {
@@ -22,6 +22,12 @@ function words(r, stage) {
   if (stage === 'unavailable') return [r.kind === 'CancelSubscription' ? 'Nothing to cancel' : 'Not available here', UNAVAILABLE[r.kind] || 'This can\'t be bought here.', ok];
   if (r.kind === 'Subscription') return stage === 'ask' ? ['Test subscription', 'This is a test: nothing is charged. It renews every 30 days until you cancel it.', [['buy', 'Subscribe', true], ['cancel', 'Cancel', false]]]
     : stage === 'done' ? ['Subscribed', 'It renews every 30 days until you cancel it.', ok] : ['Already subscribed', 'You are already subscribed to this.', ok];
+  if (r.kind === 'SaveCaptures') return stage === 'ask' ? ['Save', r.items.length > 1 ? 'These go to your downloads.' : 'This goes to your downloads.', [['buy', 'Save', true], ['cancel', 'Cancel', false]]]
+    : ['Saved', r.items.length > 1 ? 'They are in your downloads.' : 'It is in your downloads.', ok];
+  if (r.kind === 'ShareCapture') return stage === 'ask' ? ['Share', 'Share it with a link to this experience. Where this device can\'t share, it goes to your downloads.', [['buy', 'Share', true], ['cancel', 'Cancel', false]]]
+    : ['Shared', 'Sent to your device\'s share options, or to your downloads.', ok];
+  if (r.kind === 'NotifyOptIn') return stage === 'ask' ? ['Notifications', 'Turn on notifications from this experience to hear when something new happens.', [['buy', 'Turn on', true], ['cancel', 'Not now', false]]]
+    : ['Notifications on', 'You\'ll hear from this experience when something new happens.', ok];
   if (r.kind === 'CancelSubscription') return stage === 'ask' ? ['End subscription', 'It stays active until the end of this period, then stops.', [['buy', 'End it', true], ['cancel', 'Keep it', false]]]
     : ['Subscription ended', 'It stays active until the end of this period.', ok];
   if (stage === 'ask') return ['Test purchase', 'This is a test: nothing is charged.', [['buy', 'Buy', true], ['cancel', 'Cancel', false]]];
@@ -29,6 +35,8 @@ function words(r, stage) {
   return ['Already yours', `You already own this ${r.kind === 'GamePass' ? 'pass' : r.kind === 'Bundle' ? 'bundle' : 'item'}.`, ok];
 }
 const TAG = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M3.5 12.2V4.6c0-.6.5-1.1 1.1-1.1h7.6l8.3 8.3-8.7 8.7z"/><circle cx="8.2" cy="8.2" r="1.6" fill="#fff" stroke="none"/></svg>`;
+const BELL = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5h-14z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>`;
+const CAMERA = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M3.5 8.5h3.6l1.6-2.5h6.6l1.6 2.5h3.6v10.5h-17z"/><circle cx="12" cy="13.2" r="3.4"/></svg>`;
 const TICK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 const COIN = `<span style="display:inline-block;width:15px;height:15px;border-radius:50%;background:${UI.teal};box-shadow:inset 0 0 0 3px rgba(255,255,255,0.55);vertical-align:-2px;margin-right:6px"></span>`;
 
@@ -48,7 +56,7 @@ export class Purchases {
   title() { const r = this.req; return r.name || `${KIND[r.kind] || 'Item'} ${r.id}`; }
   render() {
     const r = this.req, ask = this.stage === 'ask', done = this.stage === 'done';
-    const icon = ask && r.icon && /^(https?:|data:|\.{0,2}\/)/.test(r.icon) ? `<img src="${esc(r.icon)}" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()">` : done ? TICK : TAG;
+    const icon = ask && r.icon && /^(https?:|data:|blob:|\.{0,2}\/)/.test(r.icon) ? `<img src="${esc(r.icon)}" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()">` : done ? TICK : r.kind === 'NotifyOptIn' ? BELL : r.kind === 'SaveCaptures' || r.kind === 'ShareCapture' ? CAMERA : TAG;
     const btn = (k, text, primary) => `<button data-p="${k}" class="cs-ui-pill" style="flex:1;height:42px;font-size:15px;${primary ? `background:${UI.accent};color:#fff` : `background:transparent;color:${UI.ink};box-shadow:inset 0 0 0 1.5px ${UI.line}`}">${esc(text)}</button>`;
     const [head, note, buttons] = words(r, this.stage);
     const list = r.kind === 'Bulk' && ask ? `<div data-p="items" style="display:flex;flex-direction:column;gap:4px;font-size:14px">${r.items.map(it => `<div>${esc(it.kind === 'Bundle' ? 'Bundle' : 'Avatar item')} ${esc(String(it.id))}</div>`).join('')}</div>` : '';

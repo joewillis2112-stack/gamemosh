@@ -149,7 +149,7 @@ export function savePlace(dm) {
 // The place's products, passes and badges (MarketplaceService, BadgeService: Roblox keeps them on its site; here the place
 // does): { products, passes, badges }, each item { id, name, description, price (products and passes), icon, enabled
 // (badges), created }; saved only when there is one.
-const STORE_LISTS = { products: ['price'], passes: ['price'], badges: ['enabled'], subscriptions: ['price', 'stringId'] }; // (a subscription's id is a string: "EXP-…")
+const STORE_LISTS = { products: ['price'], passes: ['price'], badges: ['enabled'], subscriptions: ['price', 'stringId'], configs: ['stringId', 'value'] }; // (a subscription's id is a string: "EXP-…"; a config's, its key)
 function cleanItem(x, extra) {
   if (!x || typeof x !== 'object') return null;
   const str = extra.includes('stringId');
@@ -157,6 +157,7 @@ function cleanItem(x, extra) {
   const o = { id: str ? x.id : +x.id, name: String(x.name ?? ''), description: String(x.description ?? ''), icon: String(x.icon ?? '') };
   if (extra.includes('price')) o.price = Math.max(0, Math.round(+x.price || 0));
   if (extra.includes('enabled')) o.enabled = x.enabled !== false;
+  if (extra.includes('value')) { try { o.value = JSON.parse(JSON.stringify(x.value ?? null)); } catch { o.value = null; } } // (a config's: JSON's types)
   if (Number.isFinite(+x.created)) o.created = +x.created;
   return o;
 }

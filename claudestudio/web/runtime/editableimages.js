@@ -29,5 +29,16 @@ export function imageUrl(img) {
 }
 /** Is img's last picture its pixels as they are now? */
 export function imageCurrent(img) { const c = cache.get(img); return !!c && !!img.pixels && c.version === img.pixels.version; }
-/** The URL a Content property shows when it holds an EditableImage ('' when it doesn't). */
-export function objectImageUrl(inst, key) { const o = objectImage(inst, key); return o ? imageUrl(o) : ''; }
+/** The picture a temporary capture id ("rbxtemp://N", from CaptureService) shows: its URL, or '' when it's no
+ *  screenshot of this session; null for any other URL. */
+export function captureUrl(dm, u) {
+  if (typeof u !== 'string' || !u.startsWith('rbxtemp://')) return null;
+  const c = dm && dm.captures && dm.captures.get(u);
+  return c && c.type === 'Screenshot' ? c.url : '';
+}
+/** The URL a Content property shows when it holds an EditableImage or a ScreenshotCapture ('' when it doesn't). */
+export function objectImageUrl(inst, key) {
+  const c = inst && inst.contentObj && inst.contentObj[key];
+  if (c && c.ClassName === 'ScreenshotCapture') return captureUrl(inst.dm, c.props.LocalId) || '';
+  const o = objectImage(inst, key); return o ? imageUrl(o) : '';
+}

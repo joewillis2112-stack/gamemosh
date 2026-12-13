@@ -862,6 +862,68 @@ function lib.methods.PreloadAsync(self, list, callback)
   if conn then conn:Disconnect() end
 end
 
+-- CaptureService's callbacks (classes/CaptureService.yaml; the capturing is web/datamodel.js __CaptureShot and the rest,
+-- and web/runtime/captures.js): each call gets a token, and its callback runs when __CaptureDone carries that token.
+local function captureDone(self, token, f)
+  local conn
+  conn = self.__CaptureDone:Connect(function(t, ...) if t == token then conn:Disconnect() f(...) end end)
+end
+local function needFn(f, method, what, optional)
+  if (f ~= nil or not optional) and type(f) ~= "function" then error(method .. ": " .. what .. " must be a function", 3) end
+end
+-- CaptureScreenshot(onCaptureReady): the callback gets the capture's temporary content id.
+function lib.methods.CaptureScreenshot(self, onCaptureReady)
+  member(self, "CaptureService", "CaptureScreenshot")
+  needFn(onCaptureReady, "CaptureScreenshot", "onCaptureReady")
+  captureDone(self, self:__CaptureShot(false, false), function(result, id) if result == "Success" then onCaptureReady(id) end end)
+end
+-- TakeScreenshotCaptureAsync(onCaptureReady, captureParams): the callback gets an Enum.ScreenshotCaptureResult and, on
+-- success, a ScreenshotCapture. captureParams.UICaptureMode: Enum.UICaptureMode.All keeps the UI.
+function lib.methods.TakeScreenshotCaptureAsync(self, onCaptureReady, captureParams)
+  member(self, "CaptureService", "TakeScreenshotCaptureAsync")
+  needFn(onCaptureReady, "TakeScreenshotCaptureAsync", "onCaptureReady")
+  if captureParams ~= nil and type(captureParams) ~= "table" then error("TakeScreenshotCaptureAsync: captureParams must be a table", 2) end
+  local ui = captureParams ~= nil and captureParams.UICaptureMode == Enum.UICaptureMode.All
+  captureDone(self, self:__CaptureShot(true, ui), onCaptureReady)
+end
+-- StartVideoCaptureAsync(onCaptureReady, captureParams): an Enum.VideoCaptureStartedResult now; the callback, when
+-- the recording ends, gets an Enum.VideoCaptureResult and a VideoCapture.
+function lib.methods.StartVideoCaptureAsync(self, onCaptureReady, captureParams)
+  member(self, "CaptureService", "StartVideoCaptureAsync")
+  needFn(onCaptureReady, "StartVideoCaptureAsync", "onCaptureReady")
+  local result, token = self:__VideoStart()
+  if result == Enum.VideoCaptureStartedResult.Success then captureDone(self, token, onCaptureReady) end
+  return result
+end
+-- PromptSaveCapturesToGallery(captures, resultCallback): the callback gets each capture mapped to whether it was saved.
+function lib.methods.PromptSaveCapturesToGallery(self, captures, resultCallback)
+  member(self, "CaptureService", "PromptSaveCapturesToGallery")
+  if type(captures) ~= "table" then error("PromptSaveCapturesToGallery: captures must be an array", 2) end
+  needFn(resultCallback, "PromptSaveCapturesToGallery", "resultCallback")
+  captureDone(self, self:__SavePrompt(captures), function(saved)
+    local results = {}
+    for _, c in captures do results[c] = saved end
+    resultCallback(results)
+  end)
+end
+-- PromptShareCapture(captureContent, launchData, onAcceptedCallback, onDeniedCallback).
+function lib.methods.PromptShareCapture(self, content, launchData, onAccepted, onDenied)
+  member(self, "CaptureService", "PromptShareCapture")
+  needFn(onAccepted, "PromptShareCapture", "onAcceptedCallback", true)
+  needFn(onDenied, "PromptShareCapture", "onDeniedCallback", true)
+  captureDone(self, self:__SharePrompt(content, launchData), function(shared)
+    if shared then if onAccepted then onAccepted() end elseif onDenied then onDenied() end
+  end)
+end
+
+-- EncodingService:ComputeStringHash(input, algorithm) (classes/EncodingService.yaml): ComputeBufferHash over the
+-- string's bytes, as a string of the digest's bytes. Written here so binary strings cross unchanged.
+function lib.methods.ComputeStringHash(self, input, algorithm)
+  member(self, "EncodingService", "ComputeStringHash")
+  if type(input) ~= "string" then error("ComputeStringHash: input must be a string", 2) end
+  return buffer.tostring(self:ComputeBufferHash(buffer.fromstring(input), algorithm))
+end
+
 -- CollectionService:CreateCollection(query, root) and GetCollections(instance) (classes/CollectionService.yaml,
 -- datatypes/Collection.yaml): a Collection tracks root's descendants (root: Workspace by default) that match the query
 -- (web/selector.js). Each frame, before PreAnimation (play.js: __Collections), what changed is looked at: an instance

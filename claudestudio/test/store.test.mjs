@@ -1,4 +1,5 @@
-// The editor's Store panel (web/editor/store.js): adding, editing and removing the place's products, passes and badges,
+// The editor's Store panel (web/editor/store.js): adding, editing and removing the place's products, passes, badges and
+// subscriptions (string ids),
 // each one undo step; ids checked; forgetting Play's test purchases; and what it writes is what the place file saves.
 import { DataModel } from '../web/datamodel.js';
 import { History } from '../web/editor/history.js';
@@ -44,5 +45,30 @@ store.open();
 check(!panel.hidden && /data-st-tab="products" class="on"/.test(panel.innerHTML) && /Add product/.test(panel.innerHTML), 'open renders the panel on the Products tab');
 store.tab = 'products'; store.render();
 check(/value="Bag of Gems"/.test(panel.innerHTML) && /value="123456789"/.test(panel.innerHTML), 'the products tab shows each product\'s fields');
+// Subscriptions: string ids ("EXP-1"), a price; an id must be a name not already used; the place file keeps them, and
+// MarketplaceService finds them by that id.
+const s1 = store.add('subscriptions'), s2 = store.add('subscriptions');
+check(s1 === 'EXP-1' && s2 === 'EXP-2' && dm.store.subscriptions[0].price === 10, `Add subscription: EXP-1, EXP-2, with a price (${s1}, ${s2})`);
+store.tab = 'subscriptions';
+store.edit('EXP-1', 'id', ' EXP-777 ', 'subscriptions'); store.edit('EXP-777', 'name', 'VIP "Club"', 'subscriptions');
+check(dm.store.subscriptions[0].id === 'EXP-777' && !store.edit('EXP-2', 'id', 'EXP-777', 'subscriptions') && !store.edit('EXP-2', 'id', '  ', 'subscriptions'), `a subscription id: trimmed; a used or empty one refused (${dm.store.subscriptions.map(x => x.id)})`);
+store.render();
+check(/data-st-tab="subscriptions" class="on"/.test(panel.innerHTML) && /value="EXP-777" type="text"|type="text" value="EXP-777"/.test(panel.innerHTML) && /VIP &quot;Club&quot;/.test(panel.innerHTML), 'the subscriptions tab shows text ids and escapes names');
+store.remove(store.idFrom('EXP-2'));
+check(dm.store.subscriptions.length === 1, 'Remove a subscription by its string id');
+const back2 = new DataModel(); loadPlace(back2, JSON.parse(JSON.stringify(savePlace(dm))));
+check(back2.store.subscriptions[0].id === 'EXP-777' && back2.store.subscriptions[0].name === 'VIP "Club"', 'subscriptions saved in the place file and loaded back');
+// Configs: keys ("Key1"), values typed as JSON or text; the place file keeps them.
+const k1 = store.add('configs');
+store.tab = 'configs';
+store.edit(k1, 'id', 'MaxPlayers', 'configs'); store.edit('MaxPlayers', 'value', '12', 'configs');
+const k2 = store.add('configs'); store.edit(k2, 'value', 'hello there', 'configs');
+const k3 = store.add('configs'); store.edit(k3, 'value', '{"speed": 2, "on": true}', 'configs');
+const cv = Object.fromEntries(dm.store.configs.map(c => [c.id, c.value]));
+check(cv.MaxPlayers === 12 && cv[k2] === 'hello there' && cv[k3].speed === 2 && cv[k3].on === true && k2 === 'Key1', `Configs: keys, and values as numbers, text and JSON (${JSON.stringify(cv)})`);
+store.render();
+check(/value="MaxPlayers"/.test(panel.innerHTML) && /value="12"/.test(panel.innerHTML) && /value="hello there"/.test(panel.innerHTML) && !/data-st-field="price"/.test(panel.innerHTML), 'the configs tab shows keys and values, no prices');
+const back3 = new DataModel(); loadPlace(back3, JSON.parse(JSON.stringify(savePlace(dm))));
+check(JSON.stringify(back3.store.configs.map(c => [c.id, c.value])) === JSON.stringify(dm.store.configs.map(c => [c.id, c.value])), 'configs saved in the place file and loaded back');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
