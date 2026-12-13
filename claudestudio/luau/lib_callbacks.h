@@ -746,6 +746,17 @@ function lib.methods.BindToAnimationParallel(self, fn, freq, priority)
   return bindFixed(self, "Animation", "BindToAnimationParallel", true, fn, freq, priority)
 end
 
+-- BasePart:BindToCollisionSummaries(callback) (classes/BasePart.yaml): the callback gets, once a frame after the
+-- simulation, the part's contact summaries (runtime/collisionsummaries.js fires __CollisionSummaries with them). "Throws
+-- an error if callback is nil, or if the part is not a descendant of Workspace." The connection's Disconnect ends it;
+-- destroying the part disconnects it. OURS: the error messages' words.
+function lib.methods.BindToCollisionSummaries(self, callback)
+  member(self, "BasePart", "BindToCollisionSummaries")
+  if type(callback) ~= "function" then error("BindToCollisionSummaries: a callback function was expected, got " .. typeof(callback), 2) end
+  if not self:IsDescendantOf(workspace) then error("BindToCollisionSummaries: the part must be a descendant of the Workspace", 2) end
+  return self.__CollisionSummaries:Connect(callback)
+end
+
 -- CollectionService:CreateCollection(query, root) and GetCollections(instance) (classes/CollectionService.yaml,
 -- datatypes/Collection.yaml): a Collection tracks root's descendants (root: Workspace by default) that match the query
 -- (web/selector.js). Each frame, before PreAnimation (play.js: __Collections), what changed is looked at: an instance

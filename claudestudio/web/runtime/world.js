@@ -938,7 +938,7 @@ export class World {
     // MeshParts (CollisionFidelity): Box, Hull, or for Default and
     // PreciseConvexDecomposition the exact triangles when anchored (better than
     // Roblox's decomposition) and the hull when loose (Havok can't move a mesh shape).
-    if (e.meshPart) type = !e.meshPart.render.length || P.CollisionFidelity === 'Box' ? PhysicsShapeType.BOX : P.CollisionFidelity === 'Hull' || !P.Anchored ? PhysicsShapeType.CONVEX_HULL : PhysicsShapeType.MESH;
+    if (e.meshPart) type = !e.meshPart.render.length || P.CollisionFidelity === 'Box' ? PhysicsShapeType.BOX : P.CollisionFidelity === 'Hull' || (P.CollisionFidelity === 'Tunable' && P.CollisionPrecision < 0.5) || !P.Anchored ? PhysicsShapeType.CONVEX_HULL : PhysicsShapeType.MESH; // (Tunable: TriangleMeshPart.CollisionPrecision, datamodel.js)
     // Roblox's material physics: mass = density x the shape's own volume;
     // friction and elasticity per material. Roblox combines two parts' values
     // by their weights; Havok can't weight, so this uses the plain mean, which
@@ -1006,7 +1006,7 @@ export class World {
         return this.body(inst, e); // teleporting an unanchored part
       case 'MeshId': case 'MeshData': case 'UsePartColor': case 'PartColors': case 'SmoothingAngle': return this.build(inst);
       case 'DoubleSided': case 'TextureID': return e.meshPart && e.meshPart.editable ? this.updateMaterial(inst, e) : this.meshLook(inst, e);
-      case 'CollisionFidelity': return this.body(inst, e);
+      case 'CollisionFidelity': case 'CollisionPrecision': return this.body(inst, e);
       case 'Size':
         if (e.meshPart) { this.transform(inst, e); return this.body(inst, e); }
         if (inst.ClassName === 'WedgePart' || inst.props.Shape === 'Wedge' || inst.props.Shape === 'Cylinder' || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)

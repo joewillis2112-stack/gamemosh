@@ -50,6 +50,7 @@ import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
 import { PartTouches } from './runtime/touches.js';
+import { CollisionSummaries } from './runtime/collisionsummaries.js';
 import { GuiNavigator } from './runtime/guinav.js';
 import { ScreenOrientationSync } from './runtime/orientation.js';
 import { Purchases } from './runtime/purchases.js';
@@ -309,6 +310,7 @@ async function main() {
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
   const partTouches = new PartTouches(dm, world); // Touched / TouchEnded between parts (runtime/touches.js; the character's are humevents')
+  const collisionSummaries = new CollisionSummaries(dm, world, partTouches); // BasePart:BindToCollisionSummaries
   const vehicleHud = new VehicleHud(dm, players, gui.root); // VehicleSeat.HeadsUpDisplay's speed bar (runtime/vehiclehud.js)
   const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
   const disconnect = new Disconnect(dm, gui.root); // Player:Kick's notice; the game stops (runtime/disconnect.js)
@@ -417,6 +419,7 @@ async function main() {
     mouse.update();
     world.syncFromPhysics();
     partTouches.update();
+    collisionSummaries.update(t);
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now
     vm.step(t);

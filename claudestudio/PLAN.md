@@ -778,6 +778,19 @@ Reference for the editor (Phase 2), posing and motion (Phase 5): ArtCraft, an op
         - humevents fixed: the character's capsule touched its own held tool and accessories.
       - **Luau fix: a global property chain read in a function was frozen at load.** Luau folds `workspace.A.B` or `game.X.Y` (an import chain) into a constant when the chunk loads, through `__index`, unless the root global is mutable to the compiler. Ours listed only `typeof`, so `workspace.CurrentCamera.CFrame` read in Heartbeat returned its value from load time. Now game, workspace, script, plugin, shared and _G are mutable at every compile site. In `test/luau.test.mjs`; it fails on the old binding.
       - **Not gaps:** Humanoid.TargetPoint (the docs say it worked only in the discontinued Experimental Mode); the callbacks api-gaps lists (OnServerInvoke and the rest: set-only, implemented).
+    - [Studio] **Batch 14 (2026-12-12): collision summaries, mesh swaps, font families, Workspace joins and settings:**
+      - **BasePart:BindToCollisionSummaries** (`runtime/collisionsummaries.js`; the callback in Luau, `luau/lib_callbacks.h`):
+        - once a frame after physics, each subscribed part's contacts from Havok's started and continued events: Time, Part0, Part1 (Terrain too), Point, Normal, RelativeVelocity, Area;
+        - recorded only for subscribed bodies; CanCollide false makes none; errors for a nil callback or a part outside the Workspace; Disconnect ends it.
+        - OURS: one per body pair a frame; Area 0; Normal out of Part0 (UNSURE).
+      - **MeshPart:ApplyMesh:** copies mesh, texture, fidelities, MeshSize and MeshData; the part keeps its Size.
+      - **TriangleMeshPart:** CollisionPrecision (Studio-written) with CollisionFidelity.Tunable (below 0.5 a hull); FluidFidelity.
+      - **TextService:GetFamilyInfoAsync:** Name and Faces (Name, Weight, Style), from the bundled font that draws the family (OURS).
+      - **RunService.RunState:** Running.
+      - **Workspace:JoinToOutsiders / UnjoinFromOutsiders:** All, Surface (Weld or Glue, Studs to Inlet, Universal), None. OURS: WeldConstraints; within 0.02 studs touches.
+      - **Workspace's settings** (turbulence, authority, throttling, retargeting, streaming and so on) kept as values; PersistentLoaded (never fires).
+      - **`tools/api-gaps.mjs`** tests callbacks by setting one (reading one is an error, as in Roblox): the callbacks it listed missing were all there.
+      - **Tests:** checks in apibatch; the `collisionsummaries` scenario (to run with the next suite).
     - [Studio] **Batch 13 (2026-12-12): UI styling** (`mashup-research/ROBLOX_UI_STYLING_2026-12-12.md`; `web/uistyles.js`, the Style* classes in `datamodel.js`):
       - **Classes:** StyleSheet, StyleRule, StyleLink, StyleDerive, StyleQuery, and StyleBase's GetStyleRules, InsertStyleRule, SetStyleRules and StyleRulesChanged. Also SetDerives/GetDerives, a rule's properties and transitions, and a query's conditions (invalid names silently fail; a wrong type is an Output error and the script goes on).
       - **Instance:** GetStyled(prop, phantom selector?), GetStyledPropertyChangedSignal, StyledPropertiesChanged.

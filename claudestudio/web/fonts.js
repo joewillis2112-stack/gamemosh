@@ -61,6 +61,25 @@ const FAMILY_CSS = {
   BuilderMono: 'Roboto Mono', BuilderExtended: 'Nunito',
 };
 const WEIGHT_CSS = { FredokaOne: w => Math.max(w, 600) };
+/** TextService:GetFamilyInfoAsync's table for a family (rbxasset://fonts/families/<X>.json): { Name, Faces: [{ Name,
+ *  Weight, Style }] } (FontWeight and FontStyle item names), or null for a family nothing draws. OURS: the faces are the
+ *  ones the bundled font drawing it has (each file's weights at the named weights, and its style), and Name is the file's
+ *  name with its words spaced (Roblox's family files aren't bundled); a face's name is its weight's ("Italic" added). */
+export function familyInfo(id) {
+  const m = /^rbxasset:\/\/fonts\/families\/([A-Za-z0-9_-]+)\.json$/.exec(String(id || ''));
+  const key = m && m[1], css = key && (FAMILY_CSS[key] || (FAMILIES[key] && FAMILIES[key].family));
+  if (!css) return null;
+  const entry = Object.values(FAMILIES).find(f => f.family === css), faces = [], seen = new Set();
+  for (const f of entry ? entry.files : [{ weight: '400', style: 'normal' }]) {
+    const [lo, hi = lo] = String(f.weight || '400').split(/\s+/).map(Number), style = f.style === 'italic' ? 'Italic' : 'Normal';
+    for (const [w, v] of Object.entries(FONT_WEIGHTS)) {
+      if (v < lo || v > hi || seen.has(w + style)) continue;
+      seen.add(w + style);
+      faces.push({ Name: style === 'Italic' ? (w === 'Regular' ? 'Italic' : w + ' Italic') : w, Weight: w, Style: style });
+    }
+  }
+  return { Name: key.replace(/([a-z])([A-Z0-9])/g, '$1 $2'), Faces: faces };
+}
 /** The CSS [family, weight, style] that draws a Font. A family Roblox doesn't have but this studio
  *  bundles (families.json's names: Font.fromName("Overpass")) draws in it (Claude Studio's own); an
  *  unknown one falls back to Arimo, as Legacy. */

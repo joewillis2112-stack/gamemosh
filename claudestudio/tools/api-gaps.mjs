@@ -2,7 +2,7 @@
 // hidden, security None) that indexing an instance of it from Luau doesn't give (an error, or nil for a method or an
 // event). Asks the Luau VM itself, so methods written in Luau (luau/lib_callbacks.h) count as there.
 //   node tools/api-gaps.mjs <Full-API-Dump.json> [Class ...]     (no classes: Instance, then every creatable class and service we have)
-// Prints one line per class with gaps: "Class: Owner.Member(kind) ...", kind P property, F function, E event.
+// Prints one line per class with gaps: "Class: Owner.Member(kind) ...", kind P property, F function, E event, C callback.
 import fs from 'node:fs';
 import createLuau from '../web/luau.mjs';
 import { DataModel, allClasses } from '../web/datamodel.js';
@@ -33,7 +33,9 @@ for (const cls of classes) {
     if not ok0 or not inst then print("GAPS ${cls} (cannot make)") return end
     local miss = {}
     for _, m in ipairs({${list}}) do
-      local ok, v = pcall(function() return inst[m[2]] end)
+      local ok, v
+      if m[3] == "C" then ok = pcall(function() inst[m[2]] = function() end inst[m[2]] = nil end) v = true -- (a callback can't be read, as in Roblox: set one)
+      else ok, v = pcall(function() return inst[m[2]] end) end
       if not ok or ((m[3] == "F" or m[3] == "E") and v == nil) then table.insert(miss, m[1] .. "." .. m[2] .. "(" .. m[3] .. ")") end
     end
     print("GAPS ${cls} " .. table.concat(miss, " "))`);

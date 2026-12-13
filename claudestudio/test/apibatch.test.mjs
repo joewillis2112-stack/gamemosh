@@ -327,6 +327,42 @@ check(out.includes('Missed Bo') || out.some(l => l === 'ERR Missed Bo'), 'Logger
   frame(5);
   check(said('plm')[0] === 'false 0 0 false true false', `Player: HasRobloxSubscription false (read-only); no friends in the server or who played; ClearCachedAvatarAppearance; LoadCharacterWithHumanoidDescriptionAsync needs a HumanoidDescription (${said('plm')[0]})`);
 }
+// Batch 14: MeshPart:ApplyMesh, TextService:GetFamilyInfoAsync, RunService.RunState, TriangleMeshPart's CollisionPrecision
+// and FluidFidelity, CollisionFidelity.Tunable.
+vm.run('b14', `local a, b = Instance.new("MeshPart"), Instance.new("MeshPart")
+a.MeshId = "rbxassetid://111" a.TextureID = "rbxassetid://222" a.RenderFidelity = Enum.RenderFidelity.Precise a.CollisionFidelity = Enum.CollisionFidelity.Hull
+a.FluidFidelity = Enum.FluidFidelity.UsePreciseGeometry b.Size = Vector3.new(3, 4, 5)
+b:ApplyMesh(a)
+print("apply", b.MeshId, b.TextureID, b.RenderFidelity.Name, b.CollisionFidelity.Name, b.FluidFidelity.Name, b.Size, (pcall(function() b:ApplyMesh(Instance.new("Part")) end)))
+local info = game:GetService("TextService"):GetFamilyInfoAsync("rbxasset://fonts/families/SourceSansPro.json")
+local names = {} for _, f in info.Faces do table.insert(names, f.Name .. ":" .. f.Weight.Name .. ":" .. f.Style.Name) end
+print("family", info.Name, #info.Faces > 1, table.find(names, "Bold:Bold:Normal") ~= nil, (pcall(function() game:GetService("TextService"):GetFamilyInfoAsync("rbxasset://fonts/families/Nope.json") end)))
+local rs = game:GetService("RunService")
+print("runstate", rs.RunState.Name, (pcall(function() rs.RunState = Enum.RunState.Paused end)))
+print("precision", a.CollisionPrecision, (pcall(function() a.CollisionPrecision = 1 end)), Enum.CollisionFidelity.Tunable.Value)`);
+frame(2);
+check(said('apply')[0] === 'rbxassetid://111 rbxassetid://222 Precise Hull UsePreciseGeometry 3, 4, 5 false', `ApplyMesh copies the mesh, texture and fidelities; the part keeps its Size; the source must be a MeshPart (${said('apply')[0]})`);
+check(said('family')[0] === 'Source Sans Pro true true false', `GetFamilyInfoAsync: Name and Faces (Name, Weight, Style); an unknown family is an error (${said('family')[0]})`);
+check(said('runstate')[0] === 'Running false', `RunService.RunState: Running, written only by Studio (${said('runstate')[0]})`);
+check(said('precision')[0] === '0.5 false 4', `CollisionPrecision 0.5, written only by Studio; CollisionFidelity.Tunable (${said('precision')[0]})`);
+// Workspace:JoinToOutsiders / UnjoinFromOutsiders and its kept settings.
+vm.run('join', `local function part(n, pos, size) local p = Instance.new("Part") p.Name = n p.Anchored = true p.Size = size or Vector3.new(4, 1, 4) p.Position = pos p.Parent = workspace return p end
+local floor = part("JFloor", Vector3.new(200, 0, 0), Vector3.new(40, 1, 20))
+local a = part("JA", Vector3.new(200, 1, 0)) local far = part("JFar", Vector3.new(260, 1, 0))
+workspace:JoinToOutsiders({ a }, Enum.JointCreationMode.All)
+local w = a:FindFirstChildOfClass("WeldConstraint")
+local b = part("JB", Vector3.new(206, 1, 0)) local c = part("JC", Vector3.new(212, 1, 0)) c.BottomSurface = Enum.SurfaceType.Weld
+workspace:JoinToOutsiders({ b, c }, Enum.JointCreationMode.Surface)
+local m = Instance.new("Model") m.Parent = workspace local d = part("JD", Vector3.new(218, 1, 0)) d.Parent = m
+workspace:JoinToOutsiders({ m }, Enum.JointCreationMode.None)
+print("join", w and w.Part1.Name, #a:GetChildren(), b:FindFirstChildOfClass("WeldConstraint") == nil, c:FindFirstChildOfClass("WeldConstraint") ~= nil, #d:GetChildren(), #far:GetChildren())
+workspace:UnjoinFromOutsiders({ a, c })
+print("unjoin", a:FindFirstChildOfClass("WeldConstraint") == nil, c:FindFirstChildOfClass("WeldConstraint") == nil)
+print("settings", workspace.AirTurbulenceIntensity, workspace.Retargeting.Name, workspace.StreamingIntegrityMode.Name, typeof(workspace.PersistentLoaded))`);
+frame(2);
+check(said('join')[0] === 'JFloor 1 true true 0 0', `JoinToOutsiders: All welds a touching part; Surface only where a surface joins (Weld on the bottom); None nothing; not to parts it doesn't touch (${said('join')[0]})`);
+check(said('unjoin')[0] === 'true true', `UnjoinFromOutsiders breaks the joints to outside parts (${said('unjoin')[0]})`);
+check(said('settings')[0] === '0 Default Default RBXScriptSignal', `Workspace's kept settings and PersistentLoaded (${said('settings')[0]})`);
 const errs = out.filter(l => l.startsWith('ERR ') && !/oops|^ERR Missed Bo$/.test(l));
 check(errs.length === 0, `no other script errors (${errs.join(' / ').slice(0, 300)})`);
 console.log(fails ? `FAIL (${fails})` : 'PASS');

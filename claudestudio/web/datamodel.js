@@ -10,7 +10,7 @@ import { compileSequence, stepTracks, stopTrack, animatedJoints } from './animat
 import { Voxels, CELL, shapes, boxBounds, TERRAIN_MATERIALS, MATERIAL_INDEX } from './terrain/voxels.js';
 import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Terrain)
 import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
-import { Font, fontFromEnum, enumFromFont, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
+import { Font, fontFromEnum, enumFromFont, familyInfo, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
 import { Assemblies, isJoint } from './assembly.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
@@ -204,7 +204,10 @@ export const ENUMS = {
   PlaybackState: { Begin: 0, Delayed: 1, Playing: 2, Paused: 3, Completed: 4, Cancelled: 5 },
   // UI (values from the creator docs' enum pages)
   Font: {Legacy:  0,  Arial:  1,  ArialBold:  2,  SourceSans:  3,  SourceSansBold:  4,  SourceSansLight:  5,  SourceSansItalic:  6,  Bodoni:  7,  Garamond:  8,  Cartoon:  9,  Code:  10,  Highway:  11,  SciFi:  12,  Arcade:  13,  Fantasy:  14,  Antique:  15,  SourceSansSemibold:  16,  Gotham:  17,  GothamMedium:  18,  GothamBold:  19,  GothamBlack:  20,  AmaticSC:  21,  Bangers:  22,  Creepster:  23,  DenkOne:  24,  Fondamento:  25,  FredokaOne:  26,  GrenzeGotisch:  27,  IndieFlower:  28,  JosefinSans:  29,  Jura:  30,  Kalam:  31,  LuckiestGuy:  32,  Merriweather:  33,  Michroma:  34,  Nunito:  35,  Oswald:  36,  PatrickHand:  37,  PermanentMarker:  38,  Roboto:  39,  RobotoCondensed:  40,  RobotoMono:  41,  Sarpanch:  42,  SpecialElite:  43,  TitilliumWeb:  44,  Ubuntu:  45,  BuilderSans:  46,  BuilderSansMedium:  47,  BuilderSansBold:  48,  BuilderSansExtraBold:  49,  Arimo:  50,  ArimoBold:  51, Unknown: 100},
-  FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES },
+  FontWeight: { ...FONT_WEIGHTS }, FontStyle: { ...FONT_STYLES }, RunState: { Stopped: 0, Running: 1, Paused: 2 },
+  AuthorityMode: { Server: 0, Automatic: 1 }, ClientAnimatorThrottlingMode: { Default: 0, Disabled: 1, Enabled: 2 }, LuauTypeCheckMode: { Default: 0, NoCheck: 1, Nonstrict: 2, Strict: 3 },
+  RolloutState: { Default: 0, Disabled: 1, Enabled: 2 }, PredictiveStreamingMode: { Default: 0, Enabled: 1, Disabled: 2 }, AnimatorRetargetingMode: { Default: 0, Disabled: 1, Enabled: 2 },
+  StreamOutBehavior: { Default: 0, LowMemory: 1, Opportunistic: 2 }, StreamingIntegrityMode: { Default: 0, Disabled: 1, MinimumRadiusPause: 2, PauseOutsideLoadedArea: 3 }, JointCreationMode: { All: 0, Surface: 1, None: 2 },
   TextXAlignment: { Left: 0, Right: 1, Center: 2 }, TextYAlignment: { Top: 0, Center: 1, Bottom: 2 },
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
   FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, ContentSourceType: { None: 0, Uri: 1, Object: 2, Opaque: 3 }, DragDetectorDragStyle: { TranslateLine: 0, TranslatePlane: 1, TranslatePlaneOrLine: 2, TranslateLineOrPlane: 3, TranslateViewPlane: 4, RotateAxis: 5, RotateTrackball: 6, Scriptable: 7, BestForDevice: 8 }, DragDetectorResponseStyle: { Geometric: 0, Physical: 1, Custom: 2 }, DragDetectorPermissionPolicy: { Nobody: 0, Everybody: 1, Scriptable: 2 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
@@ -226,7 +229,7 @@ export const ENUMS = {
   ScrollBarInset: { None: 0, ScrollBar: 1, Always: 2 }, VerticalScrollBarPosition: { Right: 0, Left: 1 },
   StartCorner: { TopLeft: 0, TopRight: 1, BottomLeft: 2, BottomRight: 3 },
   LightingStyle: { Realistic: 0, Soft: 1 },
-  CollisionFidelity: { Default: 0, Hull: 1, Box: 2, PreciseConvexDecomposition: 3 }, RenderFidelity: { Automatic: 0, Precise: 1, Performance: 2 },
+  CollisionFidelity: { Default: 0, Hull: 1, Box: 2, PreciseConvexDecomposition: 3, Tunable: 4 }, FluidFidelity: { Automatic: 0, UseCollisionGeometry: 1, UsePreciseGeometry: 2 }, RenderFidelity: { Automatic: 0, Precise: 1, Performance: 2 },
   // From Roblox's API dump (Roblox-Client-Tracker, v0.719).
   CoreGuiType: { PlayerList: 0, Health: 1, Backpack: 2, Chat: 3, All: 4, EmotesMenu: 5, SelfView: 6, Captures: 7, AvatarSwitcher: 8 },
   // Input (API dump v0.719; KeyCode without its deprecated items, Unknown its legacy name for None).
@@ -550,7 +553,10 @@ defineClass('Folder', 'Instance', { props: { IconTint: ['Color3', [0, 0, 0]], Ex
 defineClass('RunService', 'Instance', {
   creatable: false, service: true,
   // BindToRenderStep / UnbindFromRenderStep: written in Luau (luau/lib_callbacks.h), run on __RenderStep (play.js, during PreRender).
-  props: { FrameNumber: ['number', 0] }, // (read-only: frames stepped so far)
+  // FrameNumber (read-only): frames stepped so far. RunState (classes/RunService.yaml): Running while the game runs, as
+  // IsRunning; written only by Studio. OURS: its default is Running (scripts run only in a running game here; Roblox's
+  // Stopped is the editor's).
+  props: { FrameNumber: ['number', 0], RunState: ['Enum.RunState', 'Running'] },
   methods: { IsClient() { return [true]; }, IsServer() { return [true]; }, IsStudio() { return [false]; }, IsRunning() { return [true]; }, IsEdit() { return [false]; }, IsRunMode() { return [false]; }, BindToRenderStep() { return []; }, UnbindFromRenderStep() { return []; },
     // Fixed-frequency bindings (written in Luau, luau/lib_callbacks.h; run on __Animation and __Simulation, play.js).
     BindToSimulation() { return []; }, BindToSimulationParallel() { return []; }, BindToAnimation() { return []; }, BindToAnimationParallel() { return []; } },
@@ -718,6 +724,13 @@ defineClass('TextFilterResult', 'Instance', {
 defineClass('TextService', 'Instance', {
   creatable: false, service: true,
   methods: {
+    // GetFamilyInfoAsync(assetId): { Name, Faces = { { Name, Weight, Style } } } for a font family (fonts.js familyInfo:
+    // the faces the font drawing it has). OURS: every family is bundled, so it never yields; one nothing draws is an error.
+    GetFamilyInfoAsync(self, id) {
+      const info = familyInfo(id);
+      if (!info) throw new Error(`GetFamilyInfoAsync: failed to load font family ${id}`);
+      return [new LuaTable([['Name', info.Name], ['Faces', info.Faces.map(f => new LuaTable([['Name', f.Name], ['Weight', enumItem('FontWeight', f.Weight)], ['Style', enumItem('FontStyle', f.Style)]]))]])];
+    },
     FilterStringAsync(self, text, fromUserId) {
       if (typeof text !== 'string') throw new Error('FilterStringAsync: stringToFilter must be a string');
       if (!playerByUserId(self.dm, fromUserId)) throw new Error(`FilterStringAsync: user ${fromUserId} is not in this server`);
@@ -1681,6 +1694,34 @@ defineClass('WorldRoot', 'Model', {
     },
   },
 });
+// (JoinToOutsiders's helpers) The parts of a list of parts and Models; is there already a rigid joint between two parts?
+function jointSet(objects, what) {
+  const list = objects instanceof LuaTable ? objects.list() : Array.isArray(objects) ? objects : null;
+  if (!list) throw new Error(`${what}: an array of parts was expected`);
+  const set = new Set(), add = i => { if (!(i instanceof Instance)) return; if (isA(i.ClassName, 'BasePart')) set.add(i); else i.children.forEach(add); };
+  list.forEach(add);
+  return set;
+}
+function jointed(dm, a, b) {
+  for (const x of [a, b]) for (const c of x.children) if ((isA(c.ClassName, 'JointInstance') || c.ClassName === 'WeldConstraint') && ((c.props.Part0 === a && c.props.Part1 === b) || (c.props.Part0 === b && c.props.Part1 === a))) return true;
+  return false;
+}
+// The face of part a nearest part b (toward the point of b closest to a's centre), as its surface property's value.
+function facing(a, b) {
+  const A = a.props.CFrame.m, B = b.props.CFrame.m, SB = b.props.Size, hb = [SB.x / 2, SB.y / 2, SB.z / 2];
+  const toLocal = (m, w) => { const d = [w[0] - m[0], w[1] - m[1], w[2] - m[2]]; return [0, 1, 2].map(k => d[0] * m[3 + k] + d[1] * m[6 + k] + d[2] * m[9 + k]); };
+  const q = toLocal(B, [A[0], A[1], A[2]]).map((v, k) => Math.max(-hb[k], Math.min(hb[k], v))); // (b's point nearest a's centre, in b's frame)
+  const w = [0, 1, 2].map(i => B[i] + B[3 + 3 * i] * q[0] + B[4 + 3 * i] * q[1] + B[5 + 3 * i] * q[2]);
+  const SA = a.props.Size, ha = [SA.x / 2 || 1, SA.y / 2 || 1, SA.z / 2 || 1], l = toLocal(A, w);
+  let best = 0, bv = -Infinity;
+  for (let k = 0; k < 3; k++) { const v = l[k] / ha[k]; if (Math.abs(v) > bv) { bv = Math.abs(v); best = v >= 0 ? k : k + 3; } }
+  const key = ['RightSurface', 'TopSurface', 'BackSurface', 'LeftSurface', 'BottomSurface', 'FrontSurface'][best];
+  return enumName(a.props[key]) || 'Smooth';
+}
+function surfacesJoin(a, b) {
+  const x = facing(a, b), y = facing(b, a), glue = s => s === 'Weld' || s === 'Glue';
+  return glue(x) || glue(y) || (x === 'Studs' && y === 'Inlet') || (x === 'Inlet' && y === 'Studs') || x === 'Universal' || y === 'Universal';
+}
 defineClass('Workspace', 'WorldRoot', {
   // GlobalWind (studs/s): ParticleEmitters with WindAffectsDrag drift toward it (runtime/particles.js).
   // DistributedGameTime (read-only): seconds the game has run. Kept: streaming, air and replication settings (OURS:
@@ -1689,6 +1730,12 @@ defineClass('Workspace', 'WorldRoot', {
     Gravity: ['number', 196.2], FallenPartsDestroyHeight: ['number', -500], CurrentCamera: ['Instance', null], GlobalWind: ['Vector3', [0, 0, 0]],
     DistributedGameTime: ['number', 0], StreamingEnabled: ['bool', false], StreamingMinRadius: ['number', 64], StreamingTargetRadius: ['number', 1024], AirDensity: ['number', 0.0012], FallHeightEnabled: ['bool', true],
     TouchesUseCollisionGroups: ['bool', false], // (Studio's: groups that don't collide don't touch; runtime/touches.js)
+    // Kept as values (classes/Workspace.yaml): turbulence, sales, authority, animation throttling and retargeting, Studio's
+    // insert point, type checking, the next physics solver, streaming and replication. OURS: the defaults where the
+    // docs give none (their enums' Default; AirTurbulenceIntensity 0); none of them changes this engine.
+    AirTurbulenceIntensity: ['number', 0], AllowThirdPartySales: ['bool', false], AuthorityMode: ['Enum.AuthorityMode', 'Server'], ClientAnimatorThrottling: ['Enum.ClientAnimatorThrottlingMode', 'Default'],
+    InsertPoint: ['Vector3', [0, 0, 0]], LuauTypeCheckMode: ['Enum.LuauTypeCheckMode', 'Default'], NextGenerationPhysicsSolver: ['Enum.RolloutState', 'Default'], PredictiveStreamingMode: ['Enum.PredictiveStreamingMode', 'Default'],
+    Retargeting: ['Enum.AnimatorRetargetingMode', 'Default'], StreamOutBehavior: ['Enum.StreamOutBehavior', 'Default'], StreamingAdaptiveRadius: ['bool', false], StreamingIntegrityMode: ['Enum.StreamingIntegrityMode', 'Default'],
   },
   methods: {
     // GetServerTimeNow: the time as Unix seconds (one machine: its own clock). The physics figures: this engine's.
@@ -1696,8 +1743,33 @@ defineClass('Workspace', 'WorldRoot', {
     GetRealPhysicsFPS() { return [60]; },
     GetPhysicsThrottling() { return [100]; },
     PGSIsEnabled() { return [true]; },
+    // JoinToOutsiders(objects, mode) / UnjoinFromOutsiders(objects) (classes/Workspace.yaml): joints between the given parts
+    // (a Model: its parts) and the parts touching them from outside the set; or breaking every joint (JointInstance or
+    // WeldConstraint) from one in the set to one outside it. Mode All joins every touching part; Surface only where the
+    // two facing surfaces join (Weld or Glue on either, or Studs against Inlet, or Universal); None joins nothing.
+    // OURS: the joints are WeldConstraints under the part in the set; parts touch when within 0.02 studs; a surface is the
+    // face of the part nearest the other.
+    JoinToOutsiders(self, objects, mode) {
+      const set = jointSet(objects, 'JoinToOutsiders'), m = enumName(mode) || 'All';
+      if (m === 'None') return [];
+      for (const p of set) for (const o of self.dm.overlap('part', p, null, { shrink: -0.02 })) { // (faces within 0.02 studs touch: OURS)
+        if (set.has(o) || o.ClassName === 'Terrain' || jointed(self.dm, p, o)) continue;
+        if (m === 'Surface' && !surfacesJoin(p, o)) continue;
+        const w = new Instance(self.dm, 'WeldConstraint'); w.props.Part0 = p; w.props.Part1 = o; self.dm.setParent(w, p);
+      }
+      return [];
+    },
+    UnjoinFromOutsiders(self, objects) {
+      const set = jointSet(objects, 'UnjoinFromOutsiders'), gone = [];
+      const walk = i => { for (const c of i.children) { if ((isA(c.ClassName, 'JointInstance') || c.ClassName === 'WeldConstraint') && c.props.Part0 && c.props.Part1 && set.has(c.props.Part0) !== set.has(c.props.Part1)) gone.push(c); walk(c); } };
+      walk(self.dm.game);
+      for (const j of gone) self.dm.destroy(j);
+      return [];
+    },
     GetNumAwakeParts(self) { let n = 0; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'BasePart') && !c.props.Anchored) n++; walk(c); } }; walk(self); return [n]; },
   },
+  // PersistentLoaded(player): OURS: never fires; everything is loaded before scripts start (as DataModel.Loaded here).
+  events: ['PersistentLoaded'],
 });
 // WorldModel (classes/WorldModel.yaml): under a ViewportFrame, its parts can be queried (Raycast and the rest search them
 // alone) and animated, "but those parts are not simulated". OURS: UseWorkspaceCollisionGroups is kept; its queries always
@@ -1822,6 +1894,9 @@ defineClass('BasePart', 'PVInstance', {
     // IsGrounded: its assembly has an anchored part. GetVelocityAtPosition: the assembly's velocity at a world point (its
     // linear velocity plus its spin about the centre of mass).
     IsGrounded(self) { return [anchoredAsm(self)]; },
+    // BindToCollisionSummaries(callback): written in Luau (luau/lib_callbacks.h: the callback on __CollisionSummaries,
+    // which runtime/collisionsummaries.js fires once a frame).
+    BindToCollisionSummaries() { return []; },
     GetVelocityAtPosition(self, at) {
       if (!(at instanceof V3)) throw new Error('Unable to cast value to Vector3');
       const v = self.props.AssemblyLinearVelocity, w = self.props.AssemblyAngularVelocity, c = assemblyCOM(self), r = [at.x - c[0], at.y - c[1], at.z - c[2]];
@@ -1868,7 +1943,7 @@ defineClass('BasePart', 'PVInstance', {
     SubtractAsync(self, parts, cf, rf) { return solidModel(self, 'subtract', parts, cf, rf); },
     IntersectAsync(self, parts, cf, rf) { return solidModel(self, 'intersect', parts, cf, rf); },
   },
-  events: ['Touched', 'TouchEnded'],
+  events: ['Touched', 'TouchEnded', '__CollisionSummaries'],
 });
 // Smooth terrain (create.roblox.com/docs/reference/engine/classes/Terrain):
 // workspace.Terrain, a grid of 4-stud cells (terrain/voxels.js), drawn and
@@ -2065,10 +2140,31 @@ export function trussSize(v) {
 // takes a URL to a .glb/.gltf (no asset ids here), and the file's own PBR
 // materials are kept (Roblox needs a SurfaceAppearance for that). Files are in
 // glTF's metres, converted at Roblox's 1 stud = 0.28 m.
-defineClass('TriangleMeshPart', 'BasePart', { creatable: false, props: { CollisionFidelity: ['Enum.CollisionFidelity', 'Default'], MeshSize: ['Vector3', [0, 0, 0]] } });
+// CollisionPrecision (classes/TriangleMeshPart.yaml): with CollisionFidelity Tunable, 0 "favors maximum performance with
+// the simplest collision mesh", 1 "maximum precision" (runtime/world.js: below 0.5 a hull, else as Default; OURS, as
+// is the default 0.5); written only by Studio. FluidFidelity: the geometry aerodynamic forces use (OURS: kept; the
+// fluid forces here use the part's box).
+defineClass('TriangleMeshPart', 'BasePart', { creatable: false, props: { CollisionFidelity: ['Enum.CollisionFidelity', 'Default'], MeshSize: ['Vector3', [0, 0, 0]], CollisionPrecision: ['number', 0.5], FluidFidelity: ['Enum.FluidFidelity', 'Automatic'] } });
 // MeshData is the studio's own (Roblox's nearest is EditableMesh): an editable
 // mesh from the modeling kernel (web/modeling/), drawn instead of MeshId's file.
-defineClass('MeshPart', 'TriangleMeshPart', { props: { MeshId: ['string', ''], TextureID: ['string', ''], DoubleSided: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], MeshData: ['string', ''] } });
+// ApplyMesh(source) (classes/MeshPart.yaml): "Overwrites the MeshContent, TextureContent, and collision geometry
+// properties of this MeshPart from the given source": MeshContent (MeshId), TextureContent (TextureID), RenderFidelity,
+// CollisionFidelity, FluidFidelity and MeshSize; here also MeshData (the studio's editable mesh). The part keeps its
+// Size (the mesh scales to it); its collision geometry follows (runtime/world.js rebuilds the body).
+defineClass('MeshPart', 'TriangleMeshPart', {
+  props: { MeshId: ['string', ''], TextureID: ['string', ''], DoubleSided: ['bool', false], RenderFidelity: ['Enum.RenderFidelity', 'Automatic'], MeshData: ['string', ''] },
+  methods: {
+    ApplyMesh(self, src) {
+      if (!(src instanceof Instance) || src.ClassName !== 'MeshPart') throw new Error('ApplyMesh: a MeshPart was expected');
+      self.userSized = true;
+      for (const k of ['MeshId', 'TextureID', 'RenderFidelity', 'CollisionFidelity', 'FluidFidelity', 'MeshData']) self.dm.set(self, k, scriptValue(src, k));
+      for (const k of ['MeshContent', 'TextureContent']) { const o = src.contentObj && src.contentObj[k]; if (o) (self.contentObj || (self.contentObj = {}))[k] = o; else if (self.contentObj) delete self.contentObj[k]; }
+      const ms = src.props.MeshSize;
+      if (ms && !sameValue(self.props.MeshSize, ms)) { self.props.MeshSize = new V3(ms.x, ms.y, ms.z); self.dm.notify(self, 'MeshSize'); self.dm.fire(self, 'Changed', ['MeshSize']); }
+      return [];
+    },
+  },
+});
 // Solid modelling's results (web/modeling/csg.js): drawn and collided like an editable MeshPart
 // from MeshData (the result in studs, about its extent's centre; Roblox keeps its own MeshData and
 // ChildData hidden too). ChildData holds the source parts, for Studio's Separate; PartColors (ours)
@@ -5803,8 +5899,8 @@ export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable:
 // one gets Roblox's kind of error (UNSURE: its exact words).
 // (Workspace's kill plane: "can be read by scripts, but can only be set by plugins, the command bar, or the properties
 // window in Studio": classes/Workspace.yaml.)
-const STUDIO_ONLY = new Set(['Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
-const STUDIO_READABLE = new Set(['MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
+const STUDIO_ONLY = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'Workspace.TouchesUseCollisionGroups', 'MaterialVariant.ColorMap', 'MaterialVariant.NormalMap', 'MaterialVariant.RoughnessMap', 'MaterialVariant.MetalnessMap', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']);
+const STUDIO_READABLE = new Set(['RunService.RunState', 'TriangleMeshPart.CollisionPrecision', 'MaterialVariant.BaseMaterial', 'Workspace.FallenPartsDestroyHeight', 'Workspace.FallHeightEnabled']); // (readable by scripts, written only by Studio)
 function studioOnly(cls, key, write) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) { const k = c.name + '.' + key; if (STUDIO_ONLY.has(k) && (write || !STUDIO_READABLE.has(k))) return true; } return false; }
 for (const k of ['Player.HasRobloxSubscription', 'PlayerGui.CurrentScreenOrientation', 'Logger.Name', 'Logger.FullPath', 'Animator.EvaluationThrottled', 'Wire.Connected', 'AudioPlayer.IsPlaying', 'AudioPlayer.IsReady', 'AudioPlayer.TimeLength', 'AudioAnalyzer.RmsLevel', 'AudioAnalyzer.PeakLevel']) READ_ONLY.add(k);
 function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base]) if (READ_ONLY.has(c.name + '.' + key)) return true; return false; }
