@@ -11,7 +11,8 @@
 //   primary axis; free to slide on it and to turn), and SpringConstraint's MinLength..MaxLength limits.
 // - Forces are impulses we apply each substep: SpringConstraint (Stiffness x stretch from FreeLength, plus Damping x
 //   the rate it stretches, at most MaxForce, on both attachments), VectorForce, Torque, LinearVelocity,
-//   AngularVelocity, AlignPosition, AlignOrientation, LineForce, TorsionSpringConstraint.
+//   AngularVelocity, AlignPosition, AlignOrientation, LineForce, TorsionSpringConstraint; and ControllerManager's
+//   controllers (runtime/controllers.js).
 // Applying forces: Havok integrates gravity over 4 internal solver steps per step (a body moves 0.625 g dt^2), but an
 // impulse before the step moves it its full dv dt, so a force that should cancel gravity (a hovering VectorForce)
 // crept up. Each force's impulse is given 0.625 before the step and 0.375 after it, which matches both its velocity
@@ -32,6 +33,7 @@ import { PhysicsShapeSphere } from '@babylonjs/core/Physics/v2/physicsShape.js';
 import { PhysicsConstraintAxis as AX, PhysicsConstraintMotorType as MOTOR, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { isA, partMass, physicalOf } from '../datamodel.js';
 import { characterOf } from './charforces.js';
+import { Controllers } from './controllers.js';
 
 const WATER_DRAG = 1.5; // per second, fully under (OURS)
 // A part's own mass (World's, density x volume), and the volume it displaces (that mass over its density).
@@ -58,6 +60,7 @@ export class Constraints {
     this.queue = []; // this substep's impulses: [body, linear impulse at the centre of mass, angular impulse]
     this.response = new WeakMap(); // body -> { lin, ang: [k0, k1, k2] } (measured dv per nominal dv)
     this.gravity = () => -dm.workspace.props.Gravity;
+    this.controllers = new Controllers(this); // (ControllerManager and its sensors: runtime/controllers.js)
     dm.watch((inst, key) => { if (key === 'Parent' || isA(inst.ClassName, 'Constraint') || inst.ClassName === 'NoCollisionConstraint') this.list = null; if (key === 'Parent') this.legacyList = null; if (key === 'Parent' || inst.ClassName === 'BuoyancySensor') this.sensors = null; });
   }
 
@@ -108,6 +111,7 @@ export class Constraints {
     for (const c of [...this.live.keys()]) if (!seen.has(c)) this.drop(c);
     this.legacy(dt);
     this.water(dt);
+    this.controllers.step(dt);
     this.apply(0.625);
     for (const [p, a] of this.anchors) if (p.destroyed || !this.world.parts.has(p)) { a.body.dispose(); a.node.dispose(); this.anchors.delete(p); }
   }

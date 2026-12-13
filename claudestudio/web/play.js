@@ -93,6 +93,7 @@ async function main() {
   const output = q.get('from') === 'editor' ? new Output() : null;
   const log = (s, lvl) => { (lvl === 2 ? console.error : console.log)('[luau] ' + s); if (output) output.add(s, lvl); };
   const vm = await startLuau(createLuau, dm, log);
+  if (output) dm.hooks.clearOutput = () => output.clear(); // (LogService:ClearOutput)
   const world = new World(scene, dm, R.shadows, { quality });
   // The place: a Luau script that builds it, or a place file (.json, or 'session':
   // the one the editor just handed over for Play).

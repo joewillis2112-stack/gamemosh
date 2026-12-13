@@ -190,6 +190,8 @@ export default async function (t) {
   check(await E(p => document.getElementById('output').classList.contains('closed') === !p, phone), 'Hide/Show toggles it');
   if (await E(() => document.getElementById('output').classList.contains('closed'))) { if (phone) await t.page.tap('#output [data-out=toggle]'); else await t.page.click('#output [data-out=toggle]'); } // shown again
   if (!phone) { await t.page.click('#output [data-out=clear]'); check(await E(() => document.querySelectorAll('#output .out-line').length === 0), 'Clear empties it'); }
+  await E(() => { window.studio.vm.run('clearout', 'print("before clearing") game:GetService("LogService"):ClearOutput()'); });
+  check(await E(() => document.querySelectorAll('#output .out-line').length === 0), 'LogService:ClearOutput empties it too');
   // An error line is a link: it goes back to the editor with that script open at that line (Studio's Output).
   await E(() => { window.studio.vm.run('=ServerScriptService.Broken', 'local a = 1\nerror("again")'); });
   const link = '#output .out-line.link:last-child';

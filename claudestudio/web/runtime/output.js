@@ -25,6 +25,8 @@ export class Output {
     this.list.appendChild(row);
     if (atEnd) this.list.scrollTop = this.list.scrollHeight;
   }
+  /** Empty it (its Clear button; LogService:ClearOutput). */
+  clear() { this.lines = []; if (this.list) this.list.innerHTML = ''; }
   /** Put the window on the page. */
   mount(open = !matchMedia('(max-width:760px)').matches) {
     const css = document.createElement('style');
@@ -42,7 +44,7 @@ export class Output {
       const link = e.target.closest('.out-line.link');
       if (link && this.onOpen) return this.onOpen(link.dataset.script, +link.dataset.line);
       const b = e.target.closest('[data-out]'); if (!b) return;
-      if (b.dataset.out === 'clear') { this.lines = []; this.list.innerHTML = ''; } else { el.classList.toggle('closed'); label(); this.list.scrollTop = this.list.scrollHeight; }
+      if (b.dataset.out === 'clear') this.clear(); else { el.classList.toggle('closed'); label(); this.list.scrollTop = this.list.scrollHeight; }
     });
     // Touches and clicks on the window are the window's, not the camera's.
     for (const ev of ['pointerdown', 'touchstart', 'mousedown', 'wheel']) el.addEventListener(ev, e => e.stopPropagation(), { passive: true });
