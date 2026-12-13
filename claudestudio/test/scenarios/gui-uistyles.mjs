@@ -26,9 +26,9 @@ export default async function (t) {
   check(card && near(rgb(card.bg), [246, 241, 232]) && card.radius === '18px', `the card: the sheet's paper colour (a token) and an 18 px phantom UICorner (${card && card.bg}, ${card && card.radius})`);
   check(cb && cb.w === 220 && cb.h === 90, `the layout uses the styled size (${cb && cb.w}x${cb && cb.h})`);
   await luau(`local c = game.Players.LocalPlayer.PlayerGui.Styled.Card
-    print("card", c.Size, "|", c:GetStyled("Size"), "|", c.BackgroundColor3 == Instance.new("Frame").BackgroundColor3, #c:GetChildren())`);
+    print("card", c.Size == Instance.new("Frame").Size, "|", c:GetStyled("Size"), "|", c.BackgroundColor3 == Instance.new("Frame").BackgroundColor3, #c:GetChildren())`);
   const cl = logs().find(l => l.startsWith('card'));
-  check(cl === 'card {0, 100}, {0, 100} | {0, 220}, {0, 90} | true 0', `its script reads the defaults and no UICorner child; GetStyled the styles (${cl})`);
+  check(cl === 'card true | {0, 220}, {0, 90} | true 0', `its script reads the defaults and no UICorner child; GetStyled the styles (${cl})`);
   const note = await el('Note', 'text'), own = await el('Own', 'text');
   check(near(rgb(note.color), [240, 96, 72]) && near(rgb(own.color), [20, 120, 220]), `a label in the accent; one whose script set its colour keeps it (${note.color}, ${own.color})`);
 

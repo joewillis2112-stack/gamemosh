@@ -9,6 +9,8 @@
 // OURS:
 // - One summary per body pair per frame (Havok reports a contact point per pair; the physics steps once a frame), so
 //   Time is the frame's simulation time and Area is 0 ("0 for a patch of fewer than three points").
+// - RelativeVelocity from the parts' velocities going into the step (before() keeps them), not after it: the contact's
+//   response has already turned a falling part back up by then.
 // - Normal points out of Part0 toward Part1 (UNSURE: the docs say only "oriented relative to the subscribed part"; each
 //   side of a pair gets its own, flipped).
 // - In a welded assembly (one Havok body), Part0 and Part1 are the parts nearest the contact point.
@@ -38,10 +40,20 @@ export class CollisionSummaries {
     }
     return out;
   }
+  // Before the physics step: the moving parts' velocities (only while something is subscribed).
+  before() {
+    this.snap = null;
+    if (!this.dm.anyHear(EV) || !this.world) return;
+    const snap = this.snap = new Map();
+    for (const inst of this.world.parts.keys()) { const P = inst.props; if (P && !P.Anchored && P.AssemblyLinearVelocity) snap.set(inst, [P.AssemblyLinearVelocity, P.AssemblyAngularVelocity]); }
+  }
   velocityAt(part, pt) {
     if (!part || part.ClassName === 'Terrain' || !part.props.AssemblyLinearVelocity) return [0, 0, 0];
-    const v = methodOf(part.ClassName, 'GetVelocityAtPosition')(part, new V3(pt[0], pt[1], pt[2]))[0];
-    return [v.x, v.y, v.z];
+    const s = this.snap && this.snap.get(part);
+    if (!s) { const v = methodOf(part.ClassName, 'GetVelocityAtPosition')(part, new V3(pt[0], pt[1], pt[2]))[0]; return part.props.Anchored ? [0, 0, 0] : [v.x, v.y, v.z]; }
+    this.dm.readout(part, 'AssemblyCenterOfMass');
+    const [v, w] = s, c = part.props.AssemblyCenterOfMass, r = [pt[0] - c.x, pt[1] - c.y, pt[2] - c.z];
+    return [v.x + w.y * r[2] - w.z * r[1], v.y + w.z * r[0] - w.x * r[2], v.z + w.x * r[1] - w.y * r[0]];
   }
   update(t) {
     const subs = this.subscribed(), events = this.events;

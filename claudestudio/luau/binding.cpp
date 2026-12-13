@@ -21,7 +21,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28, T_BUFFER = 29 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -57,6 +57,12 @@ EM_JS(void, js_arg, (int t, double n, const char* s, double x, double y, double 
 EM_JS(void, js_arg_ray, (double ox, double oy, double oz, double dx, double dy, double dz), {
     Module.studio.args.push({ t: 27, v: [ox, oy, oz, dx, dy, dz] });
 });
+// A buffer: a copy of its bytes (web/datamodel.js BufferV); and one coming back: its length, then its bytes copied in.
+EM_JS(void, js_arg_buf, (const void* p, int len), {
+    Module.studio.args.push({ t: 29, b: HEAPU8.slice(p, p + len) });
+});
+EM_JS(int, js_ret_buf_len, (int i), { return Module.studio.ret[i].b.length; });
+EM_JS(void, js_ret_buf_copy, (int i, void* p), { HEAPU8.set(Module.studio.ret[i].b, p); });
 // A CFrame: 12 floats at `m` (x, y, z, then the rotation's rows).
 EM_JS(void, js_arg_cf, (const float* m), {
     Module.studio.args.push({ t: 12, v: Array.from(HEAPF32.subarray(m >> 2, (m >> 2) + 12)) });
@@ -218,6 +224,7 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
     case LUA_TNUMBER: js_arg(T_NUM, lua_tonumber(L, idx), nullptr, 0, 0, 0); break;
     case LUA_TSTRING: js_arg(T_STR, 0, lua_tostring(L, idx), 0, 0, 0); break;
     case LUA_TVECTOR: { const float* v = lua_tovector(L, idx); js_arg(T_VEC, 0, nullptr, v[0], v[1], v[2]); break; }
+    case LUA_TBUFFER: { size_t len = 0; void* p = lua_tobuffer(L, idx, &len); js_arg_buf(p, (int)len); break; }
     case LUA_TUSERDATA: {
         int h = to_instance(L, idx);
         if (h) { js_arg(T_INST, h, nullptr, 0, 0, 0); break; }
@@ -330,6 +337,7 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
     case T_FONT: { char* s = js_ret_str(i); push_font(L, s ? s : "", (int)js_ret_num(i), (int)js_ret_vec(i, 0)); free(s); break; }
     case T_RECT: push_rect(L, js_ret_num(i), js_ret_vec(i, 0), js_ret_vec(i, 1), js_ret_vec(i, 2)); break;
     case T_DATETIME: push_dt(L, js_ret_num(i)); break;
+    case T_BUFFER: { int len = js_ret_buf_len(i); void* p = lua_newbuffer(L, len); if (len) js_ret_buf_copy(i, p); break; }
     case T_CONTENT: { // Content.fromUri / fromObject / none (lib_raycast.h)
         int kind = (int)js_ret_vec(i, 0);
         lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "Content");

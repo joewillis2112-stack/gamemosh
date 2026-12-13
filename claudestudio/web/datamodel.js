@@ -17,8 +17,9 @@ import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
 import { compileSelector, queryDescendants, matchesSelector } from './selector.js';
 import { StyleEngine, QUERY_CONDITIONS } from './uistyles.js';
+import { PixelImage, MAX_SIZE as IMAGE_MAX } from './editable/image.js';
 export { CF, BrickColor, Font };
-export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28 };
+export const T = { NIL: 0, BOOL: 1, NUM: 2, STR: 3, VEC: 4, INST: 5, METHOD: 6, SIGNAL: 7, ERR: 8, LIST: 9, COLOR: 10, ENUM: 11, CFRAME: 12, DICT: 13, TWEENINFO: 14, UDIM: 15, UDIM2: 16, VEC2: 17, NUMRANGE: 18, NUMSEQ: 19, COLORSEQ: 20, BRICKCOLOR: 21, FONT: 22, FN: 23, PHYSPROPS: 24, RECT: 25, DATETIME: 26, RAY: 27, CONTENT: 28, BUFFER: 29 };
 // UI datatypes: UDim (scale, integer offset), UDim2 (x and y UDims), Vector2.
 export class UDim { constructor(s = 0, o = 0) { this.s = Math.fround(s); this.o = Math.trunc(o); } }
 export class UDim2 { constructor(xs = 0, xo = 0, ys = 0, yo = 0) { this.xs = Math.fround(xs); this.xo = Math.trunc(xo); this.ys = Math.fround(ys); this.yo = Math.trunc(yo); } }
@@ -75,6 +76,8 @@ export class RayV {
   equals(o) { return o instanceof RayV && o.origin.x === this.origin.x && o.origin.y === this.origin.y && o.origin.z === this.origin.z && o.direction.x === this.direction.x && o.direction.y === this.direction.y && o.direction.z === this.direction.z; }
   toString() { const f = v => `${v.x}, ${v.y}, ${v.z}`; return `{${f(this.origin)}}, {${f(this.direction)}}`; }
 }
+// A Luau buffer, copied across the binding both ways (luau/binding.cpp T_BUFFER): its bytes.
+export class BufferV { constructor(bytes) { this.bytes = bytes; } }
 // Content (datatypes/Content.yaml; written in Luau, luau/lib_raycast.h): a reference to an asset, by URI, or to an object
 // (fromObject), or none. The ...Content properties are views of their string properties (CONTENT_VIEWS, below).
 export class ContentV {
@@ -141,6 +144,8 @@ export const ENUMS = {
   MeshType: { Head: 0, Torso: 1, Wedge: 2, Sphere: 3, Cylinder: 4, FileMesh: 5, Brick: 6, Prism: 7, Pyramid: 8, ParallelRamp: 9, RightAngleRamp: 10, CornerWedge: 11 },
   PlayerActions: { CharacterForward: 0, CharacterBackward: 1, CharacterLeft: 2, CharacterRight: 3, CharacterJump: 4 },
   ResamplerMode: { Default: 0, Pixelated: 1 },
+  ImageCombineType: { BlendSourceOver: 1, Overwrite: 2, Add: 3, Multiply: 4, AlphaBlend: 5, NormalMapBlend: 6, Subtract: 7, Darken: 8, Lighten: 9, Screen: 10, Overlay: 11, SoftLight: 12, HardLight: 13, Difference: 14 },
+  ImageAlphaType: { Default: 1, LockCanvasAlpha: 2, LockCanvasColor: 3 }, AntiAliasing: { Disabled: 0, Enabled: 1 },
   MembershipType: { None: 0, BuildersClub: 1, TurboBuildersClub: 2, OutrageousBuildersClub: 3, Premium: 4 },
   // Platform services (mashup-research/ROBLOX_PLATFORM_SERVICES_2026-12-01.md; values from the API dump).
   ProductPurchaseDecision: { NotProcessedYet: 0, PurchaseGranted: 1 },
@@ -2183,9 +2188,95 @@ function solidModel(self, op, parts, cf, rf) {
   const result = self.dm.hooks.csg(op, self, list, opts);
   return self.dm.async(self, Promise.resolve([result]));
 }
+// EditableImage (classes/EditableImage.yaml): an image made and drawn by scripts (the pixels and drawing: web/editable/
+// image.js), shown wherever an image Content property takes Content.fromObject(it). Size (read-only) in pixels; Draw*
+// take a Color3 and a transparency; Read/WritePixelsBuffer RGBA bytes (with alpha). Destroy frees it; afterwards its
+// methods are errors. OURS: an Instance here (an Object in Roblox); the error messages' words.
+const imgOf = (self, what) => { if (!self.pixels) throw new Error(`${what}: the EditableImage has been destroyed`); return self.pixels; };
+const v2 = (v, what, name) => { if (!(v instanceof V2)) throw new Error(`${what}: ${name} must be a Vector2`); return v; };
+const c3 = (v, what) => { if (!(v instanceof C3)) throw new Error(`${what}: color must be a Color3`); return v; };
+const tr = (v, what) => { if (v === null || v === undefined) return 0; if (typeof v !== 'number') throw new Error(`${what}: transparency must be a number`); return Math.min(1, Math.max(0, v)); };
+const en_ = (v, type, d) => { const n = v === null || v === undefined ? d : enumName(v); if (!(type in ENUMS) || !(n in ENUMS[type])) throw new Error(`Invalid value for Enum.${type}`); return n; };
+const otherImage = (v, what) => { if (!(v instanceof Instance) || v.ClassName !== 'EditableImage' || !v.pixels) throw new Error(`${what}: an EditableImage was expected`); return v.pixels; };
+function region(self, pos, size, what) {
+  const P = imgOf(self, what); v2(pos, what, 'position'); v2(size, what, 'size');
+  const x = Math.round(pos.x), y = Math.round(pos.y), w = Math.round(size.x), h = Math.round(size.y);
+  if (w < 1 || h < 1 || x < 0 || y < 0 || x + w > P.w || y + h > P.h) throw new Error(`${what}: the region must lie within the image's ${P.w}x${P.h} pixels`);
+  return [P, x, y, w, h];
+}
+const touchedImage = self => { self.dm.notify(self, 'Pixels'); };
+defineClass('EditableImage', 'Instance', {
+  creatable: false,
+  props: { Size: ['Vector2', [0, 0]] },
+  methods: {
+    DrawCircle(self, center, radius, color, transparency, combine, aa, alphaType) {
+      const P = imgOf(self, 'DrawCircle'), w = 'DrawCircle'; v2(center, w, 'center');
+      if (typeof radius !== 'number') throw new Error('DrawCircle: radius must be a number');
+      P.circle(center.x, center.y, Math.trunc(radius), c3(color, w), 1 - tr(transparency, w), en_(combine, 'ImageCombineType', 'Overwrite'), en_(aa, 'AntiAliasing', 'Enabled') === 'Enabled', en_(alphaType, 'ImageAlphaType', 'Default'));
+      touchedImage(self); return [];
+    },
+    DrawLine(self, a, b, color, transparency, combine, aa, alphaType) {
+      const P = imgOf(self, 'DrawLine'), w = 'DrawLine'; v2(a, w, 'p1'); v2(b, w, 'p2');
+      P.line(a.x, a.y, b.x, b.y, c3(color, w), 1 - tr(transparency, w), en_(combine, 'ImageCombineType', 'Overwrite'), en_(aa, 'AntiAliasing', 'Enabled') === 'Enabled', en_(alphaType, 'ImageAlphaType', 'Default'));
+      touchedImage(self); return [];
+    },
+    DrawRectangle(self, pos, size, color, transparency, combine, alphaType) {
+      const P = imgOf(self, 'DrawRectangle'), w = 'DrawRectangle'; v2(pos, w, 'position'); v2(size, w, 'size');
+      P.rect(pos.x, pos.y, size.x, size.y, c3(color, w), 1 - tr(transparency, w), en_(combine, 'ImageCombineType', 'Overwrite'), en_(alphaType, 'ImageAlphaType', 'Default'));
+      touchedImage(self); return [];
+    },
+    DrawImage(self, pos, image, combine, alphaType) {
+      const P = imgOf(self, 'DrawImage'); v2(pos, 'DrawImage', 'position');
+      P.image(pos.x, pos.y, otherImage(image, 'DrawImage'), en_(combine, 'ImageCombineType', 'AlphaBlend'), en_(alphaType, 'ImageAlphaType', 'Default'));
+      touchedImage(self); return [];
+    },
+    DrawImageTransformed(self, pos, scale, rotation, image, options) {
+      const P = imgOf(self, 'DrawImageTransformed'), w = 'DrawImageTransformed'; v2(pos, w, 'position'); v2(scale, w, 'scale');
+      if (typeof rotation !== 'number') throw new Error('DrawImageTransformed: rotation must be a number');
+      const src = otherImage(image, w), o = new Map(options instanceof LuaTable ? options.entries : []);
+      P.imageTransformed(pos.x, pos.y, scale.x, scale.y, rotation, src, {
+        mode: en_(o.get('CombineType'), 'ImageCombineType', 'AlphaBlend'), sampling: en_(o.get('SamplingMode'), 'ResamplerMode', 'Default'),
+        pivot: o.has('PivotPoint') ? v2(o.get('PivotPoint'), w, 'PivotPoint') : null, at: en_(o.get('AlphaBlendType'), 'ImageAlphaType', 'Default'),
+      });
+      touchedImage(self); return [];
+    },
+    ReadPixelsBuffer(self, pos, size) { const [P, x, y, w, h] = region(self, pos, size, 'ReadPixelsBuffer'); return [new BufferV(P.read(x, y, w, h))]; },
+    WritePixelsBuffer(self, pos, size, buf) {
+      const [P, x, y, w, h] = region(self, pos, size, 'WritePixelsBuffer');
+      if (!(buf instanceof BufferV)) throw new Error('WritePixelsBuffer: a buffer was expected');
+      if (buf.bytes.length !== w * h * 4) throw new Error(`WritePixelsBuffer: the buffer must hold ${w * h * 4} bytes (${w}x${h} pixels, 4 each), not ${buf.bytes.length}`);
+      P.write(x, y, w, h, buf.bytes); touchedImage(self); return [];
+    },
+    Destroy(self) { self.pixels = null; self.dm.destroy(self); return []; },
+  },
+});
+export function newEditableImage(dm, w, h, data = null) {
+  const e = new Instance(dm, 'EditableImage');
+  e.props.Name = 'EditableImage'; e.props.Size = new V2(w, h); e.pixels = new PixelImage(w, h, data);
+  return e;
+}
+const imageSize = (options, what) => {
+  const o = new Map(options instanceof LuaTable ? options.entries : []), S = o.has('Size') ? o.get('Size') : new V2(512, 512);
+  if (!(S instanceof V2)) throw new Error(`${what}: Size must be a Vector2`);
+  const w = Math.round(S.x), h = Math.round(S.y);
+  if (w < 1 || h < 1 || w > IMAGE_MAX || h > IMAGE_MAX) throw new Error(`${what}: Size must be between 1 and ${IMAGE_MAX} on each side`);
+  return [w, h, o];
+};
 defineClass('AssetService', 'Instance', {
   creatable: false, service: true,
   methods: {
+    // CreateEditableImage(options): a clear image, 512x512 unless options.Size says otherwise (web/editable/image.js).
+    CreateEditableImage(self, options) { const [w, h] = imageSize(options, 'CreateEditableImage'); return [newEditableImage(self.dm, w, h)]; },
+    // CreateEditableImageAsync(content, options): an image from another EditableImage (a copy) or an image's URI
+    // (decoded by the page: dm.hooks.imagePixels). OURS: options.Size resizes nothing; it's the image's own size.
+    CreateEditableImageAsync(self, content, options) {
+      const dm = self.dm, what = 'CreateEditableImageAsync';
+      const c = content instanceof ContentV ? content : typeof content === 'string' ? ContentV.fromString(content) : null;
+      if (!c || c.kind === 'None') throw new Error(`${what}: an image Content was expected`);
+      if (c.kind === 'Object') { const P = otherImage(c.object, what); return [newEditableImage(dm, P.w, P.h, new Uint8ClampedArray(P.data))]; }
+      if (!dm.hooks.imagePixels) throw new Error(`${what}: images can't be loaded here`);
+      return dm.async(self, dm.hooks.imagePixels(c.uri).then(r => [newEditableImage(dm, r.w, r.h, new Uint8ClampedArray(r.data))])); // (a failure: nil)
+    },
     // Yields until the file has loaded; the part comes back at the mesh's own size.
     // options: { CollisionFidelity = Enum.CollisionFidelity.X } (Roblox's option table).
     CreateMeshPartAsync(self, url, options) {
@@ -5961,6 +6052,7 @@ export function makeHost(dm, log = console.log) {
       else if (v instanceof BrickColor) o.push({ t: T.BRICKCOLOR, n: v.number });
       else if (v instanceof Rect) o.push({ t: T.RECT, n: v.x0, v: [v.y0, v.x1, v.y1] });
       else if (v instanceof DateTimeV) o.push({ t: T.DATETIME, n: v.ms });
+      else if (v instanceof BufferV) o.push({ t: T.BUFFER, b: v.bytes });
       else if (v instanceof RayV) o.push({ t: T.RAY, v: [v.origin.x, v.origin.y, v.origin.z, v.direction.x, v.direction.y, v.direction.z] });
       else if (v instanceof ContentV) o.push({ t: T.CONTENT, s: v.uri || '', n: v.object instanceof Instance && !v.object.destroyed ? v.object.handle : 0, v: [v.kind === 'Uri' ? 1 : v.kind === 'Object' && v.object ? 2 : 0, 0, 0] });
       else if (v instanceof PhysicalProperties) o.push({ t: T.PHYSPROPS, n: v.density, s: v.elasticityWeight + ',' + v.acousticAbsorption, v: [v.friction, v.elasticity, v.frictionWeight] });
@@ -6012,6 +6104,7 @@ export function makeHost(dm, log = console.log) {
         case T.FN: return new LuauFunction();
         case T.RECT: return new Rect(a.n, a.v[0], a.v[1], a.v[2]);
         case T.DATETIME: return new DateTimeV(a.n);
+        case T.BUFFER: return new BufferV(a.b);
         case T.RAY: return new RayV(new V3(a.v[0], a.v[1], a.v[2]), new V3(a.v[3], a.v[4], a.v[5]));
         case T.CONTENT: return a.v[0] === 1 ? new ContentV('Uri', a.s || '') : a.v[0] === 2 && dm.byHandle[a.n] ? new ContentV('Object', null, dm.byHandle[a.n]) : new ContentV();
         case T.PHYSPROPS: { const [ew, aa] = String(a.s || '1,0').split(',').map(Number); return new PhysicalProperties(a.n, a.v[0], a.v[1], a.v[2], ew, aa); }

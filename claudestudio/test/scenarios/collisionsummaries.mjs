@@ -1,5 +1,5 @@
 // BasePart:BindToCollisionSummaries (runtime/collisionsummaries.js, luau/lib_callbacks.h; classes/BasePart.yaml), on
-// places/npc-lab.luau:
+// the default place:
 // - a block dropped on an anchored pad: its callback gets summaries (Part0 the block, Part1 the pad, the point on the
 //   pad's top, Normal out of the block toward the pad, the pad approaching it at the impact, Area 0, Time);
 // - the pad subscribed too gets its own, Part0 the pad and the normal flipped;

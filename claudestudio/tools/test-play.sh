@@ -70,6 +70,7 @@ run --noshots --place places/npc-lab.luau --scenario test/scenarios/charforces.m
 run --noshots --scenario test/scenarios/doppler.mjs
 run --scenario test/scenarios/decalpbr.mjs
 run --noshots --place places/npc-lab.luau --scenario test/scenarios/touches.mjs
+run --noshots --scenario test/scenarios/collisionsummaries.mjs
 run --noshots --scenario test/scenarios/gamepads.mjs
 run --noshots --scenario test/scenarios/guinav.mjs
 run --scenario test/scenarios/adornments.mjs
@@ -242,6 +243,7 @@ timeout 600 node test/datastore.test.mjs | tail -1 | grep -q PASS && echo "data 
 timeout 600 node test/selector.test.mjs | tail -1 | grep -q PASS && echo "selector test PASS" || { echo "FAILED: selector test"; fail=1; }
 timeout 600 node test/collections.test.mjs | tail -1 | grep -q PASS && echo "collections test PASS" || { echo "FAILED: collections test"; fail=1; }
 timeout 600 node test/uistyles.test.mjs | tail -1 | grep -q PASS && echo "UI styling test PASS" || { echo "FAILED: UI styling test"; fail=1; }
+timeout 600 node test/editable.test.mjs | tail -1 | grep -q PASS && echo "editable image test PASS" || { echo "FAILED: editable image test"; fail=1; }
 timeout 600 node test/explosion.test.mjs | tail -1 | grep -q PASS && echo "explosion test PASS" || { echo "FAILED: explosion test"; fail=1; }
 timeout 600 node test/assembly.test.mjs | tail -1 | grep -q PASS && echo "joints and assemblies test PASS" || { echo "FAILED: joints and assemblies test"; fail=1; }
 timeout 600 node test/library.test.mjs | tail -1 | grep -q PASS && echo "toolbox catalog test PASS" || { echo "FAILED: toolbox catalog test"; fail=1; }

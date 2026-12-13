@@ -385,6 +385,7 @@ async function main() {
     world.trackMotion(dt); // how anchored parts moved this frame, so moving floors carry
     world.prePhysics(); // the joint graph current, welded assemblies' bodies built
     dragDetectors.update(dt); vm.flush(); // (a drag's motion, and the scripts' answers to it, before physics)
+    collisionSummaries.before(); // (the velocities going into the step, for RelativeVelocity)
   };
   let lastBeat = 0; // (the last tick's work, in seconds: Stats.HeartbeatTime)
   const tick = dt => {
