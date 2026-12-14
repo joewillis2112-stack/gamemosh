@@ -30,7 +30,7 @@ import { saveInstance } from '../placefile.js';
 import { obbOverlap } from '../overlap.js';
 
 const INHERITED = ['Color', 'Material', 'MaterialVariant', 'Reflectance', 'Transparency', 'AudioCanCollide', 'CanCollide', 'Anchored', 'CustomPhysicalProperties'];
-const SHAPED = ['Part', 'WedgePart', 'SpawnLocation'];
+const SHAPED = ['Part', 'WedgePart', 'CornerWedgePart', 'SpawnLocation'];
 
 /** Whether GeometryService can take a part: Parts, unions, and MeshParts with an editable mesh. */
 export function canTake(p) { return !!p && (SHAPED.includes(p.ClassName) || OPERATIONS.includes(p.ClassName) || (p.ClassName === 'MeshPart' && !!p.props.MeshData)); }

@@ -9,7 +9,8 @@
 //    values: 20, 10, 5). It stays put when a joint's C0, C1 or Transform changes; the parts down the
 //    tree from it follow.
 //  - JointInstance: Part1 = Part0 * C0 * T * C1:Inverse(), T a Motor's angle about Z and a Motor6D's
-//    Transform (UNSURE: the order of the two when both are set). WeldConstraint: the offset the parts
+//    Transform (UNSURE: the order of the two when both are set). A kinematic AnimationConstraint: Attachment1 at
+//    Attachment0 * Transform. WeldConstraint: the offset the parts
 //    had when it became active, re-taken when Position or Orientation is set on one of its parts.
 //  - Setting a part's CFrame moves its whole assembly (every part keeps its offset). Setting Position
 //    or Orientation moves that part alone and re-takes its WeldConstraints' offsets (WeldConstraint's
@@ -19,11 +20,11 @@
 // placement (the Luau binding flushes) or frame (World.step).
 import { CF } from './cframe.js';
 
-const RIGID = new Set(['Weld', 'Snap', 'Motor', 'Motor6D', 'WeldConstraint', 'ManualWeld', 'Glue', 'RigidConstraint']);
+const RIGID = new Set(['Weld', 'Snap', 'Motor', 'Motor6D', 'WeldConstraint', 'ManualWeld', 'Glue', 'RigidConstraint', 'AnimationConstraint']);
 export const isJoint = cls => RIGID.has(cls);
-// The two parts a joint joins: Part0 and Part1, or a RigidConstraint's attachments' parts.
+// The two parts a joint joins: Part0 and Part1, or a RigidConstraint's or AnimationConstraint's attachments' parts.
 const attachedPart = a => a && a.ClassName === 'Attachment' && a.parent && a.parent.props.CFrame ? a.parent : null;
-export const jointEnds = j => j.ClassName === 'RigidConstraint' ? [attachedPart(j.props.Attachment0), attachedPart(j.props.Attachment1)] : [j.props.Part0, j.props.Part1];
+export const jointEnds = j => j.ClassName === 'RigidConstraint' || j.ClassName === 'AnimationConstraint' ? [attachedPart(j.props.Attachment0), attachedPart(j.props.Attachment1)] : [j.props.Part0, j.props.Part1];
 const ROOT_BOOST = { Seat: 20, VehicleSeat: 20 };
 
 export class Assemblies {
@@ -66,6 +67,7 @@ export class Assemblies {
     const here = new Set(joints);
     for (const j of this.activeJoints || []) if (!here.has(j)) j.props.Active = false; // left the Workspace
     for (const j of joints) {
+      if (j.ClassName === 'AnimationConstraint' && !j.props.IsKinematic) { if (j.props.Active && (this.activeJoints || []).includes(j)) j.props.Active = false; continue; } // (driven by forces now: runtime/constraints.js says when it's Active)
       const P = j.props, [a, b] = jointEnds(j);
       let active = P.Enabled !== false && a && b && a !== b && inParts.has(a) && inParts.has(b);
       if (active) {
@@ -105,6 +107,7 @@ export class Assemblies {
   rel(j) {
     if (j.ClassName === 'WeldConstraint') return this.offsets.get(j) || new CF();
     if (j.ClassName === 'RigidConstraint') return j.props.Attachment0.props.CFrame.mul(j.props.Attachment1.props.CFrame.inverse()); // (the attachments meet)
+    if (j.ClassName === 'AnimationConstraint') return j.props.Attachment0.props.CFrame.mul(j.props.Transform || new CF()).mul(j.props.Attachment1.props.CFrame.inverse());
     const P = j.props;
     let m = P.C0 || new CF();
     if (P.CurrentAngle) m = m.mul(CF.fromOrientation(0, 0, 0, 0, 0, P.CurrentAngle * 180 / Math.PI));

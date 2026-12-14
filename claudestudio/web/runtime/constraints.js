@@ -11,8 +11,9 @@
 //   primary axis; free to slide on it and to turn), and SpringConstraint's MinLength..MaxLength limits.
 // - Forces are impulses we apply each substep: SpringConstraint (Stiffness x stretch from FreeLength, plus Damping x
 //   the rate it stretches, at most MaxForce, on both attachments), VectorForce, Torque, LinearVelocity,
-//   AngularVelocity, AlignPosition, AlignOrientation, LineForce, TorsionSpringConstraint; and ControllerManager's
-//   controllers (runtime/controllers.js).
+//   AngularVelocity, AlignPosition, AlignOrientation, LineForce, TorsionSpringConstraint; a non-kinematic
+//   AnimationConstraint (a force and a torque holding Attachment1 at Attachment0 * Transform, below: animDrive); and
+//   ControllerManager's controllers (runtime/controllers.js).
 // Applying forces: Havok integrates gravity over 4 internal solver steps per step (a body moves 0.625 g dt^2), but an
 // impulse before the step moves it its full dv dt, so a force that should cancel gravity (a hovering VectorForce)
 // crept up. Each force's impulse is given 0.625 before the step and 0.375 after it, which matches both its velocity
@@ -50,6 +51,12 @@ const v3 = a => new Vector3(a[0], a[1], a[2]), arr = v => [v.x, v.y, v.z];
 const clampLen = (a, m) => { const l = len(a); return l > m && l > 0 ? scale(a, m / l) : a; };
 // A CFrame's columns (its X, Y, Z axes) and position.
 const axes = cf => ({ x: [cf.m[3], cf.m[6], cf.m[9]], y: [cf.m[4], cf.m[7], cf.m[10]], z: [cf.m[5], cf.m[8], cf.m[11]], p: [cf.x, cf.y, cf.z] });
+// x solving M x = y (M given by its columns; a singular M: none).
+function solve3(C, y) {
+  const [a, b, c] = C, det = dot(a, cross(b, c));
+  if (Math.abs(det) < 1e-12) return [0, 0, 0];
+  return [dot(y, cross(b, c)) / det, dot(a, cross(y, c)) / det, dot(a, cross(b, y)) / det];
+}
 
 export class Constraints {
   constructor(world, dm, scene) {
@@ -242,7 +249,7 @@ export class Constraints {
   // One constraint this substep; whether it's active.
   step(c, dt) {
     if (c.ClassName === 'NoCollisionConstraint') return this.noCollision(c);
-    if (c.ClassName === 'RigidConstraint') return false; // (web/assembly.js: its parts are one assembly)
+    if (c.ClassName === 'RigidConstraint' || (c.ClassName === 'AnimationConstraint' && c.props.IsKinematic)) return !!c.props.Active; // (web/assembly.js: its parts are one assembly; it says whether it's Active)
     const P = c.props, a0 = P.Attachment0, a1 = P.Attachment1, two = !['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName) && !((c.ClassName === 'AlignPosition' || c.ClassName === 'AlignOrientation') && en(P.Mode) === 'OneAttachment');
     const part = a => a && !a.destroyed && a.ClassName === 'Attachment' && a.parent && isA(a.parent.ClassName, 'BasePart') && (this.world.parts.has(a.parent) || characterOf(a.parent)) ? a.parent : null;
     const p0 = part(a0), p1 = two ? part(a1) : null;
@@ -259,8 +266,60 @@ export class Constraints {
       this.mechanical(c, P, A, B, a0, a1, w0, w1, dt);
     } else if (c.ClassName === 'LineForce') this.lineForce(P, A, B, w0, w1, dt);
     else if (c.ClassName === 'TorsionSpringConstraint') this.torsion(c, P, A, B, w0, w1, dt);
+    else if (c.ClassName === 'AnimationConstraint') { if (A.character || B.character) { this.drop(c); return false; } this.animDrive(P, A, B, w0, w1, dt); }
     else this.mover(c, P, A, B, w0, w1, dt, this.stateOf(c));
     return true;
+  }
+
+  // A non-kinematic AnimationConstraint (classes/AnimationConstraint.yaml): Attachment1 driven to Attachment0 * Transform
+  // by a spring of natural frequency f = Strength * 60 Hz and damping ratio Damping ("1 corresponds to critical damping"),
+  // linear and angular apart, the force at most MaxForce and the torque at most MaxTorque, equal and opposite on the two
+  // parts. OURS (Roblox doesn't publish its solver): each spring is solved implicitly over the substep (stable at any
+  // Strength) against the parts' effective mass at the joint (their masses, and their inertias about it), gravity's
+  // pull during the step foreseen; and its approach speed is held to what MaxForce or MaxTorque can still stop before
+  // the goal (sqrt(2 a d), a the cap's acceleration there, d the distance left), so a drive held at its cap brakes in
+  // time instead of swinging past (a stiff spring at its cap has no damping left: it swung like a pendulum).
+  animDrive(P, A, B, w0, w1, dt) {
+    if (!A.dynamic && !B.dynamic) return;
+    const G = w0.mul(P.Transform), g = axes(G), b = axes(w1), MA = this.mass(A), MB = this.mass(B);
+    const soft = (strength, zeta) => { const w = 2 * Math.PI * 60 * Math.max(0, strength), z = Math.max(0, zeta), h = dt * w * (2 * z + dt * w); return w > 0 ? { k: h / (1 + h), beta: dt * w / (2 * z + dt * w) } : null; };
+    // A body's inverse inertia (world), as a function; none for one that doesn't move.
+    const invI = (M, dyn) => dyn ? w => { const l = M.toPrincipal.to(w); return M.toPrincipal.from(l.map((x, i) => M.moments[i] > 0 ? x / M.moments[i] : 0)); } : () => [0, 0, 0];
+    const iA = invI(MA, A.dynamic), iB = invI(MB, B.dynamic), mA = A.dynamic && MA.m > 0 ? 1 / MA.m : 0, mB = B.dynamic && MB.m > 0 ? 1 / MB.m : 0;
+    const E = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    // The velocity the spring wants toward the goal (error x rate), at most what the cap can stop in the distance left:
+    // perUnit(u) is the acceleration a unit of force (or torque) gives along the error's direction u.
+    const capped = (err, rate, perUnit, cap) => {
+      const d = len(err); if (d < 1e-9) return [0, 0, 0];
+      const u = scale(err, 1 / d), v = Math.min(rate * d, Math.sqrt(2 * Math.max(0, cap) * Math.max(0, perUnit(u)) * d));
+      return scale(u, v);
+    };
+    // Along K (columns: the velocity change per unit impulse): u . K u.
+    const along = K => u => dot(u, [0, 1, 2].map(i => K[0][i] * u[0] + K[1][i] * u[1] + K[2][i] * u[2]));
+    const L = soft(P.LinearStrength, P.LinearDamping);
+    if (L) {
+      const rA = sub(b.p, MA.com), rB = sub(b.p, MB.com);
+      // K: the joint point's velocity change per unit impulse (both parts).
+      const K = E.map(e => [0, 1, 2].map(i => e[i] * (mA + mB) + cross(iA(cross(rA, e)), rA)[i] + cross(iB(cross(rB, e)), rB)[i]));
+      const gy = this.gravity() * dt * ((B.dynamic ? 1 : 0) - (A.dynamic ? 1 : 0)); // (the fall each moving part takes this step)
+      const vrel = sub(this.velAt(B, b.p, MB.com), this.velAt(A, b.p, MA.com)), want = sub(capped(sub(g.p, b.p), L.beta / dt, along(K), P.MaxForce), [vrel[0], vrel[1] + gy, vrel[2]]);
+      const f = clampLen(scale(solve3(K, want), L.k / dt), Math.max(0, P.MaxForce));
+      this.push(B, f, b.p, dt); this.push(A, scale(f, -1), b.p, dt);
+    }
+    const R = soft(P.AngularStrength, P.AngularDamping);
+    if (R) {
+      const [qx, qy, qz, qw] = G.mul(w1.inverse()).toQuat(), s = Math.hypot(qx, qy, qz);
+      let ang = 2 * Math.atan2(s, qw); if (ang > Math.PI) ang -= 2 * Math.PI;
+      const e = s > 1e-9 ? scale([qx, qy, qz], ang / s) : [0, 0, 0]; // (the turn taking Attachment1's frame to the goal, world)
+      const KI = E.map(x => [0, 1, 2].map(i => iA(x)[i] + iB(x)[i]));
+      const wrel = sub(arr(B.body.getAngularVelocity()), arr(A.body.getAngularVelocity()));
+      // (The cap turns each moving part about the joint when the linear spring holds it there: its inertia about that
+      // point, centre-of-mass inertia plus m r^2 across the axis.)
+      const held = !!L, turnOf = (M, dyn) => dyn ? u => { const r = sub(b.p, M.com), I = dot(u, M.inertia(u)) + (held ? M.m * Math.max(0, dot(r, r) - dot(u, r) ** 2) : 0); return I > 0 ? 1 / I : 0; } : () => 0;
+      const tA = turnOf(MA, A.dynamic), tB = turnOf(MB, B.dynamic);
+      const t = clampLen(scale(solve3(KI, sub(capped(e, R.beta / dt, u => tA(u) + tB(u), P.MaxTorque), wrel)), R.k / dt), Math.max(0, P.MaxTorque));
+      this.twist(B, t, dt); this.twist(A, scale(t, -1), dt);
+    }
   }
 
   // LineForce: Magnitude from Attachment0's point (or A's centre of mass) toward Attachment1's (UNSURE: the docs give the

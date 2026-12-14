@@ -30,6 +30,9 @@ import { meshSolid, overlapAny, insideMesh, capsuleSolid } from './overlap.js';
 import { partShape, capsuleHits, sphereHits } from './runtime/shapes.js';
 import { TERRAIN_MATERIALS } from './terrain/voxels.js';
 
+// A part's shape: Wedge (a WedgePart, or a Part shaped so), CornerWedge, Ball, Cylinder, or Block.
+const shapeOfPart = c => { const s = c.ClassName === 'WedgePart' ? 'Wedge' : c.ClassName === 'CornerWedgePart' ? 'CornerWedge' : c.props.Shape && c.props.Shape.name || c.props.Shape; return ['Wedge', 'CornerWedge', 'Ball', 'Cylinder'].includes(s) ? s : 'Block'; };
+
 export const AGENT = { AgentRadius: 2, AgentHeight: 5, AgentCanJump: true, AgentCanClimb: false, WaypointSpacing: 4, Costs: {} };
 const CELL = 0.5, STEP = 1, JUMP = 7, DROP = 20, MARGIN = 32, MAX_SIDE = 768, LEVELS = 4, JUMP_COST = 4, MAX_EXPAND = 400000;
 const MIN_UP = Math.cos(60 * Math.PI / 180), BUCKET = 8;
@@ -52,7 +55,7 @@ export function collectObstacles(dm, isA) {
       if (c.ClassName === 'Model' && c.children.some(k => k.ClassName === 'Humanoid')) continue; // characters move: not the map
       const passThrough = c.children.some(k => k.ClassName === 'PathfindingModifier' && k.props.PassThrough);
       if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame && c.props.CanCollide && !passThrough) {
-        const shape = c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block';
+        const shape = shapeOfPart(c);
         const fid = c.props.CollisionFidelity && (c.props.CollisionFidelity.name || c.props.CollisionFidelity);
         const mesh = isA(c.ClassName, 'TriangleMeshPart') && fid !== 'Box' && dm.hooks && dm.hooks.meshTris ? dm.hooks.meshTris(c) : null;
         out.push({ inst: c, cf: boxCF(c), pcf: c.props.CFrame, mesh, size: c.props.Size, shape, material: c.props.Material || 'Plastic', truss: c.ClassName === 'TrussPart' });
@@ -73,7 +76,7 @@ export function collectWorld(dm, isA) {
       if (c.isCharacter) continue;
       if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame) {
         const m = c.children.find(k => k.ClassName === 'PathfindingModifier' && k.props.Label);
-        if (m) regions.push({ cf: c.props.CFrame, size: c.props.Size, shape: c.ClassName === 'WedgePart' ? 'Wedge' : c.props.Shape === 'Ball' ? 'Ball' : c.props.Shape === 'Cylinder' ? 'Cylinder' : 'Block', label: m.props.Label });
+        if (m) regions.push({ cf: c.props.CFrame, size: c.props.Size, shape: shapeOfPart(c), label: m.props.Label });
       }
       if (c.ClassName === 'PathfindingLink') {
         const at = a => { if (!a || a.ClassName !== 'Attachment' || !a.parent) return null; const w = dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; };

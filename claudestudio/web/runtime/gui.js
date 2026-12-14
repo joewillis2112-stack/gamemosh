@@ -20,7 +20,7 @@
 // - an Active GuiObject takes the pointer (it "will sink input to 3D space"); every GuiObject under the pointer hears
 //   InputBegan/Changed/Ended and MouseEnter/Leave/Moved (runtime/input.js, through hitTest).
 // Where Roblox leaves a choice open (hover tint amounts), the value is ours.
-import { V2, EnumItem, isA, contentText, pagesOf, methodOf, openType, path2dSegments } from '../datamodel.js';
+import { V2, EnumItem, ContentV, isA, contentText, pagesOf, methodOf, openType, path2dSegments, resolveActionLabel } from '../datamodel.js';
 import { ease } from '../tween.js';
 
 import { PlayerList } from './playerlist.js';
@@ -51,12 +51,15 @@ const child = (inst, cls) => comps(inst).find(c => c.ClassName === cls);
 const guiRelevant = (inst, key) => {
   if (key === 'Parent' || !inst) return true;
   for (let i = inst; i; i = i.parent) if (isA(i.ClassName, 'GuiBase2d') || i.ClassName === 'Player') return true; // (a player's leaderstats: the player list)
+  if (inst.ClassName === 'InputAction' || inst.ClassName === 'InputBinding' || (inst.ClassName === 'UserInputService' && key === 'PreferredInput')) return true; // (what InputActionLabels show)
   return inst.ClassName === 'StarterGui' || inst.ClassName === 'Players';
 };
 // The outermost Model in the Workspace holding an instance (a character, an NPC), or the instance.
 const topModel = i => { let m = i; for (let p = i.parent; p && p.ClassName !== 'Workspace'; p = p.parent) if (p.ClassName === 'Model') m = p; return m; };
 const en = v => v && v.name || v; // an enum property's item name (stored as a name or an EnumItem)
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+// An InputActionLabel's placeholder (ours): a rounded key-cap outline in ink with a question mark.
+const ACTION_PLACEHOLDER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="48" rx="14" fill="none" stroke="#2A2420" stroke-width="5"/><path d="M24.5 26.5a7.5 7.5 0 1 1 11 6.6c-2.4 1.3-3.5 2.6-3.5 5.4" fill="none" stroke="#2A2420" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="46" r="3.2" fill="#2A2420"/></svg>');
 // ScrollingFrame input (OURS where Roblox doesn't say): a touch moves SLOP px before it scrolls (and
 // stops being a tap); a fling slows by FLING_DECAY per second; an overscroll springs back at SPRING.
 const SLOP = 8, FLING_DECAY = 3, SPRING = 12;
@@ -1040,6 +1043,7 @@ export class Gui {
     set('boxShadow', shadows.join(','));
     set('outline', outline); set('outlineOffset', outlineOffset);
     if ('Image' in P) bgImage = this.drawImage(inst, P, e, set, r, bgImage);
+    if (inst.ClassName === 'InputActionLabel') bgImage = this.drawActionLabel(inst, P, e, set, r, bgImage);
     set('backgroundImage', bgImage);
     if (isText) this.drawText(inst, P, e, r, set, sp && sp.ApplyStrokeMode === 'Contextual' ? sp : null);
     if (isA(inst.ClassName, 'GuiButton')) set('pointerEvents', P.Active && P.Visible ? 'auto' : 'none');
@@ -1069,9 +1073,10 @@ export class Gui {
     let url = pick('Image', 'ImageContent');
     if (inst.ClassName === 'ImageButton') { if (e.down && pick('PressedImage', 'PressedImageContent')) url = pick('PressedImage', 'PressedImageContent'); else if (e.hover && pick('HoverImage', 'HoverImageContent')) url = pick('HoverImage', 'HoverImageContent'); }
     set('opacity', '1');
-    if (!url) { if (e.img) e.img.style.display = 'none'; if (e.tint) e.tint.style.display = 'none'; if (P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
+    const loaded = 'IsLoaded' in inst.props; // (an InputActionLabel's image has no IsLoaded)
+    if (!url) { if (e.img) e.img.style.display = 'none'; if (e.tint) e.tint.style.display = 'none'; if (loaded && P.IsLoaded) this.dm.set(inst, 'IsLoaded', false); return bgImage; }
     const info = this.imageInfo(url);
-    if (P.IsLoaded !== !!info) this.dm.set(inst, 'IsLoaded', !!info);
+    if (loaded && P.IsLoaded !== !!info) this.dm.set(inst, 'IsLoaded', !!info);
     if (!e.img) { e.img = document.createElement('div'); Object.assign(e.img.style, { position: 'absolute', pointerEvents: 'none', borderRadius: 'inherit' }); e.el.insertBefore(e.img, e.el.firstChild); }
     const st = e.img.style, mode = en(P.ScaleType), rs = P.ImageRectSize, ro = P.ImageRectOffset;
     const c = P.ImageColor3, tinted = c && (c.r < 1 || c.g < 1 || c.b < 1), img = `url("${url}")`;
@@ -1117,6 +1122,21 @@ export class Gui {
         maskImage: tinted ? img : 'none', maskSize: tinted ? size : '', maskRepeat: tinted ? repeat : '', maskPosition: tinted ? pos : '', maskComposite: '' });
     }
     return bgImage;
+  }
+  // An InputActionLabel (web/datamodel.js resolveActionLabel): its binding's image (ImageColor3, ImageTransparency, fitted
+  // in the box), the keys' names in its own text style (FontFace, TextSize 1 to 200, TextColor3, TextTransparency,
+  // TextWrapped, the alignments), or our placeholder: an ink key-cap with a question mark (runtime/uikit.js's ink; drawn
+  // here, not Roblox's icon). ResolvedText and ResolvedImageContent follow what it shows.
+  drawActionLabel(inst, P, e, set, r, bgImage) {
+    const R = resolveActionLabel(inst), text = R.mode === 'text' ? R.text : '', content = R.mode === 'image' ? R.content : new ContentV();
+    if (P.ResolvedText !== text) this.dm.set(inst, 'ResolvedText', text);
+    if (!(P.ResolvedImageContent instanceof ContentV && P.ResolvedImageContent.equals(content))) this.dm.set(inst, 'ResolvedImageContent', content);
+    if (R.mode === 'text') {
+      this.drawText(inst, { Text: text, FontFace: P.FontFace, TextSize: clamp(+P.TextSize || 0, 1, 200), TextColor3: P.TextColor3, TextTransparency: P.TextTransparency, TextWrapped: P.TextWrapped,
+        TextXAlignment: en(P.TextXAlignment), TextYAlignment: en(P.TextYAlignment), LineHeight: 1, TextScaled: false, RichText: false, MaxVisibleGraphemes: -1, OpenTypeFeatures: '', TextStrokeTransparency: 1 }, e, r, set, null);
+    } else if (e.span && e.cache.text !== '') { e.span.textContent = ''; e.cache.text = ''; }
+    const url = R.mode === 'image' ? R.url : R.mode === 'placeholder' ? ACTION_PLACEHOLDER : '';
+    return this.drawImage(inst, { Image: url, ImageColor3: P.ImageColor3, ImageTransparency: P.ImageTransparency, ScaleType: 'Fit', ImageRectOffset: { x: 0, y: 0 }, ImageRectSize: { x: 0, y: 0 }, ResampleMode: 'Default', SliceScale: 1, SliceCenter: null }, e, set, r, bgImage);
   }
   // An image's size once loaded ({ w, h }), or null while it loads (a redraw follows) or if it can't.
   imageInfo(url) {

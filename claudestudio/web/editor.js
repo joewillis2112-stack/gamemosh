@@ -120,7 +120,7 @@ async function main() {
   for (const [name, fn] of Object.entries(SOLID_COMMANDS)) commands.register(name, fn);
   const solid = {
     active: false,
-    want() { const s = commands.selection.items.filter(i => isA(i.ClassName, 'BasePart')); return s.length > 1 || s.some(i => isA(i.ClassName, 'PartOperation') || i.ClassName === 'WedgePart' || (i.ClassName === 'Part' && i.props.Shape && i.props.Shape !== 'Block')); },
+    want() { const s = commands.selection.items.filter(i => isA(i.ClassName, 'BasePart')); return s.length > 1 || s.some(i => isA(i.ClassName, 'PartOperation') || i.ClassName === 'WedgePart' || i.ClassName === 'CornerWedgePart' || (i.ClassName === 'Part' && i.props.Shape && i.props.Shape !== 'Block')); },
     enter() { this.active = true; document.body.classList.add('solid'); document.querySelector('#ui [data-act=editmesh]').classList.add('on'); },
     exit() { this.active = false; document.body.classList.remove('solid'); document.querySelector('#ui [data-act=editmesh]').classList.remove('on'); },
   };

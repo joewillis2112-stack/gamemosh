@@ -188,6 +188,8 @@ run --scenario test/scenarios/geometry.mjs
 run --scenario test/scenarios/clouds.mjs
 run --scenario test/scenarios/controllers.mjs
 run --scenario test/scenarios/micinput.mjs
+run --noshots --scenario test/scenarios/animconstraint.mjs
+run --scenario test/scenarios/cornerwedge.mjs
 run --noshots --scenario test/scenarios/stress.mjs
 run --scenario test/scenarios/fonts.mjs
 run --quality auto --place places/lighting-lab.luau --scenario test/scenarios/graphics.mjs
@@ -258,6 +260,9 @@ timeout 600 node test/services20.test.mjs | tail -1 | grep -q PASS && echo "capt
 timeout 600 node test/services22.test.mjs | tail -1 | grep -q PASS && echo "batch 22 services test PASS" || { echo "FAILED: batch 22 services test"; fail=1; }
 timeout 600 node test/controllers.test.mjs | tail -1 | grep -q PASS && echo "controllers test PASS" || { echo "FAILED: controllers test"; fail=1; }
 timeout 600 node test/services23.test.mjs | tail -1 | grep -q PASS && echo "batch 23 services test PASS" || { echo "FAILED: batch 23 services test"; fail=1; }
+timeout 600 node test/animconstraint.test.mjs | tail -1 | grep -q PASS && echo "AnimationConstraint test PASS" || { echo "FAILED: AnimationConstraint test"; fail=1; }
+timeout 600 node test/cornerwedge.test.mjs | tail -1 | grep -q PASS && echo "CornerWedgePart test PASS" || { echo "FAILED: CornerWedgePart test"; fail=1; }
+timeout 600 node test/inputactionlabel.test.mjs | tail -1 | grep -q PASS && echo "InputActionLabel test PASS" || { echo "FAILED: InputActionLabel test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }

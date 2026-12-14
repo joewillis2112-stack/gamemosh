@@ -2,8 +2,8 @@
 // kinematics on a character's body. Solved each frame after its animation, on the DataModel's part frames
 // (the parts are where the drawn nodes are: runtime/charbody.js), then written back into the drawn nodes,
 // so the parts, their Motor6D.Transforms and the picture all follow.
-// - The chain: EndEffector's part (a BasePart, a Motor6D's Part1, or an Attachment's part with the
-//   attachment's frame as the effector) up through the joints to ChainRoot. Each chain part turns about
+// - The chain: EndEffector's part (a BasePart, a Motor6D's Part1 or an AnimationConstraint's Attachment1's part, or an
+//   Attachment's part with the attachment's frame as the effector) up through the joints to ChainRoot. Each chain part turns about
 //   its own joint (its joint's point: the part's frame times its C1).
 // - Position: two segments (upper limb, lower limb, end) solve exactly (law of cosines) in the plane of the
 //   Pole, or, without one, of the limb's natural bend: elbows down, back and a little out, knees forward (an
@@ -54,11 +54,12 @@ function slerpRot(a, b, t) {
 export class IKSolver {
   constructor(dm) { this.dm = dm; }
 
-  // An instance's world frame (a part, an attachment, a Motor6D's Part1), or null.
+  // An instance's world frame (a part, an attachment, a Motor6D's Part1, an AnimationConstraint's Attachment1's part), or null.
   frameOf(i) {
     if (!i || i.destroyed) return null;
     if (i.ClassName === 'Attachment') return i.props.WorldCFrame || null;
     if (i.ClassName === 'Motor6D') return this.frameOf(i.props.Part1);
+    if (i.ClassName === 'AnimationConstraint') { const a = i.props.Attachment1; return a && a.parent ? this.frameOf(a.parent) : null; }
     return i.props.CFrame || null;
   }
 
@@ -69,6 +70,7 @@ export class IKSolver {
     if (!end || !P.ChainRoot || !P.Target) return null;
     if (end.ClassName === 'Attachment') { offset = end.props.CFrame; end = end.parent; }
     else if (end.ClassName === 'Motor6D') end = end.props.Part1;
+    else if (end.ClassName === 'AnimationConstraint') end = end.props.Attachment1 && end.props.Attachment1.parent;
     const byPart1 = new Map(body.joints.map(J => [J.part1, J]));
     const parts = [], joints = [];
     for (let p = end; p; ) {

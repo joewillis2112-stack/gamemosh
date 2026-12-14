@@ -52,6 +52,15 @@ function wedge(h) {
     { n: [0, n[1] / l, n[2] / l], d: 0 }, // through the centre, facing up and forward
   ];
 }
+// A corner wedge: the box under two slopes through its centre, from its left and back bottom edges up to the apex over
+// the front-right top corner (+X, +Y, -Z).
+function cornerWedge(h) {
+  const a = [-h[1], h[0], 0], b = [0, h[2], h[1]], la = Math.hypot(a[0], a[1]), lb = Math.hypot(b[1], b[2]);
+  return [
+    { n: [1, 0, 0], d: h[0] }, { n: [0, -1, 0], d: h[1] }, { n: [0, 0, -1], d: h[2] },
+    { n: [a[0] / la, a[1] / la, 0], d: 0 }, { n: [0, b[1] / lb, b[2] / lb], d: 0 },
+  ];
+}
 function sphereEntry(o, v, r, tMax) {
   const a = dot(v, v), b = 2 * dot(o, v), c = dot(o, o) - r * r;
   if (c < 0) return null; // inside
@@ -86,7 +95,7 @@ function cylinderEntry(o, v, hx, r, tMax) {
   return best;
 }
 
-/** The nearest hit of a part, or null. part: { cf, size, shape } (shape: Block, Ball, Cylinder, Wedge). */
+/** The nearest hit of a part, or null. part: { cf, size, shape } (shape: Block, Ball, Cylinder, Wedge, CornerWedge). */
 export function rayPart(origin, dir, len, part) {
   const o = toLocal(part.cf, origin), v = dirToLocal(part.cf, dir), h = [part.size.x / 2, part.size.y / 2, part.size.z / 2];
   let hit;
@@ -94,6 +103,7 @@ export function rayPart(origin, dir, len, part) {
     case 'Ball': hit = sphereEntry(o, v, Math.min(h[0], h[1], h[2]), len); break;
     case 'Cylinder': hit = cylinderEntry(o, v, h[0], Math.min(h[1], h[2]), len); break;
     case 'Wedge': hit = convexEntry(o, v, wedge(h), len); break;
+    case 'CornerWedge': hit = convexEntry(o, v, cornerWedge(h), len); break;
     default: hit = convexEntry(o, v, box(h), len);
   }
   if (!hit) return null;

@@ -4,11 +4,12 @@
 //   bounding boxes rather than their actual occupied volume"): oriented box against oriented box by separating axes,
 //   a sphere against a box by its closest point.
 // - Exact queries test the parts' shapes: Block, Ball (the smallest size axis its diameter), Cylinder (along X, the
-//   smaller of Y and Z its diameter), Wedge (sloped face to -Z, rising to the back top edge), as convex solids by GJK
+//   smaller of Y and Z its diameter), Wedge (sloped face to -Z, rising to the back top edge), CornerWedge (a pyramid on
+//   the bottom face, its apex over the front-right corner), as convex solids by GJK
 //   on their support functions; MeshParts and unions by their collision geometry once the renderer has their
 //   triangles (meshSolid): CollisionFidelity Box their box, Hull the hull of their vertices, Default and
 //   PreciseConvexDecomposition the triangles themselves (a solid meets the mesh when it meets one of its triangles or,
-//   the mesh closed, lies inside it). OURS: CornerWedge, and a mesh not loaded yet, as their boxes; a contact counts
+//   the mesh closed, lies inside it). OURS: a mesh not loaded yet as its box; a contact counts
 //   when the solids overlap by more than `shrink` studs (faces merely touching don't; between two meshes, touching
 //   triangles count).
 // CFrames: m = [x, y, z, R00, R01, R02, R10, R11, R12, R20, R21, R22] (rows), as web/cframe.js.
@@ -41,7 +42,7 @@ export function sphereObb(c, r, m, h) {
   return q <= r * r;
 }
 
-/** A part's solid for GJK: its world support function. kind: Block, Ball, Cylinder, Wedge (others: Block). */
+/** A part's solid for GJK: its world support function. kind: Block, Ball, Cylinder, Wedge, CornerWedge (others: Block). */
 export function solid(kind, m, size) {
   const h = [size[0] / 2, size[1] / 2, size[2] / 2], c = pos(m), R = [axis(m, 0), axis(m, 1), axis(m, 2)];
   const toLocal = d => [dot(d, R[0]), dot(d, R[1]), dot(d, R[2])];
@@ -58,6 +59,10 @@ export function solid(kind, m, size) {
   if (kind === 'Wedge') {
     const V = [[-1, -1, -1], [1, -1, -1], [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1]].map(v => [v[0] * h[0], v[1] * h[1], v[2] * h[2]]);
     return { centre: toWorld([0, -h[1] / 3, h[2] / 3]), support: d => { const l = toLocal(d); let best = V[0], bd = -Infinity; for (const v of V) { const s = dot(v, l); if (s > bd) { bd = s; best = v; } } return toWorld(best); } };
+  }
+  if (kind === 'CornerWedge') {
+    const V = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [1, 1, -1]].map(v => [v[0] * h[0], v[1] * h[1], v[2] * h[2]]);
+    return { centre: toWorld([h[0] / 4, -h[1] / 2, -h[2] / 4]), support: d => { const l = toLocal(d); let best = V[0], bd = -Infinity; for (const v of V) { const s = dot(v, l); if (s > bd) { bd = s; best = v; } } return toWorld(best); } };
   }
   return { centre: c, support: d => { const l = toLocal(d); return toWorld([sg(l[0]) * h[0], sg(l[1]) * h[1], sg(l[2]) * h[2]]); } };
 }

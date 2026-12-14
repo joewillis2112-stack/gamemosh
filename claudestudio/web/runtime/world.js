@@ -16,7 +16,7 @@ import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShap
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { partShape, capsuleHits } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3, physicalOf, variantOf, meshOffset, boxCFrame } from '../datamodel.js';
+import { isA, CF, V3, physicalOf, variantOf, meshOffset, boxCFrame, shapeName } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent, smoothNormals } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -514,10 +514,10 @@ export class World {
     if (isA(inst.ClassName, 'TriangleMeshPart')) return this.buildMeshPart(inst); // MeshParts and solid-modelling results
     this.removed(inst);
     const P = inst.props;
-    const shape = inst.ClassName === 'WedgePart' ? 'Wedge' : (P.Shape || 'Block');
+    const shape = shapeName(inst);
     let mesh;
     if (inst.ClassName === 'TrussPart') mesh = this.trussMesh(inst);
-    else if (shape === 'Wedge') mesh = this.wedgeMesh(inst.Name);
+    else if (shape === 'Wedge' || shape === 'CornerWedge') mesh = this.wedgeMesh(inst.Name, shape === 'CornerWedge');
     else if (shape === 'Ball') mesh = MeshBuilder.CreateSphere(inst.Name, { diameter: 1, segments: 24 }, this.scene);
     else if (shape === 'Cylinder') { mesh = MeshBuilder.CreateCylinder(inst.Name, { diameter: 1, height: 1, tessellation: 32 }, this.scene); mesh.rotation.z = Math.PI / 2; mesh.bakeCurrentTransformIntoVertices(); }
     else mesh = MeshBuilder.CreateBox(inst.Name, { size: 1 }, this.scene);
@@ -979,12 +979,17 @@ export class World {
     return mesh;
   }
 
-  wedgeMesh(name) {
+  wedgeMesh(name, corner = false) {
     const h = 0.5;
     const A = [-h, -h, -h], B = [h, -h, -h], C = [h, -h, h], D = [-h, -h, h]; // bottom: front-left, front-right, back-right, back-left
     const E = [h, h, h], F = [-h, h, h];                                          // top back edge: right, left
-    const quads = [[D, C, B, A], [D, F, E, C], [A, B, E, F]];                    // bottom, back, slope
-    const tris = [[B, C, E], [A, F, D]];                                         // right side, left side
+    // A corner wedge (CornerWedgePart, Shape CornerWedge): a pyramid on the bottom, its apex G over the front-right
+    // corner (devforum's corner markers, github.com/FrostDracony/Roblox Tutorials/GetCornersOfAllBaseParts: the apex at
+    // CFrame * (X/2, Y/2, -Z/2)); upright right and front faces, two slopes.
+    const G = [h, h, -h];
+    const quads = corner ? [[D, C, B, A]] : [[D, C, B, A], [D, F, E, C], [A, B, E, F]]; // bottom; a wedge's back and slope
+    const tris = corner ? [[B, C, G], [A, B, G], [G, A, D], [G, D, C]] : [[B, C, E], [A, F, D]]; // right, front, slopes; a wedge's sides
+    const centroid = corner ? [1 / 8, -1 / 4, -1 / 8] : [0, -1 / 6, 1 / 6];
     const pos = [], idx = [], uv = [];
     const add = (pts, uvs) => { const b = pos.length / 3; pts.forEach(p => pos.push(...p)); uv.push(...uvs.flat()); return b; };
     for (const q of quads) { const b = add(q, [[0, 0], [1, 0], [1, 1], [0, 1]]); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
@@ -998,7 +1003,7 @@ export class World {
     for (let i = 0; i < idx.length; i += 3) {
       const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]].map(k => pos.slice(k * 3, k * 3 + 3));
       const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
-      const m = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3 + 1 / 6, (a[2] + b[2] + c[2]) / 3 - 1 / 6]; // from the prism's centroid
+      const m = [0, 1, 2].map(k => (a[k] + b[k] + c[k]) / 3 - centroid[k]); // from the solid's centroid
       if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
     }
     nrm.length = 0;
@@ -1071,8 +1076,8 @@ export class World {
     // unanchored one still falls (Roblox), it just collides with nothing:
     // a body with empty collision masks, which rays skip too.
     if (!P.CanCollide && e.fixed) return;
-    const wedge = inst.ClassName === 'WedgePart' || P.Shape === 'Wedge';
-    // Wedges and cylinders collide as their own convex hulls (a cylinder as a box let players stand on its corners).
+    const sh = shapeName(inst), wedge = sh === 'Wedge' || sh === 'CornerWedge';
+    // Wedges, corner wedges and cylinders collide as their own convex hulls (a cylinder as a box let players stand on its corners).
     let type = P.Shape === 'Ball' ? PhysicsShapeType.SPHERE : wedge || P.Shape === 'Cylinder' ? PhysicsShapeType.CONVEX_HULL : PhysicsShapeType.BOX;
     // MeshParts (CollisionFidelity): Box, Hull, or for Default and
     // PreciseConvexDecomposition the exact triangles when anchored (better than
@@ -1084,7 +1089,7 @@ export class World {
     // is exact when both weights are 1 (most materials) and not for Ice, Sand,
     // Rubber and a few others. CustomPhysicalProperties replace the material's.
     const [density, elasticity, , friction] = physicalOf(inst), S = P.Size;
-    const volume = e.meshPart ? (P.CollisionFidelity === 'Box' ? 1 : e.meshPart.volume) * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / 2 : S.x * S.y * S.z;
+    const volume = e.meshPart ? (P.CollisionFidelity === 'Box' ? 1 : e.meshPart.volume) * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / (sh === 'CornerWedge' ? 3 : 2) : S.x * S.y * S.z;
     const mass = e.fixed ? 0 : density * volume;
     e.agg = new PhysicsAggregate(e.mesh, type, { mass, friction, restitution: elasticity }, this.scene);
     e.agg.shape.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
@@ -1159,7 +1164,7 @@ export class World {
       case 'CollisionFidelity': case 'CollisionPrecision': return this.body(inst, e);
       case 'Size':
         if (e.meshPart) { this.transform(inst, e); return this.body(inst, e); }
-        if (inst.ClassName === 'WedgePart' || inst.props.Shape === 'Wedge' || inst.props.Shape === 'Cylinder' || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)
+        if (['Wedge', 'CornerWedge', 'Cylinder'].includes(shapeName(inst)) || inst.ClassName === 'TrussPart') return this.build(inst); // hull from the mesh (a truss: its bars, per 2 studs)
         this.transform(inst, e); this.decals(inst, e); if (e.variant) this.studUVs(e.mesh, inst.props.Size, Math.max(0.01, +e.variant.props.StudsPerTile || 10)); else if (TEXTURED[inst.props.Material]) this.studUVs(e.mesh, inst.props.Size, TEXTURED[inst.props.Material].tile); if (e.special) this.placeSpecial(inst, e); return this.body(inst, e);
       case 'Shape': case 'Style': return this.build(inst);
       case 'CanCollide': case 'Anchored': e.moving = false; return this.body(inst, e);
@@ -1242,7 +1247,7 @@ export class World {
   // material's density (Havok sums them: mass = density x volume, as for a lone part), friction and
   // elasticity. A Massless part adds (almost) nothing.
   shapeOf(inst, e) {
-    const P = inst.props, S = P.Size, wedge = inst.ClassName === 'WedgePart' || P.Shape === 'Wedge';
+    const P = inst.props, S = P.Size, wedge = shapeName(inst) === 'Wedge' || shapeName(inst) === 'CornerWedge';
     const [density, elasticity, , friction] = physicalOf(inst);
     let s;
     if (P.Shape === 'Ball') s = new PhysicsShapeSphere(Vector3.Zero(), Math.min(S.x, S.y, S.z) / 2, this.scene);

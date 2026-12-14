@@ -1,13 +1,14 @@
 // Part shapes for overlap tests (Touched, the dead body's clearance), matching
 // what's drawn and collided: boxes, balls, cylinders (axis along the part's X,
-// as in Roblox) and wedges (a box cut by the slope from the bottom-front edge
-// to the top-back edge). Shapes are cached per part and refreshed when the
+// as in Roblox), wedges (a box cut by the slope from the bottom-front edge
+// to the top-back edge) and corner wedges (a pyramid, its apex over the front-right top corner). Shapes are cached per part and refreshed when the
 // part moves; the tests are scalar math with no allocation per call.
 
 // A part's shape in world space. `q` is the mesh's rotation quaternion.
 export function partShape(inst, q, out = {}) {
   const P = inst.props, s = P.Size;
-  out.kind = inst.ClassName === 'WedgePart' || P.Shape === 'Wedge' ? 'wedge' : P.Shape === 'Ball' ? 'ball' : P.Shape === 'Cylinder' ? 'cyl' : 'box';
+  const sh = inst.ClassName === 'WedgePart' ? 'Wedge' : inst.ClassName === 'CornerWedgePart' ? 'CornerWedge' : P.Shape && P.Shape.name || P.Shape;
+  out.kind = sh === 'Wedge' ? 'wedge' : sh === 'CornerWedge' ? 'cwedge' : sh === 'Ball' ? 'ball' : sh === 'Cylinder' ? 'cyl' : 'box';
   out.cx = P.Position.x; out.cy = P.Position.y; out.cz = P.Position.z;
   out.hx = s.x / 2; out.hy = s.y / 2; out.hz = s.z / 2;
   if (out.kind === 'ball') out.hx = out.hy = out.hz = Math.min(s.x, s.y, s.z) / 2;
@@ -21,6 +22,11 @@ export function partShape(inst, q, out = {}) {
     // Slope plane through (0, -hy, -hz) with outward normal (0, hz, -hy)/len (up and to the front).
     const len = Math.hypot(out.hy, out.hz) || 1;
     out.ny = out.hz / len; out.nz = -out.hy / len;
+  }
+  if (out.kind === 'cwedge') {
+    // Two slopes through the centre (outward normals (-hy, hx, 0) and (0, hz, hy)), up to the apex over (+X, -Z).
+    const la = Math.hypot(out.hy, out.hx) || 1, lb = Math.hypot(out.hz, out.hy) || 1;
+    out.mx = -out.hy / la; out.my = out.hx / la; out.ny = out.hz / lb; out.nz = out.hy / lb;
   }
   return out;
 }
@@ -39,6 +45,7 @@ export function sphereHits(px, py, pz, r, S) {
   const ex = Math.max(0, Math.abs(lx) - S.hx), ey = Math.max(0, Math.abs(ly) - S.hy), ez = Math.max(0, Math.abs(lz) - S.hz);
   if (ex * ex + ey * ey + ez * ez > r * r) return false;
   if (S.kind === 'wedge') return S.ny * (ly + S.hy) + S.nz * (lz + S.hz) <= r; // not beyond the slope
+  if (S.kind === 'cwedge') return S.mx * lx + S.my * ly <= r && S.ny * ly + S.nz * lz <= r; // not beyond either slope
   return true;
 }
 

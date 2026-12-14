@@ -25,7 +25,7 @@
 //   UNSURE: the reference doesn't say how bindings combine), else zero. Events fire only on a change.
 // OURS, UNSURE: Deadzone (in the API dump only) as a radial dead zone, rescaled between its Min and Max; ResponseCurve
 // raises the stick's length to its power; input to a focused TextBox doesn't reach actions; Type CFrame isn't read.
-import { V2, V3 } from './datamodel.js';
+import { V2, V3, preferredBindingOf } from './datamodel.js';
 
 const en = v => (v && v.name) || v;
 const TEMPLATES = new Set(['StarterGui', 'StarterPack', 'StarterPlayer', 'ServerStorage', 'ServerScriptService']);
@@ -170,10 +170,7 @@ export class InputActions {
   }
   // InputAction.PreferredBinding: the first binding for the device UserInputService.PreferredInput names.
   preferred(a) {
-    const uis = this.dm.services.UserInputService, dev = en(uis && uis.props.PreferredInput) || 'KeyboardAndMouse';
-    const pad = k => /^(Button|DPad|Thumbstick)/.test(k || '');
-    const fits = b => { const P = b.props, kc = en(P.KeyCode); if (dev === 'Touch') return !!P.UIButton; if (dev === 'Gamepad' || dev === 'MicroGamepad') return pad(kc) || ['Up', 'Down', 'Left', 'Right'].some(k => pad(en(P[k]))); return !P.UIButton && !pad(kc) && (kc !== 'None' || ['Up', 'Down', 'Left', 'Right', 'Forward', 'Backward'].some(k => en(P[k]) && en(P[k]) !== 'None' && !pad(en(P[k])))); };
-    const b = this.bindingsOf(a).find(fits) || null;
+    const b = preferredBindingOf(this.dm, a); // (web/datamodel.js: InputActionLabel resolves it the same way)
     if (a.props.PreferredBinding !== b) this.dm.set(a, 'PreferredBinding', b);
   }
   // A new state: StateChanged, and Pressed / Released for a Bool.

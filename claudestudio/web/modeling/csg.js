@@ -31,7 +31,7 @@ export const toLocal = (cf, w) => { const m = cf.m, d = [w[0] - m[0], w[1] - m[1
 const shifted = (cf, l) => cf.withPosition(...toWorld(cf, l));
 
 /** Whether a part can take part in a solid-modelling operation (Parts, WedgeParts and operations; not MeshParts or Terrain). */
-export function canOperate(p) { return !!p && (p.ClassName === 'Part' || p.ClassName === 'WedgePart' || p.ClassName === 'SpawnLocation' || OPERATIONS.includes(p.ClassName)); }
+export function canOperate(p) { return !!p && (p.ClassName === 'Part' || p.ClassName === 'WedgePart' || p.ClassName === 'CornerWedgePart' || p.ClassName === 'SpawnLocation' || OPERATIONS.includes(p.ClassName)); }
 
 /** A part's solid in its own space, in studs, where it's drawn (centred on it, unless MeshOffset): { mesh (BMesh), palette (C3[]) }. Every face's materialIndex indexes the palette. */
 export function partSolid(p) {
@@ -50,24 +50,25 @@ export function partSolid(p) {
     return { mesh, palette: P.UsePartColor ? [P.Color] : palette };
   }
   let mesh;
-  const shape = p.ClassName === 'WedgePart' ? 'Wedge' : P.Shape || 'Block';
+  const shape = p.ClassName === 'WedgePart' ? 'Wedge' : p.ClassName === 'CornerWedgePart' ? 'CornerWedge' : P.Shape && P.Shape.name || P.Shape || 'Block';
   if (shape === 'Ball') { const d = Math.min(S.x, S.y, S.z); mesh = createUVSphere(d / 2, 24, 12); }
   else if (shape === 'Cylinder') { // Roblox's cylinder lies along X; the kernel's stands along Y: turn it a quarter about Z
     mesh = createCylinder(Math.min(S.y, S.z) / 2, S.x, 32, true);
     for (const v of mesh.verts.values()) v.co = vec3(v.co.y, -v.co.x, v.co.z);
-  } else if (shape === 'Wedge') mesh = wedgeSolid(S);
+  } else if (shape === 'Wedge' || shape === 'CornerWedge') mesh = wedgeSolid(S, shape === 'CornerWedge');
   else mesh = boxMesh(S);
   for (const f of mesh.faces.values()) f.materialIndex = 0;
   mesh.computeNormals();
   return { mesh, palette: [P.Color] };
 }
-// A wedge: the slope faces front (-Z) and up, rising to the back top edge. Faces wound
-// counter-clockwise about their outward normal (the kernel's convention).
-function wedgeSolid(S) {
+// A wedge: the slope faces front (-Z) and up, rising to the back top edge. A corner wedge: a pyramid on the bottom face,
+// its apex over the front-right corner (runtime/world.js wedgeMesh). Faces wound counter-clockwise about their outward
+// normal (the kernel's convention).
+function wedgeSolid(S, corner = false) {
   const m = new BMesh(), x = S.x / 2, y = S.y / 2, z = S.z / 2;
-  const v = [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z], [x, y, z], [-x, y, z]].map(p => m.addVert(vec3(...p)));
-  const faces = [[0, 1, 2, 3], [3, 2, 4, 5], [0, 5, 4, 1], [1, 4, 2], [0, 3, 5]];
-  const ctr = [0, -y / 3, z / 3]; // inside
+  const v = (corner ? [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z], [x, y, -z]] : [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z], [x, y, z], [-x, y, z]]).map(p => m.addVert(vec3(...p)));
+  const faces = corner ? [[0, 1, 2, 3], [1, 2, 4], [0, 1, 4], [4, 0, 3], [4, 3, 2]] : [[0, 1, 2, 3], [3, 2, 4, 5], [0, 5, 4, 1], [1, 4, 2], [0, 3, 5]];
+  const ctr = corner ? [x / 4, -y / 2, -z / 4] : [0, -y / 3, z / 3]; // inside
   for (const f of faces) {
     const p = f.map(i => v[i].co), u = [p[1].x - p[0].x, p[1].y - p[0].y, p[1].z - p[0].z], w = [p[2].x - p[0].x, p[2].y - p[0].y, p[2].z - p[0].z];
     const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];

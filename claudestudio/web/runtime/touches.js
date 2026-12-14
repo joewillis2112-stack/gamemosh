@@ -14,12 +14,12 @@
 // Terrain (a BasePart) touches the same way: a part against solid terrain as drawn (voxels.partHits, grown by the skin;
 // a terrain chunk's Havok contacts count as Terrain's), Touched(Terrain) on the part and Touched(part) on Terrain when a
 // script listens there; a character's body against it is humevents'. OURS: water doesn't touch.
-import { isA, boxCFrame } from '../datamodel.js';
+import { isA, boxCFrame, shapeName } from '../datamodel.js';
 import { overlapAny } from '../overlap.js';
 import { characterOf } from './charforces.js';
 
 const SKIN = 0.05;
-const shapeOf = p => p.ClassName === 'WedgePart' ? 'Wedge' : (p.props.Shape || 'Block');
+const shapeOf = shapeName;
 // A part's world box (lo, hi), grown by the skin.
 function box(p) {
   const m = boxCFrame(p).m, S = p.props.Size, lo = [0, 0, 0], hi = [0, 0, 0]; // (where its mesh sits: MeshOffset)
