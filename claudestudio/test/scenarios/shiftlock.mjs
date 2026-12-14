@@ -5,7 +5,8 @@
 //   its way while walking sideways;
 // - Shift again: off, RotationType back to MovementRelative, the character turns to face the way it walks;
 // - a ContextActionService action bound to LeftShift that sinks it keeps Shift-lock off; so does DevEnableMouseLock false;
-// - a script's RotationType CameraRelative alone turns the character with the camera too.
+// - a script's RotationType CameraRelative alone turns the character with the camera too;
+// - UserInputService.MouseIcon is the 3D view's cursor (its centre the hotspot), and is drawn at the centre while locked.
 export default async function (t) {
   const fail = [];
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fail.push(what); };
@@ -56,6 +57,16 @@ export default async function (t) {
   await turn(-1.5); await t.sim(20);
   const s8 = await state();
   check(s8.rt === 'CameraRelative' && Math.abs(s8.diff) < 0.05, `a script setting RotationType CameraRelative: the character turns with the camera (${s8.rt}, ${s8.diff.toFixed(3)})`);
+  // UserInputService.MouseIcon: the 3D view's cursor, its centre the hotspot; locked at the centre, drawn there instead of
+  // our mark.
+  await lua(`UserSettings():GetService("UserGameSettings").RotationType = Enum.RotationType.MovementRelative game.Players.LocalPlayer.DevEnableMouseLock = true
+    game:GetService("UserInputService").MouseIcon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='24'%3E%3Crect width='32' height='24' fill='%23E36B45'/%3E%3C/svg%3E"`);
+  await t.sim(10);
+  const cur = await t.eval(() => document.getElementById('c').style.cursor);
+  check(/url\(.*\) 16 12, auto/.test(cur), `MouseIcon: the view's cursor, centred on the image's middle (${cur.slice(-24)})`);
+  await t.page.keyboard.press('ShiftLeft'); await t.sim(4);
+  const centre = await t.eval(() => { const im = [...document.querySelectorAll('img')].find(e => e.style.position === 'fixed' && e.style.left === '50%'); const ring = [...document.body.children].some(e => e.style && e.style.borderRadius === '50%' && e.style.display === 'block' && e.style.position === 'fixed'); return { img: !!im && im.style.display === 'block', ring }; });
+  check(centre.img && !centre.ring, `Shift-lock with a MouseIcon: the icon at the centre, not our mark (${JSON.stringify(centre)})`);
   check(!t.logs.some(l => /\[luau\].*(\berror\b|attempt to)/i.test(l)), 'no script errors');
   if (fail.length) throw new Error(fail.length + ' check(s) failed: ' + fail.join('; '));
 }

@@ -292,7 +292,13 @@ export class Input {
     if (this.lockPress && ++this.lockPress.frames > 1) { const p = this.lockPress; this.lockPress = null; if (avail && !p.sunk) this.mouseLocked = !this.mouseLocked; }
     if (!avail) this.mouseLocked = false;
     this.camera.mouseLocked = !!this.mouseLocked;
-    this.lockMark(this.mouseLocked && !firstPerson && !scriptable);
+    // The mouse icon (UserInputService.MouseIcon, else the Mouse's Icon): over the 3D view the cursor (its centre where
+    // it points, as the docs say); off a ClickDetector (runtime/mouse.js) and not over GUI buttons and boxes (their own
+    // cursors), as Roblox's are. Locked at the centre, it's drawn there; Shift-lock with none draws our mark.
+    const icon = this.iconUrl(), css = icon ? this.iconCss(icon) : '';
+    if (this.mouse) { this.mouse.iconCss = css; if (!this.mouse.hovered && this.canvas.style.cursor !== css) this.canvas.style.cursor = css; }
+    const centred = this.behavior() === 'LockCenter' || firstPerson || (this.mouseLocked && !scriptable);
+    this.lockMark(this.service().props.MouseIconEnabled !== false && centred && (icon ? 'icon' : this.mouseLocked && !firstPerson && !scriptable ? 'ring' : null), icon);
     if (firstPerson || (this.mouseLocked && !scriptable)) this.setOverride('LockCenter');
     else if (this.controls.rmbDown) this.setOverride('LockCurrentPosition');
     else this.restore();
@@ -312,9 +318,30 @@ export class Input {
     return en(this.service().props.PreferredInput) === 'KeyboardAndMouse' && pl.props.DevEnableMouseLock !== false && en(g.props.ControlMode) === 'MouseLockSwitch'
       && en(g.props.ComputerMovementMode) !== 'ClickToMove' && en(pl.props.DevComputerMovementMode) !== 'Scriptable';
   }
-  // Shift-lock's mark at the screen's centre, where the locked mouse is (ours, runtime/uikit.js's colours: a coral ring
-  // round an ink dot; Roblox draws its own cursor image there).
-  lockMark(on) {
+  // The icon's URL (one this page can load: Roblox's asset ids can't be fetched here), or ''.
+  iconUrl() {
+    const u = this.service().props.MouseIcon, pl = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer, m = pl && pl.mouse;
+    const url = u || (m && m.props.Icon) || '';
+    return url && !/^rbxasset/.test(url) ? url : '';
+  }
+  // Its CSS cursor, the hotspot its centre once its size is known (CSS cursors over 128 pixels fall back to the arrow).
+  iconCss(url) {
+    const sizes = this.iconSizes || (this.iconSizes = new Map());
+    if (!sizes.has(url)) { sizes.set(url, null); const im = new Image(); im.onload = () => sizes.set(url, { w: im.naturalWidth, h: im.naturalHeight }); im.src = url; }
+    const s = sizes.get(url);
+    return s ? `url(${JSON.stringify(url)}) ${Math.round(s.w / 2)} ${Math.round(s.h / 2)}, auto` : 'auto';
+  }
+  // What's drawn at the screen's centre while the mouse is locked there: the icon, or Shift-lock's mark (ours,
+  // runtime/uikit.js's colours: a coral ring round an ink dot; Roblox draws its own cursor image there), or nothing.
+  lockMark(kind, url) {
+    const on = !!kind;
+    if (this.markImg) { const show = kind === 'icon'; this.markImg.style.display = show ? 'block' : 'none'; if (show && this.markImg.src !== new URL(url, location.href).href) this.markImg.src = url; }
+    else if (kind === 'icon') {
+      const im = this.markImg = document.createElement('img');
+      Object.assign(im.style, { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', pointerEvents: 'none', zIndex: '40' });
+      im.src = url; document.body.appendChild(im);
+    }
+    if (kind === 'icon') { if (this.mark) this.mark.style.display = 'none'; return; }
     if (!this.mark) {
       if (!on) return;
       const m = this.mark = document.createElement('div');
