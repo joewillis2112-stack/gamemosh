@@ -7,6 +7,7 @@
 // - Density: visibility exp(-d / L) with L = 8.3 · Density^-4.2 studs (OURS: a power-law fit to the
 //   community's Studio measurements, §4d: L about 7900 at 0.2, 512 at 0.375, 77 at 0.6). Density 0
 //   is clear.
+// - StartDistance: the fog starts that many studs from the camera, then builds up as it would from the camera.
 // - Offset: the blur floor of the sky the fog takes. 0: distant things take exactly the sky behind
 //   them and vanish into it (Roblox's "ghosting"); higher: a blurred sky, so they stand out as
 //   silhouettes against the sharp one.
@@ -40,7 +41,7 @@ class AtmospherePlugin extends MaterialPluginBase {
   bindForSubMesh(ubo, scene, engine, subMesh) {
     if (!atmo.on || !atmo.tex) return;
     ubo.updateFloat4('afogParams', atmo.invL, atmo.offset, atmo.lod, atmo.zSign);
-    ubo.updateFloat4('afogMore', atmo.cap, 0, 0, 0);
+    ubo.updateFloat4('afogMore', atmo.cap, atmo.start || 0, 0, 0);
     ubo.updateMatrix('afogMatrix', atmo.tex.getReflectionTextureMatrix());
     if (subMesh && subMesh.effect) subMesh.effect.setTexture('afogSky', atmo.tex);
   }
@@ -56,7 +57,7 @@ class AtmospherePlugin extends MaterialPluginBase {
   {
     vec3 fv = vPositionW - vEyePosition.xyz;
     float fd = length(fv);
-    float fvis = exp(-fd * afogParams.x);
+    float fvis = exp(-max(0.0, fd - afogMore.y) * afogParams.x); // (StartDistance: clear up to it, then as from the camera)
     vec3 fdir = (afogMatrix * vec4(fv / max(fd, 1e-4), 0.0)).xyz;
     fdir.z *= afogParams.w;
     vec3 fc = textureCubeLodEXT(afogSky, fdir, max(afogParams.y, fvis) * afogParams.z).rgb;
@@ -82,7 +83,7 @@ export class AtmosphereFog {
   }
 
   /** For tests: on, and the visibility length in studs. */
-  get state() { return { on: atmo.on, length: atmo.on ? 1 / atmo.invL : Infinity, offset: atmo.offset }; }
+  get state() { return { on: atmo.on, length: atmo.on ? 1 / atmo.invL : Infinity, offset: atmo.offset, start: atmo.start || 0 }; }
 
   /** props: the Atmosphere's (or null for none); tex: the sky cube; cap: the brightest the fog may be. */
   set(props, tex, cap) {
@@ -92,6 +93,7 @@ export class AtmosphereFog {
     if (on) {
       atmo.invL = 1 / densityLength(props.Density);
       atmo.offset = Math.min(1, Math.max(0, props.Offset));
+      atmo.start = Math.min(100000, Math.max(0, +props.StartDistance || 0)); // (classes/Atmosphere.yaml: negative as 0, past 100000 as 100000)
       const size = tex.getSize ? tex.getSize().width || 256 : 256;
       atmo.lod = Math.max(0, 5 + Math.log2(size / 256)); // Roblox's mip 5, as the same blur angle on every tier's sky size
       atmo.zSign = this.scene.useRightHandedSystem && !tex.invertZ ? -1 : 1;

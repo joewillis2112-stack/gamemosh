@@ -2175,7 +2175,10 @@ const v3 = v => { if (!(v instanceof V3)) throw new Error('Unable to cast value 
 const cframe = v => { if (!(v instanceof CF)) throw new Error('Unable to cast value to CFrame'); return v; };
 defineClass('Terrain', 'BasePart', {
   creatable: false,
-  props: { WaterColor: ['Color3', [0.05, 0.33, 0.36]], WaterReflectance: ['number', 1], WaterTransparency: ['number', 0.3], WaterWaveSize: ['number', 0.15], WaterWaveSpeed: ['number', 10] },
+  // Decoration (animated grass on Grass) and GrassLength (0.1 to 1): kept, defaults robloxapi.github.io's (OURS: no grass is
+  // drawn yet). Left out: MaxExtents (a Region3int16, a Luau-only type here) and the material slots (they need the voxel
+  // channels and terrain MaterialVariants).
+  props: { WaterColor: ['Color3', [0.05, 0.33, 0.36]], WaterReflectance: ['number', 1], WaterTransparency: ['number', 0.3], WaterWaveSize: ['number', 0.15], WaterWaveSpeed: ['number', 10], Decoration: ['bool', false], GrassLength: ['number', 0.7] },
   methods: {
     FillBlock(self, cf, size, mat) { cframe(cf); v3(size); const b = boxBounds(cf.m, size); self.voxels.fill(shapes.block(cf.m, size), b.min, b.max, terrainMaterial(mat)); terrainChanged(self); return []; },
     FillBall(self, c, r, mat) { v3(c); r = +r; self.voxels.fill(shapes.ball(c, r), [c.x - r, c.y - r, c.z - r], [c.x + r, c.y + r, c.z + r], terrainMaterial(mat)); terrainChanged(self); return []; },
@@ -2813,7 +2816,7 @@ defineClass('ColorGradingEffect', 'PostEffect', { props: { TonemapperPreset: ['E
 // (runtime/clouds.js). Defaults: Color white, Cover 0.5, Density 0.7 (robloxapi.github.io/ref/class/Clouds.html, read
 // 2026-12-13), Enabled.
 defineClass('Clouds', 'Instance', { props: { Color: ['Color3', [1, 1, 1]], Cover: ['number', 0.5], Density: ['number', 0.7], Enabled: ['bool', true] } });
-defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
+defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], StartDistance: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
 // Sky (classes/Sky.yaml; defaults from the API dump): a place's own skybox (six images, drawn by runtime/sky.js when all
 // six are loadable; Roblox's built-in rbxasset:// faces leave our sky photo) turned by SkyboxOrientation.
 // SunTextureId and MoonTextureId are kept (OURS: the discs are still drawn).
@@ -4636,6 +4639,16 @@ defineClass('AnimationTrack', 'Instance', {
     Speed: ['number', 1], TimePosition: ['number', 0], WeightCurrent: ['number', 0], WeightTarget: ['number', 0],
   },
   methods: {
+    // Animation-graph parameters (classes/AnimationTrack.yaml): SetParameter keeps a value by key (a NaN or infinite number
+    // becomes 0, with a warning), GetParameter reads it back (nil if never set), GetParameterDefaults is the graph's
+    // defaults: an empty table here, as no Animation is an animation graph (OURS: graphs aren't played yet).
+    SetParameter(self, key, value) {
+      let v = value;
+      if (typeof v === 'number' && !Number.isFinite(v)) { v = 0; const m = `AnimationTrack:SetParameter: ${key} is not a finite number; set to 0`; if (self.dm.output) self.dm.output(m, 1); else console.warn(m); }
+      (self.params = self.params || new Map()).set(String(key), v); return [];
+    },
+    GetParameter(self, key) { return [self.params && self.params.has(String(key)) ? self.params.get(String(key)) : null]; },
+    GetParameterDefaults() { return [new LuaTable([])]; },
     Play(self, fade = 0.1, weight = 1, speed = 1) { self.dm.playTrack(self, fade ?? 0.1, weight ?? 1, speed ?? 1); return []; },
     Stop(self, fade = 0.1) { self.dm.stopTrack(self, fade ?? 0.1); return []; },
     AdjustSpeed(self, speed = 1) { self.props.Speed = +(speed ?? 1); return []; },

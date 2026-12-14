@@ -267,6 +267,7 @@ timeout 600 node test/cornerwedge.test.mjs | tail -1 | grep -q PASS && echo "Cor
 timeout 600 node test/inputactionlabel.test.mjs | tail -1 | grep -q PASS && echo "InputActionLabel test PASS" || { echo "FAILED: InputActionLabel test"; fail=1; }
 timeout 600 node test/avatarrules.test.mjs | tail -1 | grep -q PASS && echo "AvatarRules test PASS" || { echo "FAILED: AvatarRules test"; fail=1; }
 timeout 600 node test/usergamesettings.test.mjs | tail -1 | grep -q PASS && echo "UserGameSettings test PASS" || { echo "FAILED: UserGameSettings test"; fail=1; }
+timeout 600 node test/services27.test.mjs | tail -1 | grep -q PASS && echo "batch 27 services test PASS" || { echo "FAILED: batch 27 services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }
