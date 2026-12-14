@@ -442,6 +442,9 @@ static int inst_newindex(lua_State* L) {
     return 0;
 }
 
+// A yield where Luau can't (in a metamethod, or a function a C function called): Luau's own error, raised before the
+// thread is queued to be resumed (else the scheduler later resumes it dead: "cannot resume dead coroutine").
+[[noreturn]] static void no_yield(lua_State* L) { luaL_error(L, "attempt to yield across metamethod/C-call boundary"); abort(); }
 static int method_call(lua_State* L) {
     const char* method = lua_tostring(L, lua_upvalueindex(1));
     int h = to_instance(L, 1);
@@ -452,6 +455,7 @@ static int method_call(lua_State* L) {
     int nret = js_call(h, method);
     if (int yh = js_yield_h()) {
         // Like Signal:Wait(): a one-shot connection resumes this thread with the event's args.
+        if (!lua_isyieldable(L)) no_yield(L);
         char* ev = js_yield_ev();
         lua_pushthread(L);
         int ref = lua_ref(L, -1);
@@ -592,6 +596,7 @@ static void resume(lua_State* T, int ref, int nargs, lua_State* from = nullptr) 
 }
 
 static int task_wait(lua_State* L) {
+    if (!lua_isyieldable(L)) no_yield(L);
     double t = luaL_optnumber(L, 1, 0);
     if (t < 1.0 / 60) t = 1.0 / 60;
     lua_pushthread(L);
@@ -604,6 +609,7 @@ static int task_wait(lua_State* L) {
 static int signal_wait(lua_State* L) {
     // Signal:Wait() as a one-shot connection that resumes this thread.
     Signal* s = (Signal*)luaL_checkudata(L, 1, SIGNAL_MT);
+    if (!lua_isyieldable(L)) no_yield(L);
     lua_pushthread(L);
     int ref = lua_ref(L, -1);
     lua_pop(L, 1);
@@ -628,15 +634,17 @@ static int task_spawn(lua_State* L) {
         int tref = lua_ref(L, 1);
         lua_xmove(L, T, n - 1);
         resume(T, tref, n - 1, L);
-        return 0;
+        lua_settop(L, 1);
+        return 1; // the thread (as Roblox's task.spawn returns it)
     }
     luaL_checktype(L, 1, LUA_TFUNCTION);
     lua_State* T = lua_newthread(L);
     int tref = lua_ref(L, -1);
     lua_pop(L, 1);
     lua_xmove(L, T, n); // function + args
+    lua_getref(L, tref); // (returned, so task.cancel can stop it; resume releases the ref)
     resume(T, tref, n - 1, L);
-    return 0;
+    return 1;
 }
 
 static int task_delay(lua_State* L) {
@@ -1019,25 +1027,20 @@ static int enum_index(lua_State* L) {
 // ------------------------------------------------------------------ exports
 extern "C" {
 
-// require(ModuleScript): runs the module's Source once and caches its single
-// return value per module, as Roblox does. A module requiring itself (directly
-// or round a cycle) errors. Modules run to completion: one that yields errors.
-static int module_cache_ref;
-static int l_require(lua_State* L) {
+// require(ModuleScript) is written in Luau (lib_callbacks.h lib.require), so a module may yield while it loads, as in
+// Roblox. These two are its engine side, taken by the lib and then removed from the globals.
+// __studio_requireId(m): the ModuleScript's handle, or nil when m isn't one.
+static int l_require_id(lua_State* L) {
     int h = to_instance(L, 1);
-    if (!h) luaL_error(L, "Attempted to call require with invalid argument(s).");
-    lua_getref(L, module_cache_ref);
-    lua_pushinteger(L, h);
-    lua_rawget(L, -2);
-    if (lua_islightuserdata(L, -1)) luaL_error(L, "Requested module was required recursively");
-    if (!lua_isnil(L, -1)) { lua_remove(L, -2); return 1; }
-    lua_pop(L, 1);
-    js_index(h, "ClassName");
-    char* cls = js_ret_str(0);
-    bool isModule = cls && !strcmp(cls, "ModuleScript");
-    free(cls);
-    if (!isModule) luaL_error(L, "Attempted to call require with invalid argument(s).");
-    lua_pushinteger(L, h); lua_pushlightuserdata(L, (void*)&module_cache_ref); lua_rawset(L, -3); // loading
+    bool ok = h != 0;
+    if (ok) { js_index(h, "ClassName"); char* cls = js_ret_str(0); ok = cls && !strcmp(cls, "ModuleScript"); free(cls); }
+    if (ok) lua_pushinteger(L, h); else lua_pushnil(L);
+    return 1;
+}
+// __studio_requireLoad(h): the module's Source compiled, as a function whose globals are its own (script = the module),
+// named for the module ("Name:line:" in its errors); or nil and the compile error.
+static int l_require_load(lua_State* L) {
+    int h = (int)luaL_checkinteger(L, 1);
     js_index(h, "Source");
     char* src = js_ret_str(0);
     js_index(h, "Name");
@@ -1047,7 +1050,7 @@ static int l_require(lua_State* L) {
     size_t blen;
     char* bc = luau_compile(src ? src : "", src ? strlen(src) : 0, &opts, &blen);
     free(src);
-    lua_State* T = lua_newthread(L);
+    lua_State* T = lua_newthread(L);   // (its sandboxed globals outlive it: the function keeps them)
     luaL_sandboxthread(T);
     push_instance(T, h);
     lua_setglobal(T, "script");
@@ -1055,18 +1058,8 @@ static int l_require(lua_State* L) {
     free(name);
     int st = luau_load(T, chunk.c_str(), bc, blen, 0);
     free(bc);
-    if (st == 0) st = lua_pcall(T, 0, LUA_MULTRET, 0);
-    if (st != 0) {
-        std::string err = lua_tostring(T, -1) ? lua_tostring(T, -1) : "module error";
-        lua_pushinteger(L, h); lua_pushnil(L); lua_rawset(L, -4);
-        luaL_error(L, "%s", err.c_str());
-    }
-    if (lua_gettop(T) != 1) {
-        lua_pushinteger(L, h); lua_pushnil(L); lua_rawset(L, -4);
-        luaL_error(L, "Module code did not return exactly one value");
-    }
-    lua_xmove(T, L, 1);                 // [cache, thread, result]
-    lua_pushinteger(L, h); lua_pushvalue(L, -2); lua_rawset(L, -5);
+    if (st != 0) { lua_pushnil(L); lua_xmove(T, L, 1); return 2; }
+    lua_xmove(T, L, 1);
     return 1;
 }
 
@@ -1173,11 +1166,8 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_setglobal(L0, "print");
     lua_pushcfunction(L0, l_warn, "warn");
     lua_setglobal(L0, "warn");
-    lua_newtable(L0);
-    module_cache_ref = lua_ref(L0, -1);
-    lua_pop(L0, 1);
-    lua_pushcfunction(L0, l_require, "require");
-    lua_setglobal(L0, "require");
+    lua_pushcfunction(L0, l_require_id, "requireId"); lua_setglobal(L0, "__studio_requireId"); // (taken by lib_callbacks.h, then removed)
+    lua_pushcfunction(L0, l_require_load, "requireLoad"); lua_setglobal(L0, "__studio_requireLoad");
     lua_pushcfunction(L0, l_time, "time");
     lua_setglobal(L0, "time");
     lua_pushcfunction(L0, l_tick, "tick");
@@ -1363,8 +1353,8 @@ end)";
         for (const char* k : { "synchronize", "desynchronize" }) { lua_getfield(L0, -2, k); lua_setfield(L0, -2, k); }
         lua_pop(L0, 1);
         // loadstring (needs the calling script) and stats(), written there too.
-        for (const char* k : { "loadstring", "stats" }) { lua_getfield(L0, -1, k); lua_setglobal(L0, k); }
-        lua_pushnil(L0); lua_setglobal(L0, "__studio_compile");
+        for (const char* k : { "loadstring", "stats", "require" }) { lua_getfield(L0, -1, k); lua_setglobal(L0, k); }
+        for (const char* k : { "__studio_compile", "__studio_requireId", "__studio_requireLoad" }) { lua_pushnil(L0); lua_setglobal(L0, k); }
         callbacks_ref = lua_ref(L0, -1);
         lua_pop(L0, 1);
     }

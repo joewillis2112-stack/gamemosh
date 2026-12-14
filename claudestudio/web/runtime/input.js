@@ -130,16 +130,30 @@ export class Input {
   }
   typing() { const a = document.activeElement; return !!this.dm.focusedTextBox || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || !!(this.menu && this.menu.open); }
 
-  // A key let go in the frame it went down (a quick tap, or a slow frame) is let go a frame later: scripts hear it in the
-  // frame after it goes down (luau/lib_callbacks.h, UserInputService's events), and must see it held, its
-  // InputObject's UserInputState Begin, then (OURS: Roblox runs those handlers in its input step, before the release).
-  // Pressed again meanwhile, it's simply still held.
+  // An input let go in the frame it went down (a quick tap or click, or a slow frame) is let go a frame later: scripts
+  // hear input in the frame after it happens (luau/lib_callbacks.h, UserInputService's events) and must see it held,
+  // its InputObject's UserInputState Begin, then (OURS: Roblox runs those handlers in its input step, before the
+  // release). Whatever comes after it waits its turn behind it, in order (late(); update() plays them).
+  late(kind, e, arg) {
+    if (this.replaying) return false;
+    const q = this.lateQ || (this.lateQ = []);
+    if (!q.length && !this.releasesNew(kind, e, arg)) return false;
+    q.push({ kind, arg, tick: this.tick || 0, e: { code: e.code, repeat: e.repeat, target: e.target, type: e.type, pointerType: e.pointerType, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, movementX: e.movementX, movementY: e.movementY, buttons: e.buttons } });
+    return true;
+  }
+  // Does this event let go of something that went down this frame?
+  releasesNew(kind, e, arg) {
+    const now = this.tick || 0, fresh = o => o && o.downTick === now;
+    if (kind === 'key') return !arg && fresh(this.keys.get(KEYCODES[e.code]));
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') { const t = arg === 'up' && this.touches.get(e.pointerId); return !!t && fresh(t.obj); }
+    if (e.pointerType !== 'mouse') return false;
+    for (const [bit, type] of BUTTONS) if ((this.mask & bit) && !(e.buttons & bit) && fresh(this.buttons.get(type))) return true;
+    return false;
+  }
   key(e, down) {
     const kc = KEYCODES[e.code];
     if (!kc || (down && e.repeat)) return;
-    const late = this.lateUps || (this.lateUps = []), at = late.findIndex(u => u.code === e.code);
-    if (down && at >= 0) { late.splice(at, 1); return; }
-    if (!down && at < 0 && this.keys.has(kc) && this.keys.get(kc).downTick === (this.tick || 0)) { late.push({ code: e.code, target: e.target, tick: this.tick || 0 }); return; }
+    if (this.late('key', e, down)) return;
     const processed = this.typing() || e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (this.dm.hooks.prompts && (!down || !this.keys.has(kc))) this.dm.hooks.prompts.key(kc, down, processed); // (a shown ProximityPrompt's key: runtime/prompts.js)
     if (this.dm.hooks.inputActions && (!down || !this.keys.has(kc))) this.dm.hooks.inputActions.key(kc, down ? 1 : 0); // (the Input Action System: web/inputactions.js)
@@ -162,6 +176,7 @@ export class Input {
     }
   }
   pointer(e, phase) {
+    if (this.late('pointer', e, phase)) return;
     if (e.pointerType === 'touch' || e.pointerType === 'pen') return this.touch(e, phase);
     if (e.pointerType !== 'mouse') return;
     const processed = this.overUi(e);
@@ -185,7 +200,7 @@ export class Input {
     for (const [bit, type] of BUTTONS) {
       const was = this.mask & bit, is = mask & bit, [x, y] = this.mouseAt();
       if (is && !was) {
-        const o = this.obj(type); o.props.Position = this.pos(x, y);
+        const o = this.obj(type); o.props.Position = this.pos(x, y); o.downTick = this.tick || 0;
         this.buttons.set(type, o); this.began(o, processed);
         if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.key(MOUSE_KC[type], 1);
         this.fireInput('InputBegan', o, processed); this.fireGui(this.guiAt(x, y), 'InputBegan', [o]);
@@ -202,7 +217,7 @@ export class Input {
     if (phase === 'down') {
       const c = this.controls, jump = c.jumpBtn && c.jumpBtn.contains(e.target);
       const processed = this.overUi(e) || jump || (c.isTouch && c.wouldStick && c.wouldStick(x, y));
-      const o = this.obj('Touch'); o.props.Position = this.pos(x, y);
+      const o = this.obj('Touch'); o.props.Position = this.pos(x, y); o.downTick = this.tick || 0;
       this.touches.set(id, { obj: o, x, y, t: performance.now(), processed, world: !processed });
       if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.touch([...this.touches.keys()].indexOf(id), x, y); // (TouchPosition, by PointerIndex)
       this.began(o, processed);
@@ -243,7 +258,7 @@ export class Input {
   endAll() {
     for (const [kc, o] of this.keys) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
     for (const [, o] of this.buttons) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
-    this.keys.clear(); this.buttons.clear(); this.mask = 0; this.lateUps = [];
+    this.keys.clear(); this.buttons.clear(); this.mask = 0; this.lateQ = [];
   }
 
   // Where the Mouse is (window pixels): the centre when LockCenter, held where it was when locked, else the pointer.
@@ -291,7 +306,10 @@ export class Input {
   // the Mouse held where the lock holds it.
   update() {
     this.tick = (this.tick || 0) + 1;
-    if (this.lateUps && this.lateUps.length) for (const u of this.lateUps.filter(u => this.tick - u.tick >= 2)) { this.lateUps.splice(this.lateUps.indexOf(u), 1); this.key({ code: u.code, repeat: false, target: u.target }, false); }
+    if (this.lateQ && this.lateQ.length && this.tick - this.lateQ[0].tick >= 2) {
+      const q = this.lateQ; this.lateQ = []; this.replaying = true;
+      try { for (const u of q) { if (u.kind === 'key') this.key(u.e, u.arg); else this.pointer(u.e, u.arg); } } finally { this.replaying = false; }
+    }
     const scriptable = !!(this.camSync && this.camSync.scriptable()), firstPerson = this.camera.z < 1 && !scriptable;
     // Shift-lock (Roblox's MouseLockController): available on keyboard and mouse while the Player's DevEnableMouseLock is
     // on, UserGameSettings.ControlMode is MouseLockSwitch, and neither ComputerMovementMode ClickToMove nor

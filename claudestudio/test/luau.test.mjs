@@ -412,7 +412,8 @@ const cfType = out.find(l => l.startsWith('cf part type false') && l.includes('C
 const scriptOnce = out.filter(l => l.startsWith('script ran Hello')).length === 1 && out.indexOf('before start') < out.indexOf('script ran Hello ServerScriptService');
 const moduleOnce = out.filter(l => l === 'module body').length === 1;
 const reqErrs = ['require two false', 'require loop false', 'require part false'].every(p => out.find(l => l.startsWith(p)))
-  && out.find(l => l.startsWith('require two') && l.includes('exactly one value')) && out.find(l => l.startsWith('require loop') && l.includes('recursively'));
+  && out.find(l => l.startsWith('require two') && l.includes('exactly one value')) && out.find(l => l.startsWith('require loop') && l.includes('Requested module experienced an error while loading'))
+  && out.find(l => l.startsWith('ERR') && l.includes('Loop:1: Requested module was required recursively')); // (the module's own error is reported; require raises Roblox's message: test/require.test.mjs)
 const udimRO = out.find(l => l.startsWith('udim2 ro false') && l.includes('cannot be assigned to'));
 const mtLocked = out.find(l => l.startsWith('metatable The metatable is locked false'));
 const enumErrs = ['enum wrong type false', 'enum bad name false', 'enum bad item false'].every(p => out.find(l => l.startsWith(p)));

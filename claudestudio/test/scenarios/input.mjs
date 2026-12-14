@@ -52,6 +52,7 @@ export default async function (t) {
     let k = await ev();
     check(held === 'true 1 Keyboard', `E held: IsKeyDown true, GetKeysPressed 1, GetLastInputType Keyboard (${held})`);
     check(/B:Keyboard:E:Begin:false/.test(k) && /E:Keyboard:E:End:false/.test(k) && /same:true/.test(k) && /last:Keyboard/.test(k), `E: InputBegan (Keyboard, E, Begin, not processed), LastInputTypeChanged, InputEnded with the same object at End (${k})`);
+    await run(`game.Players.LocalPlayer.DevEnableMouseLock = false`); await t.sim(1); // (Shift would turn Shift-lock on, the mouse then held at the centre: test/scenarios/shiftlock.mjs)
     await t.page.keyboard.down('ShiftLeft'); await t.sim(1);
     const mod = await ask(`game:GetService("UserInputService"):GetKeysPressed()[1]:IsModifierKeyDown(Enum.ModifierKey.Shift)`);
     await t.page.keyboard.up('ShiftLeft');
