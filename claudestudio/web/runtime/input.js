@@ -31,6 +31,7 @@
 //   (runtime/controls.js; mashup-research/ROBLOX_GAMEPAD_2026-12-07.md) follow the active pad, the lowest connected.
 // Not here: the accelerometer and gyro, TouchLongPress/Pan/Pinch/Rotate/Swipe/Drag, keyboard layouts.
 import { V2, V3, Instance, EnumItem, ENUMS } from '../datamodel.js';
+import { UI } from './uikit.js';
 import { Gamepads, PAD_BUTTONS, PAD_STICKS, moveStick } from './gamepad.js';
 
 const INSET = 58, TAP_TIME = 0.5, TAP_SLOP = 10, ROT = 0.5 * Math.PI / 180, ROT_Y = 0.77;
@@ -99,7 +100,7 @@ export class Input {
   }
   // A key an action sank doesn't move the character (as Roblox's own control scripts, themselves bound actions, don't
   // hear it): runtime/controls.js asks casSunk.
-  casSink(kc, ev, sunk) { if ((ev === 'InputBegan' || ev === 'InputChanged') && sunk) this.casSunk.add(kc); else if (ev === 'InputEnded' || ev === 'InputChanged') this.casSunk.delete(kc); } // (a stick: only InputChanged, sunk or not)
+  casSink(kc, ev, sunk) { if ((ev === 'InputBegan' || ev === 'InputChanged') && sunk) this.casSunk.add(kc); else if (ev === 'InputEnded' || ev === 'InputChanged') this.casSunk.delete(kc); if (ev === 'InputBegan' && sunk && this.lockPress && this.lockPress.kc === kc) this.lockPress.sunk = true; } // (a stick: only InputChanged, sunk or not)
   behavior() { return en(this.service().props.MouseBehavior) || 'Default'; }
   sensitivity() { return Math.min(10, Math.max(0, +this.service().props.MouseDeltaSensitivity || 0)); }
   obj(type, key = 'None') { const o = new Instance(this.dm, 'InputObject'); Object.assign(o.props, { UserInputType: type, KeyCode: key, UserInputState: 'Begin' }); return o; }
@@ -142,6 +143,7 @@ export class Input {
       this.fireInput('InputBegan', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputBegan', [o]); // (OURS: a key goes to the GuiObjects under the mouse)
       if (kc === 'Space' && !processed) this.fireSvc('JumpRequest', []);
+      if ((kc === 'LeftShift' || kc === 'RightShift') && !processed) this.lockPress = { kc, frames: 0 }; // (Shift-lock: decided in update)
     } else {
       const o = this.keys.get(kc);
       if (!o) return;
@@ -280,8 +282,18 @@ export class Input {
   // Each frame, before scripts: the camera's mouse behaviour; the frame's locked movement becomes GetMouseDelta's;
   // the Mouse held where the lock holds it.
   update() {
-    const firstPerson = this.camera.z < 1 && !(this.camSync && this.camSync.scriptable());
-    if (firstPerson) this.setOverride('LockCenter');
+    const scriptable = !!(this.camSync && this.camSync.scriptable()), firstPerson = this.camera.z < 1 && !scriptable;
+    // Shift-lock (Roblox's MouseLockController): available on keyboard and mouse while the Player's DevEnableMouseLock is
+    // on, UserGameSettings.ControlMode is MouseLockSwitch, and neither ComputerMovementMode ClickToMove nor
+    // DevComputerMovementMode Scriptable; LeftShift or RightShift toggles it, unless a ContextActionService action sank
+    // the press (its Luau side runs later in the frame, so the press is decided a frame on; OURS: any action that sinks
+    // it, where Roblox's own is bound at Medium priority and a game's later binding at that priority wins).
+    const avail = this.mouseLockAvailable();
+    if (this.lockPress && ++this.lockPress.frames > 1) { const p = this.lockPress; this.lockPress = null; if (avail && !p.sunk) this.mouseLocked = !this.mouseLocked; }
+    if (!avail) this.mouseLocked = false;
+    this.camera.mouseLocked = !!this.mouseLocked;
+    this.lockMark(this.mouseLocked && !firstPerson && !scriptable);
+    if (firstPerson || (this.mouseLocked && !scriptable)) this.setOverride('LockCenter');
     else if (this.controls.rmbDown) this.setOverride('LockCurrentPosition');
     else this.restore();
     const free = this.behavior() !== 'Default' && !this.controls.rmbDown && this.modalShown();
@@ -292,6 +304,26 @@ export class Input {
     if (!this.out && this.hovered) this.hoverAt(...this.mouseAt(), false); // (the GUI changed under a still mouse)
     this.pollPads();
     if (this.dm.hooks.inputActions) this.dm.hooks.inputActions.step(); // (MouseDelta for this frame: web/inputactions.js)
+  }
+
+  mouseLockAvailable() {
+    const P = this.dm.services.Players, pl = P && P.props.LocalPlayer, g = this.dm.userGameSettings && this.dm.userGameSettings();
+    if (!pl || !g) return false;
+    return en(this.service().props.PreferredInput) === 'KeyboardAndMouse' && pl.props.DevEnableMouseLock !== false && en(g.props.ControlMode) === 'MouseLockSwitch'
+      && en(g.props.ComputerMovementMode) !== 'ClickToMove' && en(pl.props.DevComputerMovementMode) !== 'Scriptable';
+  }
+  // Shift-lock's mark at the screen's centre, where the locked mouse is (ours, runtime/uikit.js's colours: a coral ring
+  // round an ink dot; Roblox draws its own cursor image there).
+  lockMark(on) {
+    if (!this.mark) {
+      if (!on) return;
+      const m = this.mark = document.createElement('div');
+      Object.assign(m.style, { position: 'fixed', left: '50%', top: '50%', width: '14px', height: '14px', margin: '-7px 0 0 -7px', borderRadius: '50%', border: `2px solid ${UI.accent}`, boxSizing: 'border-box', pointerEvents: 'none', zIndex: '40', display: 'none' });
+      const dot = document.createElement('div');
+      Object.assign(dot.style, { position: 'absolute', left: '50%', top: '50%', width: '4px', height: '4px', margin: '-2px 0 0 -2px', borderRadius: '50%', background: UI.ink });
+      m.appendChild(dot); document.body.appendChild(m);
+    }
+    this.mark.style.display = on ? 'block' : 'none';
   }
 
   // ---- gamepads (runtime/gamepad.js)

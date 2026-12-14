@@ -263,6 +263,10 @@ async function main() {
   const adornments = new Adornments(scene, dm); // SelectionBox, SelectionSphere, the HandleAdornments
   const handleSet = new HandleSet(scene, dm, canvas); // Handles and ArcHandles (runtime/handles.js)
   const camera = new FollowCamera(scene, player);
+  camera.ugs = dm.userGameSettings(); // (UserGameSettings.RotationType: runtime/camera.js)
+  // UserGameSettings:InFullScreen and FullscreenChanged: the page's full screen.
+  dm.hooks.fullscreen = () => !!document.fullscreenElement;
+  document.addEventListener('fullscreenchange', () => dm.fire(dm.userGameSettings(), 'FullscreenChanged', [!!document.fullscreenElement]));
   scene.activeCamera = camera.cam;
   R.attachCamera(camera.cam);
   const camSync = new CameraSync(dm, camera, canvas, world);
