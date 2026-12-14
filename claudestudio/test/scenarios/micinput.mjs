@@ -46,6 +46,9 @@ export default async function (t) {
   await t.page.click('button[aria-label=Microphone]');
   await t.sim(2);
   await lua(`print("muted", _G.d.Muted, _G.d.Active)`);
+  // (The analyzer reads its last WindowSize samples, about 21 ms: what it heard just before the mute takes a moment to
+  // leave the window. Measured right away, a run caught that tail at 0.0035; so listen after it has passed.)
+  if (running === 'running') { await t.page.waitForTimeout(250); await t.sim(2); }
   const quiet = running === 'running' ? await loudest(1200) : 0;
   check((await shown()) === 'muted' && line('muted') === 'muted true true' && quiet < 0.001, `pressed again: muted (Muted true, still Active), nothing heard (${await shown()}; ${line('muted')}; peak ${quiet.toFixed(4)})`);
   if (t.shot) { await t.frames(2); await t.golden('micinput'); }

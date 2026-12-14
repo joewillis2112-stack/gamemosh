@@ -61,7 +61,7 @@ export default async function (t) {
   // our mark.
   await lua(`UserSettings():GetService("UserGameSettings").RotationType = Enum.RotationType.MovementRelative game.Players.LocalPlayer.DevEnableMouseLock = true
     game:GetService("UserInputService").MouseIcon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='24'%3E%3Crect width='32' height='24' fill='%23E36B45'/%3E%3C/svg%3E"`);
-  await t.sim(10);
+  await t.sim(10); await t.page.waitForTimeout(150); await t.sim(2); // (t.sim's frames run in one call: the image's size comes after it)
   const cur = await t.eval(() => document.getElementById('c').style.cursor);
   check(/url\(.*\) 16 12, auto/.test(cur), `MouseIcon: the view's cursor, centred on the image's middle (${cur.slice(-24)})`);
   await t.page.keyboard.press('ShiftLeft'); await t.sim(4);

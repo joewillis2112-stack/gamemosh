@@ -1,4 +1,5 @@
-// AvatarRules on the player's own character in play (web/datamodel.js applyAvatarRules, web/play.js's body hooks):
+// AvatarRules on the player's own character in play (web/datamodel.js applyAvatarRules, web/play.js's body hooks). Run
+// with --body studio: rules apply to R15 characters only, and the default place's is R6.
 // - CustomScale to 7 studs: the body is rebuilt taller, its proportions kept (its drawn height measured from the parts);
 // - SingleCollider: an invisible CollisionPart welded to the HumanoidRootPart, its top level with the body's top, that
 //   follows the character as it walks; with UseCollider the body's parts stop touching;

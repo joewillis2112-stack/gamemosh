@@ -4081,6 +4081,9 @@ async function applyAvatarRules(hum, R) {
   if (dm.hooks.applyDescription) await dm.hooks.applyDescription(hum, d);
   if (hum.destroyed || hum.parent !== ch) return;
   keepDescription(hum, d);
+  // The accessories' limits and the collider are measured from the body's parts: a rebuilt body's are posed next frame.
+  if (dm.hooks.posed) await dm.hooks.posed();
+  if (hum.destroyed || hum.parent !== ch) return;
   // Accessories and clothing.
   const A = R.AvatarAccessoryRules, C = R.AvatarClothingRules, accessories = () => ch.children.filter(c => c.ClassName === 'Accessory' && !c.destroyed);
   const empty = (slots, rules) => { for (const [k, type] of Object.entries(slots)) if (rules[k] >= 0) for (const a of accessories()) if (enumName(a.props.AccessoryType) === type) dm.destroy(a); };

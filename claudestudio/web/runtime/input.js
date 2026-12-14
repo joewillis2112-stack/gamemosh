@@ -130,15 +130,23 @@ export class Input {
   }
   typing() { const a = document.activeElement; return !!this.dm.focusedTextBox || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || !!(this.menu && this.menu.open); }
 
+  // A key let go in the frame it went down (a quick tap, or a slow frame) is let go a frame later: scripts hear it in the
+  // frame after it goes down (luau/lib_callbacks.h, UserInputService's events), and must see it held, its
+  // InputObject's UserInputState Begin, then (OURS: Roblox runs those handlers in its input step, before the release).
+  // Pressed again meanwhile, it's simply still held.
   key(e, down) {
     const kc = KEYCODES[e.code];
     if (!kc || (down && e.repeat)) return;
+    const late = this.lateUps || (this.lateUps = []), at = late.findIndex(u => u.code === e.code);
+    if (down && at >= 0) { late.splice(at, 1); return; }
+    if (!down && at < 0 && this.keys.has(kc) && this.keys.get(kc).downTick === (this.tick || 0)) { late.push({ code: e.code, target: e.target, tick: this.tick || 0 }); return; }
     const processed = this.typing() || e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (this.dm.hooks.prompts && (!down || !this.keys.has(kc))) this.dm.hooks.prompts.key(kc, down, processed); // (a shown ProximityPrompt's key: runtime/prompts.js)
     if (this.dm.hooks.inputActions && (!down || !this.keys.has(kc))) this.dm.hooks.inputActions.key(kc, down ? 1 : 0); // (the Input Action System: web/inputactions.js)
     if (down) {
       if (this.keys.has(kc)) return;
       const o = this.obj('Keyboard', kc);
+      o.downTick = this.tick || 0;
       this.keys.set(kc, o); this.began(o, processed);
       this.fireInput('InputBegan', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputBegan', [o]); // (OURS: a key goes to the GuiObjects under the mouse)
@@ -235,7 +243,7 @@ export class Input {
   endAll() {
     for (const [kc, o] of this.keys) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
     for (const [, o] of this.buttons) { this.set(o, { UserInputState: 'End' }); this.fireInput('InputEnded', o, false); }
-    this.keys.clear(); this.buttons.clear(); this.mask = 0;
+    this.keys.clear(); this.buttons.clear(); this.mask = 0; this.lateUps = [];
   }
 
   // Where the Mouse is (window pixels): the centre when LockCenter, held where it was when locked, else the pointer.
@@ -282,6 +290,8 @@ export class Input {
   // Each frame, before scripts: the camera's mouse behaviour; the frame's locked movement becomes GetMouseDelta's;
   // the Mouse held where the lock holds it.
   update() {
+    this.tick = (this.tick || 0) + 1;
+    if (this.lateUps && this.lateUps.length) for (const u of this.lateUps.filter(u => this.tick - u.tick >= 2)) { this.lateUps.splice(this.lateUps.indexOf(u), 1); this.key({ code: u.code, repeat: false, target: u.target }, false); }
     const scriptable = !!(this.camSync && this.camSync.scriptable()), firstPerson = this.camera.z < 1 && !scriptable;
     // Shift-lock (Roblox's MouseLockController): available on keyboard and mouse while the Player's DevEnableMouseLock is
     // on, UserGameSettings.ControlMode is MouseLockSwitch, and neither ComputerMovementMode ClickToMove nor
