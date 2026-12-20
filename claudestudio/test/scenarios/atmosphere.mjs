@@ -2,6 +2,7 @@
 // walls from 40 to 2400 studs, each just above the horizon.
 // - Density: the further a wall, the nearer its colour to the sky just above it; at a high Density
 //   with Offset 0 a far wall is the sky behind it (aerial perspective); with no Atmosphere it isn't;
+// - StartDistance: clear up to it, then fog as from the camera;
 // - Offset: higher blurs the sky the fog takes, so a far wall stands out against the sharp sky;
 // - Haze: a red Color turns the sky at the horizon red and leaves the sky high up as it was;
 // - Glare: the haze around the sun brightens; Decay: away from the sun the haze turns to Decay;
@@ -51,6 +52,13 @@ export default async function (t) {
   await grab('thick');
   const g1 = await gaps('thick');
   check(g1[2] < 6 && g1[3] < 6 && g1[0] > 25, `Density 0.6, Offset 0: walls at 600 and 2400 studs are the sky behind them (gaps ${r0(g1)}); the near wall isn't`);
+  // StartDistance: no fog nearer than it, then as from the camera: at 1000, the walls at 40, 150 and 600 studs stand clear;
+  // the one at 2400 (1400 past it, the visibility length about 77) is still the sky behind it.
+  await run('game:GetService("Lighting").Atmosphere.StartDistance = 1000');
+  await grab('start');
+  const gS = await gaps('start');
+  check(gS[0] > 60 && gS[1] > 60 && gS[2] > 60 && gS[3] < 6, `StartDistance 1000: the walls within it clear, the one beyond still fogged (gaps ${r0(gS)})`);
+  await run('game:GetService("Lighting").Atmosphere.StartDistance = 0');
   await run('game:GetService("Lighting").Atmosphere.Offset = 1');
   await grab('offset');
   const g2 = await gaps('offset');

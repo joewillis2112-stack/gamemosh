@@ -1211,5 +1211,53 @@ function lib.loadstring(contents, chunkname)
   return compile(contents, chunkname, env)
 end
 function lib.stats() return game:GetService("Stats") end
+-- require(module) (globals/RobloxGlobals.yaml): "Returns the value that was returned by the given ModuleScript, running
+-- it if it has not been run yet"; it runs once and its single return value is kept for it (by the instance: a clone runs
+-- again; a changed Source doesn't). It runs in a thread of its own (task.spawn), so it may yield (WaitForChild,
+-- task.wait at its top) while the requirer waits, and one that doesn't returns at once. Another thread requiring it
+-- meanwhile waits for the same value. A module that errors (or doesn't compile) has its error reported as any
+-- thread's, and require raises "Requested module experienced an error while loading" (as Roblox's output shows it);
+-- one requiring a module whose load is under it (round a cycle) raises "Requested module was required recursively";
+-- code that returns no value, or more than one, makes require raise "Module code did not return exactly one value".
+-- OURS: a module that failed runs again on a later require.
+local requireId, requireLoad = __studio_requireId, __studio_requireLoad
+local modules = {}   -- handle -> { requirer = the requiring thread, thread = its own, done, value, err }
+local loadingBy = {} -- a module's thread -> its handle, while it loads
+local function loadChain(t, id) -- is module id's load among those under thread t?
+  local n = 0
+  while t and n < 1000 do
+    local h = loadingBy[t]
+    if h == nil then return false end
+    if h == id then return true end
+    t = modules[h] and modules[h].requirer
+    n += 1
+  end
+  return false
+end
+function lib.require(m)
+  local id = requireId(m)
+  if not id then error("Attempted to call require with invalid argument(s).", 2) end
+  local e = modules[id]
+  if e and e.done then return e.value end
+  if e then
+    if loadChain(coroutine.running(), id) then error("Requested module was required recursively", 2) end
+  else
+    local fn, cerr = requireLoad(id, m:GetFullName())
+    e = { requirer = coroutine.running() }
+    modules[id] = e
+    e.thread = task.spawn(function()
+      loadingBy[coroutine.running()] = id
+      if not fn then error(cerr, 0) end
+      local r = table.pack(fn())
+      if r.n ~= 1 then e.err = "Module code did not return exactly one value" return end
+      e.done, e.value = true, r[1]
+    end)
+  end
+  while not e.done and e.err == nil and (e.thread == nil or coroutine.status(e.thread) ~= "dead") do task.wait() end -- (nil: required from a thread its own code spawned, before it yielded)
+  loadingBy[e.thread] = nil
+  if e.done then return e.value end
+  if modules[id] == e then modules[id] = nil end
+  error(e.err or "Requested module experienced an error while loading", 2)
+end
 -- (binding.cpp appends lib_chat.h, then "return lib")
 )LUA";

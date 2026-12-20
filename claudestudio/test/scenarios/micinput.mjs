@@ -14,11 +14,12 @@ export default async function (t) {
   const out = () => t.logs.filter(l => l.includes('[luau]')).map(l => l.replace(/^\w+ \[luau\] /, ''));
   const line = p => out().filter(l => l.startsWith(p + ' ')).pop() || '';
   const shown = () => t.eval(() => { const b = document.querySelector('button[aria-label=Microphone]'); return b && b.style.display !== 'none' ? b.dataset.mic : 'hidden'; });
-  // The loudest the analyzer reads over a while (the fake device beeps).
+  // The loudest the analyzer reads over a while (the fake device beeps): one frame each 30 ms or more, a fixed number of
+  // them (a count by the clock varied with the machine's load, and so did the character's pose in the golden after it).
   const loudest = ms => t.eval(async ms => {
     const S = window.studio, a = S.dm.workspace.children.find(c => c.props.Name === 'Meter');
-    let peak = 0; const end = performance.now() + ms;
-    while (performance.now() < end) { S.frames ? S.frames(1) : null; await new Promise(r => setTimeout(r, 30)); peak = Math.max(peak, a.props.PeakLevel || 0); }
+    let peak = 0;
+    for (let i = 0; i < Math.round(ms / 30); i++) { S.frames ? S.frames(1) : null; await new Promise(r => setTimeout(r, 30)); peak = Math.max(peak, a.props.PeakLevel || 0); }
     return peak;
   }, ms);
   await t.sim(5);
@@ -46,9 +47,13 @@ export default async function (t) {
   await t.page.click('button[aria-label=Microphone]');
   await t.sim(2);
   await lua(`print("muted", _G.d.Muted, _G.d.Active)`);
+  // (The analyzer reads its last WindowSize samples, about 21 ms: what it heard just before the mute takes a moment to
+  // leave the window. Measured right away, a run caught that tail at 0.0035; so listen after it has passed.)
+  if (running === 'running') { await t.page.waitForTimeout(250); await t.sim(2); }
   const quiet = running === 'running' ? await loudest(1200) : 0;
   check((await shown()) === 'muted' && line('muted') === 'muted true true' && quiet < 0.001, `pressed again: muted (Muted true, still Active), nothing heard (${await shown()}; ${line('muted')}; peak ${quiet.toFixed(4)})`);
-  if (t.shot) { await t.frames(2); await t.golden('micinput'); }
+  // (The idle sway's phase depends on when the character's animations loaded: restarted, it's the same every run.)
+  if (t.shot) { await t.eval(() => window.studio.restartAnimations && window.studio.restartAnimations()); await t.frames(2); await t.golden('micinput'); }
   await t.page.click('button[aria-label=Microphone]');
   await t.sim(2);
   await lua(`print("unmuted", _G.d.Muted) _G.d.Player = nil`);

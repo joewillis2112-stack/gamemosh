@@ -52,6 +52,7 @@ export default async function (t) {
     let k = await ev();
     check(held === 'true 1 Keyboard', `E held: IsKeyDown true, GetKeysPressed 1, GetLastInputType Keyboard (${held})`);
     check(/B:Keyboard:E:Begin:false/.test(k) && /E:Keyboard:E:End:false/.test(k) && /same:true/.test(k) && /last:Keyboard/.test(k), `E: InputBegan (Keyboard, E, Begin, not processed), LastInputTypeChanged, InputEnded with the same object at End (${k})`);
+    await run(`game.Players.LocalPlayer.DevEnableMouseLock = false`); await t.sim(1); // (Shift would turn Shift-lock on, the mouse then held at the centre: test/scenarios/shiftlock.mjs)
     await t.page.keyboard.down('ShiftLeft'); await t.sim(1);
     const mod = await ask(`game:GetService("UserInputService"):GetKeysPressed()[1]:IsModifierKeyDown(Enum.ModifierKey.Shift)`);
     await t.page.keyboard.up('ShiftLeft');
@@ -149,7 +150,7 @@ export default async function (t) {
     await touch('touchEnd', []); await t.sim(1);
     let k = await ev();
     check(/B:Touch:None:Begin:false/.test(k) && /tstart:false/.test(k) && /tmove:40/.test(k) && /E:Touch:None:End:false/.test(k) && /tend/.test(k) && !/tap:/.test(k), `a drag in the view: InputBegan(Touch, not processed), TouchStarted, TouchMoved (Delta 40), TouchEnded; not a tap (${k})`);
-    await touch('touchStart', [{ x, y, id: 2 }]); await t.page.waitForTimeout(40); await touch('touchEnd', []); await t.sim(1);
+    await touch('touchStart', [{ x, y, id: 2 }]); await t.page.waitForTimeout(40); await touch('touchEnd', []); await t.sim(2); // (begun and ended between frames: the end comes a frame later, runtime/input.js late())
     k = await ev();
     check(/tap:1:false/.test(k) && /tapworld:false/.test(k), `a quick touch: TouchTap({one}, false), TouchTapInWorld (${k})`);
     const jb = await t.eval(() => { const r = window.studio.controls.jumpBtn.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });

@@ -64,6 +64,9 @@ print("enum string", part.Material.Name)
 part.Shape = 0
 print("enum number", part.Shape.Name, part.Shape.EnumType == Enum.PartType, tostring(Enum.PartType))
 print("enum items", #Enum.PartType:GetEnumItems(), Enum.PartType:GetEnumItems()[2].Name)
+do local f = Instance.new("Folder") f.Name = "X" local g = Instance.new("Folder") g.Name = "Y" g.Parent = f print("fullname", f:GetFullName(), g:GetFullName(), workspace:GetFullName()) end
+print("caps", Game == game, Workspace == workspace, Wait == wait, Delay == delay, Spawn == spawn, Version == version, ElapsedTime == elapsedTime, Stats == stats)
+print("enum from", Enum.Material:FromName("Neon") == Enum.Material.Neon, Enum.Material:FromName("Lava"), Enum.PartType:FromValue(0) == Enum.PartType.Ball, Enum.PartType:FromValue(99))
 local ok, err = pcall(function() part.Material = Enum.PartType.Ball end)
 print("enum wrong type", ok, err)
 ok, err = pcall(function() part.Material = "Lava" end)
@@ -271,6 +274,9 @@ const expect = [
   'enum string Wood',
   'enum number Ball true PartType', // Roblox: tostring(Enum.PartType) is "PartType"
   'enum items 5 Block',
+  'enum from true nil true nil', // (datatypes/Enum.yaml FromName, FromValue)
+  'caps true true true true true true true true', // (the deprecated capitalised globals)
+  'fullname X X.Y Workspace', // (Instance:GetFullName outside the DataModel: up to and including the topmost)
   'disconnect queued 1 false',
   'changed once 1',
   'value changed 7',
@@ -412,7 +418,8 @@ const cfType = out.find(l => l.startsWith('cf part type false') && l.includes('C
 const scriptOnce = out.filter(l => l.startsWith('script ran Hello')).length === 1 && out.indexOf('before start') < out.indexOf('script ran Hello ServerScriptService');
 const moduleOnce = out.filter(l => l === 'module body').length === 1;
 const reqErrs = ['require two false', 'require loop false', 'require part false'].every(p => out.find(l => l.startsWith(p)))
-  && out.find(l => l.startsWith('require two') && l.includes('exactly one value')) && out.find(l => l.startsWith('require loop') && l.includes('recursively'));
+  && out.find(l => l.startsWith('require two') && l.includes('exactly one value')) && out.find(l => l.startsWith('require loop') && l.includes('Requested module experienced an error while loading'))
+  && out.find(l => l.startsWith('ERR') && l.includes('Loop:1: Requested module was required recursively')); // (the module's own error is reported; require raises Roblox's message: test/require.test.mjs)
 const udimRO = out.find(l => l.startsWith('udim2 ro false') && l.includes('cannot be assigned to'));
 const mtLocked = out.find(l => l.startsWith('metatable The metatable is locked false'));
 const enumErrs = ['enum wrong type false', 'enum bad name false', 'enum bad item false'].every(p => out.find(l => l.startsWith(p)));

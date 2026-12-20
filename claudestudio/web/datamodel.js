@@ -223,6 +223,9 @@ export const ENUMS = {
   SurfaceType: { Smooth: 0, Glue: 1, Weld: 2, Studs: 3, Inlet: 4, Universal: 5, Hinge: 6, Motor: 7, SteppingMotor: 8, SmoothNoOutlines: 10 },
   CameraMode: { Classic: 0, LockFirstPerson: 1 }, DevCameraOcclusionMode: { Zoom: 0, Invisicam: 1 },
   DevComputerCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3, CameraToggle: 4 }, DevComputerMovementMode: { UserChoice: 0, KeyboardMouse: 1, ClickToMove: 2, Scriptable: 3 },
+  RotationType: { MovementRelative: 0, CameraRelative: 1 }, ComputerMovementMode: { Default: 0, KeyboardMouse: 1, ClickToMove: 2 }, ControlMode: { Classic: 0, MouseLockSwitch: 1 },
+  ComputerCameraMovementMode: { Default: 0, Classic: 1, Follow: 2, Orbital: 3, CameraToggle: 4 }, TouchMovementMode: { Default: 0, Thumbstick: 1, DPad: 2, Thumbpad: 3, ClickToMove: 4, DynamicThumbstick: 5 },
+  TouchCameraMovementMode: { Default: 0, Classic: 1, Follow: 2, Orbital: 3 },
   DevTouchCameraMovementMode: { UserChoice: 0, Classic: 1, Follow: 2, Orbital: 3 }, DevTouchMovementMode: { UserChoice: 0, Thumbstick: 1, DPad: 2, Thumbpad: 3, ClickToMove: 4, Scriptable: 5, DynamicThumbstick: 6 },
   HumanoidDisplayDistanceType: { Viewer: 0, Subject: 1, None: 2 }, HumanoidHealthDisplayType: { DisplayWhenDamaged: 0, AlwaysOn: 1, AlwaysOff: 2 }, NameOcclusion: { NoOcclusion: 0, EnemyOcclusion: 1, OccludeAll: 2 }, GuiState: { Idle: 0, Hover: 1, Press: 2, NonInteractable: 3 }, SelectionBehavior: { Escape: 0, Stop: 1 }, GuiNavigationDirection: { None: 0, Up: 1, Down: 2, Left: 3, Right: 4, Forward: 5, Backward: 6 },
   BorderMode: { Outline: 0, Middle: 1, Inset: 2 }, ButtonStyle: { Custom: 0, RobloxButtonDefault: 1, RobloxButton: 2, RobloxRoundButton: 3, RobloxRoundDefaultButton: 4, RobloxRoundDropdownButton: 5 },
@@ -434,7 +437,9 @@ defineClass('Instance', null, {
     Clone(self) { return [self.dm.clone(self)]; },
     __studioFromExisting(self) { return [self.dm.fromExisting(self)]; }, // (Instance.fromExisting: luau/binding.cpp)
     ClearAllChildren(self) { for (const c of self.children.slice()) self.dm.destroy(c); return []; },
-    GetFullName(self) { const n = []; for (let i = self; i && i.parent; i = i.parent) n.unshift(i.Name); return [n.join('.')]; },
+    // GetFullName: the names up to, not including, the DataModel; outside it, "up to and including the topmost one without a
+    // Parent" (before, that topmost one was left out: an unparented Part read "").
+    GetFullName(self) { const n = []; for (let i = self; i && i !== self.dm.game; i = i.parent) n.unshift(i.Name); return [n.join('.')]; },
     WaitForChild(self, name) { return [self.children.find(c => c.Name === name) || null]; },
     // Attributes and tags (below): any instance's own named values, and its set of tags.
     SetAttribute(self, name, value) { checkAttributeName(name); if (value !== null && value !== undefined && !attributeType(value)) throw new Error(`${attrTypeName(value)} is not a supported attribute type`); self.dm.setAttribute(self, name, value ?? null); return []; },
@@ -2172,7 +2177,10 @@ const v3 = v => { if (!(v instanceof V3)) throw new Error('Unable to cast value 
 const cframe = v => { if (!(v instanceof CF)) throw new Error('Unable to cast value to CFrame'); return v; };
 defineClass('Terrain', 'BasePart', {
   creatable: false,
-  props: { WaterColor: ['Color3', [0.05, 0.33, 0.36]], WaterReflectance: ['number', 1], WaterTransparency: ['number', 0.3], WaterWaveSize: ['number', 0.15], WaterWaveSpeed: ['number', 10] },
+  // Decoration (animated grass on Grass) and GrassLength (0.1 to 1): kept, defaults robloxapi.github.io's (OURS: no grass is
+  // drawn yet). Left out: MaxExtents (a Region3int16, a Luau-only type here) and the material slots (they need the voxel
+  // channels and terrain MaterialVariants).
+  props: { WaterColor: ['Color3', [0.05, 0.33, 0.36]], WaterReflectance: ['number', 1], WaterTransparency: ['number', 0.3], WaterWaveSize: ['number', 0.15], WaterWaveSpeed: ['number', 10], Decoration: ['bool', false], GrassLength: ['number', 0.7] },
   methods: {
     FillBlock(self, cf, size, mat) { cframe(cf); v3(size); const b = boxBounds(cf.m, size); self.voxels.fill(shapes.block(cf.m, size), b.min, b.max, terrainMaterial(mat)); terrainChanged(self); return []; },
     FillBall(self, c, r, mat) { v3(c); r = +r; self.voxels.fill(shapes.ball(c, r), [c.x - r, c.y - r, c.z - r], [c.x + r, c.y + r, c.z + r], terrainMaterial(mat)); terrainChanged(self); return []; },
@@ -2810,7 +2818,7 @@ defineClass('ColorGradingEffect', 'PostEffect', { props: { TonemapperPreset: ['E
 // (runtime/clouds.js). Defaults: Color white, Cover 0.5, Density 0.7 (robloxapi.github.io/ref/class/Clouds.html, read
 // 2026-12-13), Enabled.
 defineClass('Clouds', 'Instance', { props: { Color: ['Color3', [1, 1, 1]], Cover: ['number', 0.5], Density: ['number', 0.7], Enabled: ['bool', true] } });
-defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
+defineClass('Atmosphere', 'Instance', { props: { Density: ['number', 0.395], Offset: ['number', 0], StartDistance: ['number', 0], Color: ['Color3', [0.7843, 0.6667, 0.4235]], Decay: ['Color3', [0.3608, 0.2353, 0.0549]], Glare: ['number', 0], Haze: ['number', 0] } });
 // Sky (classes/Sky.yaml; defaults from the API dump): a place's own skybox (six images, drawn by runtime/sky.js when all
 // six are loadable; Roblox's built-in rbxasset:// faces leave our sky photo) turned by SkyboxOrientation.
 // SunTextureId and MoonTextureId are kept (OURS: the discs are still drawn).
@@ -3364,8 +3372,25 @@ defineClass('UserGameSettings', 'Instance', {
   creatable: false,
   // GamepadCameraSensitivity: times the gamepad camera's turn (runtime/controls.js; UNSURE: Roblox's default isn't given,
   // OURS 1). MouseSensitivity: kept. GetCameraYInvertValue: 1 (OURS: no inverted setting yet).
-  props: { SavedQualityLevel: ['Enum.SavedQualitySetting', 'Automatic'], GamepadCameraSensitivity: ['number', 1], MouseSensitivity: ['number', 1] },
-  methods: { GetCameraYInvertValue() { return [1]; }, SetCameraYInvertVisible() { return []; }, SetGamepadCameraSensitivityVisible() { return []; } },
+  // The player's control settings (classes/UserGameSettings.yaml; the API dump gives no defaults, they're each player's:
+  // OURS, the first item, and ControlMode MouseLockSwitch so Shift-lock works). RotationType: the camera sets it to
+  // CameraRelative in first person and Shift-lock, and puts back what was there after (runtime/camera.js, as Roblox's
+  // CameraUtils.setRotationTypeOverride); CameraRelative turns the character with the camera (runtime/character.js).
+  // ControlMode MouseLockSwitch lets Shift toggle the mouse lock (runtime/input.js). InFullScreen: the page's; InStudioMode
+  // false (the play page is the game, not the editor). Onboarding: "DynamicThumbstick" only, one-way (OURS: kept for the
+  // session). VignetteEnabled, VRSmoothRotationEnabled: read-only to scripts.
+  props: { SavedQualityLevel: ['Enum.SavedQualitySetting', 'Automatic'], GamepadCameraSensitivity: ['number', 1], MouseSensitivity: ['number', 1],
+    RotationType: ['Enum.RotationType', 'MovementRelative'], ComputerMovementMode: ['Enum.ComputerMovementMode', 'Default'], ComputerCameraMovementMode: ['Enum.ComputerCameraMovementMode', 'Default'],
+    ControlMode: ['Enum.ControlMode', 'MouseLockSwitch'], TouchMovementMode: ['Enum.TouchMovementMode', 'Default'], TouchCameraMovementMode: ['Enum.TouchCameraMovementMode', 'Default'],
+    VignetteEnabled: ['bool', true], VRSmoothRotationEnabled: ['bool', false], RCCProfilerRecordFrameRate: ['number', 0], RCCProfilerRecordTimeFrame: ['number', 0] },
+  methods: {
+    GetCameraYInvertValue() { return [1]; }, SetCameraYInvertVisible() { return []; }, SetGamepadCameraSensitivityVisible() { return []; },
+    InFullScreen(self) { return [!!(self.dm.hooks.fullscreen && self.dm.hooks.fullscreen())]; },
+    InStudioMode() { return [false]; },
+    GetOnboardingCompleted(self, id) { if (String(id) !== 'DynamicThumbstick') throw new Error(`GetOnboardingCompleted: ${id} is not an onboarding id`); return [!!(self.onboarded && self.onboarded.has(String(id)))]; },
+    SetOnboardingCompleted(self, id) { if (String(id) !== 'DynamicThumbstick') throw new Error(`SetOnboardingCompleted: ${id} is not an onboarding id`); (self.onboarded = self.onboarded || new Set()).add(String(id)); return []; },
+  },
+  events: ['FullscreenChanged', 'StudioModeChanged'],
 });
 
 // Players and characters. Single-player for now: one Player joins after the
@@ -4058,6 +4083,9 @@ async function applyAvatarRules(hum, R) {
   if (dm.hooks.applyDescription) await dm.hooks.applyDescription(hum, d);
   if (hum.destroyed || hum.parent !== ch) return;
   keepDescription(hum, d);
+  // The accessories' limits and the collider are measured from the body's parts: a rebuilt body's are posed next frame.
+  if (dm.hooks.posed) await dm.hooks.posed();
+  if (hum.destroyed || hum.parent !== ch) return;
   // Accessories and clothing.
   const A = R.AvatarAccessoryRules, C = R.AvatarClothingRules, accessories = () => ch.children.filter(c => c.ClassName === 'Accessory' && !c.destroyed);
   const empty = (slots, rules) => { for (const [k, type] of Object.entries(slots)) if (rules[k] >= 0) for (const a of accessories()) if (enumName(a.props.AccessoryType) === type) dm.destroy(a); };
@@ -4616,6 +4644,16 @@ defineClass('AnimationTrack', 'Instance', {
     Speed: ['number', 1], TimePosition: ['number', 0], WeightCurrent: ['number', 0], WeightTarget: ['number', 0],
   },
   methods: {
+    // Animation-graph parameters (classes/AnimationTrack.yaml): SetParameter keeps a value by key (a NaN or infinite number
+    // becomes 0, with a warning), GetParameter reads it back (nil if never set), GetParameterDefaults is the graph's
+    // defaults: an empty table here, as no Animation is an animation graph (OURS: graphs aren't played yet).
+    SetParameter(self, key, value) {
+      let v = value;
+      if (typeof v === 'number' && !Number.isFinite(v)) { v = 0; const m = `AnimationTrack:SetParameter: ${key} is not a finite number; set to 0`; if (self.dm.output) self.dm.output(m, 1); else console.warn(m); }
+      (self.params = self.params || new Map()).set(String(key), v); return [];
+    },
+    GetParameter(self, key) { return [self.params && self.params.has(String(key)) ? self.params.get(String(key)) : null]; },
+    GetParameterDefaults() { return [new LuaTable([])]; },
     Play(self, fade = 0.1, weight = 1, speed = 1) { self.dm.playTrack(self, fade ?? 0.1, weight ?? 1, speed ?? 1); return []; },
     Stop(self, fade = 0.1) { self.dm.stopTrack(self, fade ?? 0.1); return []; },
     AdjustSpeed(self, speed = 1) { self.props.Speed = +(speed ?? 1); return []; },
@@ -7655,7 +7693,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

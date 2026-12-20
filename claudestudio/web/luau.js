@@ -10,6 +10,9 @@ export async function startLuau(createLuau, dm, log = console.log, { runScripts 
   // handler, and the queue runs when the current script yields or ends.
   const queue = [];
   dm.onFire = (ref, args, id) => queue.push([ref, args, id]);
+  // task.defer's threads join the same queue (luau/binding.cpp task_defer): Roblox runs deferred events and deferred
+  // threads in one order.
+  host.deferThread = id => queue.push([0, null, 0, id]);
   // Script instances run where Roblox runs them (one local session plays both
   // sides): a Script under Workspace or ServerScriptService; a LocalScript
   // under a PlayerGui, Backpack, PlayerScripts, ReplicatedFirst or a player's Character. Each
@@ -75,7 +78,8 @@ export async function startLuau(createLuau, dm, log = console.log, { runScripts 
   const flush = () => {
     startScripts();
     for (let n = 0; queue.length && n < 10000; n++) {
-      const [ref, args, id] = queue.shift();
+      const [ref, args, id, deferred] = queue.shift();
+      if (deferred) { Module._cs_run_deferred(deferred); startScripts(); continue; }
       if (id && !dm.conns.has(id)) continue; // disconnected (or its instance destroyed) since it was queued
       host.ret = [];
       args.forEach(a => host.put(host.ret, a));

@@ -66,7 +66,7 @@ export class PlayerMouse {
     if (was && pl && !was.destroyed) this.dm.fire(was, 'MouseHoverLeave', [pl]);
     if (d && pl) this.dm.fire(d, 'MouseHoverEnter', [pl]);
     const icon = d && d.props.CursorIcon && !/^rbxasset/.test(d.props.CursorIcon) ? `url(${JSON.stringify(d.props.CursorIcon)}), pointer` : d ? 'pointer' : '';
-    this.canvas.style.cursor = icon;
+    this.canvas.style.cursor = icon || this.iconCss || ''; // (off a detector: UserInputService.MouseIcon's, runtime/input.js)
   }
   move(cx, cy) {
     this.x = cx; this.y = cy - INSET; this.moved = true;

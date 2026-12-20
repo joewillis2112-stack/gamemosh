@@ -45,6 +45,7 @@ EM_JS(double, js_ret_num, (int i), { return Module.studio.ret[i].n; });
 EM_JS(double, js_ret_vec, (int i, int k), { return Module.studio.ret[i].v[k]; });
 EM_JS(char*, js_ret_str, (int i), { return stringToNewUTF8(Module.studio.ret[i].s); });
 EM_JS(void, js_args_clear, (), { Module.studio.args = []; });
+EM_JS(void, js_defer, (int id), { if (Module.studio.deferThread) Module.studio.deferThread(id); }); // (task.defer: web/luau.js's queue)
 // Enums: does Enum.<type> exist; the value of Enum.<type>.<name> (or -2147483648);
 // Enum.<type>:GetEnumItems() into the ret channel (returns the count).
 EM_JS(int, js_enum_type, (const char* type), { return Module.studio.enumType(UTF8ToString(type)) ? 1 : 0; });
@@ -73,6 +74,9 @@ static lua_State* L0;
 static double now_s = 0;
 struct Waiter { int thread_ref; double wake; double since; int nargs = 0; };
 static std::vector<Waiter> waiters;
+struct Deferred { int id; int thread_ref; int nargs; };
+static std::vector<Deferred> deferq; // task.defer's, until the engine's queue reaches them (cs_run_deferred)
+static int next_defer_id = 1;
 
 static const char* INST_MT = "Instance";
 static const char* SIGNAL_MT = "RBXScriptSignal";
@@ -442,6 +446,9 @@ static int inst_newindex(lua_State* L) {
     return 0;
 }
 
+// A yield where Luau can't (in a metamethod, or a function a C function called): Luau's own error, raised before the
+// thread is queued to be resumed (else the scheduler later resumes it dead: "cannot resume dead coroutine").
+[[noreturn]] static void no_yield(lua_State* L) { luaL_error(L, "attempt to yield across metamethod/C-call boundary"); abort(); }
 static int method_call(lua_State* L) {
     const char* method = lua_tostring(L, lua_upvalueindex(1));
     int h = to_instance(L, 1);
@@ -452,6 +459,7 @@ static int method_call(lua_State* L) {
     int nret = js_call(h, method);
     if (int yh = js_yield_h()) {
         // Like Signal:Wait(): a one-shot connection resumes this thread with the event's args.
+        if (!lua_isyieldable(L)) no_yield(L);
         char* ev = js_yield_ev();
         lua_pushthread(L);
         int ref = lua_ref(L, -1);
@@ -592,6 +600,7 @@ static void resume(lua_State* T, int ref, int nargs, lua_State* from = nullptr) 
 }
 
 static int task_wait(lua_State* L) {
+    if (!lua_isyieldable(L)) no_yield(L);
     double t = luaL_optnumber(L, 1, 0);
     if (t < 1.0 / 60) t = 1.0 / 60;
     lua_pushthread(L);
@@ -604,6 +613,7 @@ static int task_wait(lua_State* L) {
 static int signal_wait(lua_State* L) {
     // Signal:Wait() as a one-shot connection that resumes this thread.
     Signal* s = (Signal*)luaL_checkudata(L, 1, SIGNAL_MT);
+    if (!lua_isyieldable(L)) no_yield(L);
     lua_pushthread(L);
     int ref = lua_ref(L, -1);
     lua_pop(L, 1);
@@ -628,15 +638,17 @@ static int task_spawn(lua_State* L) {
         int tref = lua_ref(L, 1);
         lua_xmove(L, T, n - 1);
         resume(T, tref, n - 1, L);
-        return 0;
+        lua_settop(L, 1);
+        return 1; // the thread (as Roblox's task.spawn returns it)
     }
     luaL_checktype(L, 1, LUA_TFUNCTION);
     lua_State* T = lua_newthread(L);
     int tref = lua_ref(L, -1);
     lua_pop(L, 1);
     lua_xmove(L, T, n); // function + args
+    lua_getref(L, tref); // (returned, so task.cancel can stop it; resume releases the ref)
     resume(T, tref, n - 1, L);
-    return 0;
+    return 1;
 }
 
 static int task_delay(lua_State* L) {
@@ -653,9 +665,12 @@ static int task_delay(lua_State* L) {
     return 1;
 }
 
-// task.defer(f or thread, ...): runs it at the end of this resumption cycle (here: the next
-// scheduler step), with the arguments. The legacy global spawn(f) is the same, without arguments.
-static int task_defer(lua_State* L) {
+// task.defer(f or thread, ...): runs it, with the arguments, "at the end of the current resumption cycle": it joins the
+// engine's queue of deferred work (web/luau.js flush), behind the event handlers already fired, as Roblox's deferred
+// events and deferred threads share one queue; that queue runs when the current script yields or ends, before anything
+// waiting for a later time, and what it adds runs in the same pass. The legacy global spawn(f) runs "the next time
+// Roblox's Task Scheduler runs an update cycle": at the next scheduler step, without arguments.
+static int defer_thread(lua_State* L, bool nextStep) {
     int n = lua_gettop(L);
     lua_State* T;
     int tref;
@@ -666,23 +681,44 @@ static int task_defer(lua_State* L) {
         for (int i = 1; i <= n; i++) lua_pushvalue(L, i);
         lua_xmove(L, T, n); // the function and its arguments
     }
-    waiters.push_back({ tref, now_s, -1, n - 1 });
+    if (nextStep) waiters.push_back({ tref, now_s, -1, n - 1 });
+    else { int id = next_defer_id++; deferq.push_back({ id, tref, n - 1 }); js_defer(id); }
     lua_getref(L, tref);
     return 1;
 }
-static int g_spawn(lua_State* L) { luaL_checktype(L, 1, LUA_TFUNCTION); lua_settop(L, 1); return task_defer(L); }
+static int task_defer(lua_State* L) { return defer_thread(L, false); }
+static int g_spawn(lua_State* L) { luaL_checktype(L, 1, LUA_TFUNCTION); lua_settop(L, 1); return defer_thread(L, true); }
+// The engine's queue reached deferred thread `id` (web/luau.js flush): resume it, unless task.cancel or its script's
+// stop took it out meanwhile.
+extern "C" EMSCRIPTEN_KEEPALIVE void cs_run_deferred(int id) {
+    for (size_t i = 0; i < deferq.size(); i++) {
+        if (deferq[i].id != id) continue;
+        Deferred d = deferq[i];
+        deferq.erase(deferq.begin() + i);
+        lua_getref(L0, d.thread_ref);
+        lua_State* T = lua_tothread(L0, -1);
+        bool gone = stopped(L0, -1);
+        lua_pop(L0, 1);
+        if (gone) { lua_unref(L0, d.thread_ref); return; }
+        resume(T, d.thread_ref, d.nargs);
+        return;
+    }
+}
 
 // task.cancel(thread): it never runs or resumes.
 static int task_cancel(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTHREAD);
     lua_State* target = lua_tothread(L, 1);
-    for (size_t i = 0; i < waiters.size();) {
-        lua_getref(L, waiters[i].thread_ref);
-        bool same = lua_tothread(L, -1) == target;
-        lua_pop(L, 1);
-        if (same) { lua_unref(L, waiters[i].thread_ref); waiters.erase(waiters.begin() + i); }
-        else i++;
-    }
+    auto drop = [&](auto& list) {
+        for (size_t i = 0; i < list.size();) {
+            lua_getref(L, list[i].thread_ref);
+            bool same = lua_tothread(L, -1) == target;
+            lua_pop(L, 1);
+            if (same) { lua_unref(L, list[i].thread_ref); list.erase(list.begin() + i); }
+            else i++;
+        }
+    };
+    drop(waiters); drop(deferq);
     return 0;
 }
 
@@ -974,6 +1010,35 @@ static int enum_getitems(lua_State* L) {
     for (int i = 0; i < n; i++) { push_ret(L, i, 0, ""); lua_rawseti(L, -2, i + 1); }
     return 1;
 }
+// Enum.<type>:FromName(name) / FromValue(value) (datatypes/Enum.yaml): the EnumItem with that name or integer value,
+// or nil when there's none.
+static int enum_fromname(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_rawgetfield(L, 1, "__name");
+    std::string type = luaL_checkstring(L, -1);
+    lua_pop(L, 1);
+    const char* k = luaL_checkstring(L, 2);
+    int v = js_enum_value(type.c_str(), k);
+    if (v == (int)-2147483648) lua_pushnil(L); else push_enum(L, type.c_str(), k, v);
+    return 1;
+}
+static int enum_fromvalue(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    double want = luaL_checknumber(L, 2);
+    lua_settop(L, 1);
+    enum_getitems(L);                   // [enum, items]
+    int n = lua_objlen(L, 2);
+    for (int i = 1; i <= n; i++) {
+        lua_rawgeti(L, 2, i);
+        lua_getfield(L, -1, "Value");
+        bool hit = lua_tonumber(L, -1) == want;
+        lua_pop(L, 1);
+        if (hit) return 1;
+        lua_pop(L, 1);
+    }
+    lua_pushnil(L);
+    return 1;
+}
 static int enumtype_index(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_rawgetfield(L, 1, "__name");
@@ -982,6 +1047,8 @@ static int enumtype_index(lua_State* L) {
     lua_pop(L, 1);
     const char* k = luaL_checkstring(L, 2);
     if (!strcmp(k, "GetEnumItems")) { lua_pushcfunction(L, enum_getitems, "GetEnumItems"); return 1; }
+    if (!strcmp(k, "FromName")) { lua_pushcfunction(L, enum_fromname, "FromName"); return 1; }
+    if (!strcmp(k, "FromValue")) { lua_pushcfunction(L, enum_fromvalue, "FromValue"); return 1; }
     int v = js_enum_value(type.c_str(), k);
     if (v == (int)-2147483648) luaL_error(L, "%s is not a valid member of \"Enum.%s\"", k, type.c_str());
     push_enum(L, type.c_str(), k, v);
@@ -1019,54 +1086,38 @@ static int enum_index(lua_State* L) {
 // ------------------------------------------------------------------ exports
 extern "C" {
 
-// require(ModuleScript): runs the module's Source once and caches its single
-// return value per module, as Roblox does. A module requiring itself (directly
-// or round a cycle) errors. Modules run to completion: one that yields errors.
-static int module_cache_ref;
-static int l_require(lua_State* L) {
+// require(ModuleScript) is written in Luau (lib_callbacks.h lib.require), so a module may yield while it loads, as in
+// Roblox. These two are its engine side, taken by the lib and then removed from the globals.
+// __studio_requireId(m): the ModuleScript's handle, or nil when m isn't one.
+static int l_require_id(lua_State* L) {
     int h = to_instance(L, 1);
-    if (!h) luaL_error(L, "Attempted to call require with invalid argument(s).");
-    lua_getref(L, module_cache_ref);
-    lua_pushinteger(L, h);
-    lua_rawget(L, -2);
-    if (lua_islightuserdata(L, -1)) luaL_error(L, "Requested module was required recursively");
-    if (!lua_isnil(L, -1)) { lua_remove(L, -2); return 1; }
-    lua_pop(L, 1);
-    js_index(h, "ClassName");
-    char* cls = js_ret_str(0);
-    bool isModule = cls && !strcmp(cls, "ModuleScript");
-    free(cls);
-    if (!isModule) luaL_error(L, "Attempted to call require with invalid argument(s).");
-    lua_pushinteger(L, h); lua_pushlightuserdata(L, (void*)&module_cache_ref); lua_rawset(L, -3); // loading
+    bool ok = h != 0;
+    if (ok) { js_index(h, "ClassName"); char* cls = js_ret_str(0); ok = cls && !strcmp(cls, "ModuleScript"); free(cls); }
+    if (ok) lua_pushinteger(L, h); else lua_pushnil(L);
+    return 1;
+}
+// __studio_requireLoad(h, name): the module's Source compiled, as a function whose globals are its own (script = the
+// module), named `name` (its full name: "ReplicatedStorage.Name:line:" in its errors, as a script's); or nil and the
+// compile error.
+static int l_require_load(lua_State* L) {
+    int h = (int)luaL_checkinteger(L, 1);
+    std::string name = luaL_optstring(L, 2, "Module");
     js_index(h, "Source");
     char* src = js_ret_str(0);
-    js_index(h, "Name");
-    char* name = js_ret_str(0);
     static const char* mutableGlobals[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
     lua_CompileOptions opts = {}; opts.optimizationLevel = 1; opts.debugLevel = 1; opts.mutableGlobals = mutableGlobals;
     size_t blen;
     char* bc = luau_compile(src ? src : "", src ? strlen(src) : 0, &opts, &blen);
     free(src);
-    lua_State* T = lua_newthread(L);
+    lua_State* T = lua_newthread(L);   // (its sandboxed globals outlive it: the function keeps them)
     luaL_sandboxthread(T);
     push_instance(T, h);
     lua_setglobal(T, "script");
-    std::string chunk = std::string("=") + (name ? name : "Module");
-    free(name);
+    std::string chunk = "=" + name;
     int st = luau_load(T, chunk.c_str(), bc, blen, 0);
     free(bc);
-    if (st == 0) st = lua_pcall(T, 0, LUA_MULTRET, 0);
-    if (st != 0) {
-        std::string err = lua_tostring(T, -1) ? lua_tostring(T, -1) : "module error";
-        lua_pushinteger(L, h); lua_pushnil(L); lua_rawset(L, -4);
-        luaL_error(L, "%s", err.c_str());
-    }
-    if (lua_gettop(T) != 1) {
-        lua_pushinteger(L, h); lua_pushnil(L); lua_rawset(L, -4);
-        luaL_error(L, "Module code did not return exactly one value");
-    }
-    lua_xmove(T, L, 1);                 // [cache, thread, result]
-    lua_pushinteger(L, h); lua_pushvalue(L, -2); lua_rawset(L, -5);
+    if (st != 0) { lua_pushnil(L); lua_xmove(T, L, 1); return 2; }
+    lua_xmove(T, L, 1);
     return 1;
 }
 
@@ -1173,11 +1224,8 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_setglobal(L0, "print");
     lua_pushcfunction(L0, l_warn, "warn");
     lua_setglobal(L0, "warn");
-    lua_newtable(L0);
-    module_cache_ref = lua_ref(L0, -1);
-    lua_pop(L0, 1);
-    lua_pushcfunction(L0, l_require, "require");
-    lua_setglobal(L0, "require");
+    lua_pushcfunction(L0, l_require_id, "requireId"); lua_setglobal(L0, "__studio_requireId"); // (taken by lib_callbacks.h, then removed)
+    lua_pushcfunction(L0, l_require_load, "requireLoad"); lua_setglobal(L0, "__studio_requireLoad");
     lua_pushcfunction(L0, l_time, "time");
     lua_setglobal(L0, "time");
     lua_pushcfunction(L0, l_tick, "tick");
@@ -1363,8 +1411,8 @@ end)";
         for (const char* k : { "synchronize", "desynchronize" }) { lua_getfield(L0, -2, k); lua_setfield(L0, -2, k); }
         lua_pop(L0, 1);
         // loadstring (needs the calling script) and stats(), written there too.
-        for (const char* k : { "loadstring", "stats" }) { lua_getfield(L0, -1, k); lua_setglobal(L0, k); }
-        lua_pushnil(L0); lua_setglobal(L0, "__studio_compile");
+        for (const char* k : { "loadstring", "stats", "require" }) { lua_getfield(L0, -1, k); lua_setglobal(L0, k); }
+        for (const char* k : { "__studio_compile", "__studio_requireId", "__studio_requireLoad" }) { lua_pushnil(L0); lua_setglobal(L0, k); }
         callbacks_ref = lua_ref(L0, -1);
         lua_pop(L0, 1);
     }
@@ -1383,6 +1431,10 @@ end)";
     // _G and shared: in Roblox, tables every script can write and share (not
     // the globals themselves). The sandbox freezes every global table, so
     // they're unfrozen after it.
+    // The deprecated capitalised globals old scripts and free models still use (luau-lsp's Roblox definitions keep
+    // them): the same values as their lower-case names.
+    static const char* caps[][2] = { { "Game", "game" }, { "Workspace", "workspace" }, { "Wait", "wait" }, { "Delay", "delay" }, { "Spawn", "spawn" }, { "Version", "version" }, { "ElapsedTime", "elapsedTime" }, { "Stats", "stats" } };
+    for (auto& c : caps) { lua_getglobal(L0, c[1]); lua_setglobal(L0, c[0]); }
     lua_newtable(L0); lua_setglobal(L0, "_G");
     lua_newtable(L0); lua_setglobal(L0, "shared");
     luaL_sandbox(L0);
@@ -1512,13 +1564,16 @@ EMSCRIPTEN_KEEPALIVE int cs_fire(int ref, int n) {
 EMSCRIPTEN_KEEPALIVE void cs_stop(int run) {
     if (run <= 0) return;
     dead_runs.insert(run);
-    for (size_t i = 0; i < waiters.size();) {
-        lua_getref(L0, waiters[i].thread_ref);
-        bool gone = stopped(L0, -1);
-        lua_pop(L0, 1);
-        if (gone) { lua_unref(L0, waiters[i].thread_ref); waiters.erase(waiters.begin() + i); }
-        else i++;
-    }
+    auto drop = [&](auto& list) {
+        for (size_t i = 0; i < list.size();) {
+            lua_getref(L0, list[i].thread_ref);
+            bool gone = stopped(L0, -1);
+            lua_pop(L0, 1);
+            if (gone) { lua_unref(L0, list[i].thread_ref); list.erase(list.begin() + i); }
+            else i++;
+        }
+    };
+    drop(waiters); drop(deferq);
 }
 // The run a handler (ref > 0) or a waiting thread (ref < 0) belongs to; 0 for none.
 EMSCRIPTEN_KEEPALIVE int cs_run_of(int ref) {
@@ -1528,7 +1583,7 @@ EMSCRIPTEN_KEEPALIVE int cs_run_of(int ref) {
     return r;
 }
 
-EMSCRIPTEN_KEEPALIVE int cs_waiting() { return (int)waiters.size(); }
+EMSCRIPTEN_KEEPALIVE int cs_waiting() { return (int)(waiters.size() + deferq.size()); }
 
 // The script timeout in seconds (0 or less: none), as Studio's Script Timeout setting. The interrupt
 // costs pure-Luau loops (arithmetic, local calls) about 1.7x in wasm and nothing measurable in loops

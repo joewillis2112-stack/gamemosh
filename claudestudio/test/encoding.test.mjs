@@ -24,8 +24,16 @@ const C = zlib.constants;
 // zstd against Node's zlib.
 let seed = 7;
 const rand = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+// English-like text of about n bytes, the same every run (its own generator: the others' samples stay as they were).
+function wordText(n) {
+  const words = 'the a of to and in is it that for on with as by this be are from at or an was which not but have its when each part script game player body camera scene light frame value event thread module service property class method table string number vector physics touch render shadow texture sound terrain motor joint spring rope hinge weld mesh union quality phone page editor test golden scenario batch suite engine luau roblox studio'.split(' ');
+  let st = 11; const r = () => (st = (Math.imul(st, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  let out = '';
+  while (out.length < n) { const len = 6 + (r() * 14 | 0); const w = []; for (let i = 0; i < len; i++) w.push(words[r() * words.length | 0]); out += w.join(' ') + (r() < 0.2 ? '.\n' : '. '); }
+  return new TextEncoder().encode(out);
+}
 const samples = {
-  text: fs.readFileSync(new URL('../PLAN.md', import.meta.url)),
+  text: wordText(120000), // (fixed: PLAN.md, used before, changes every batch)
   binary: Uint8Array.from({ length: 200000 }, (_, i) => (Math.sin(i / 40) * 90 + 128 + rand() * 6) | 0),
   runs: Uint8Array.from({ length: 300000 }, (_, i) => (i / 700 | 0) % 5),
   random: Uint8Array.from({ length: 50000 }, () => rand() * 256 | 0),
@@ -45,8 +53,12 @@ const text = samples.text, ct = zstdCompress(text, 3), nt = zlib.zstdCompressSyn
 check(ct.length < text.length * 0.5 && ct.length < nt * 1.15, `text compresses to within 15% of the reference (${ct.length} vs ${nt} of ${text.length})`);
 const errs = [];
 const throws = (f, why) => { try { f(); errs.push(why); } catch { } };
-const flip = ct.slice(); flip[Math.floor(flip.length / 2)] ^= 0x55;
-throws(() => zstdDecompress(flip), 'a flipped byte');
+// Corrupt: the first block's type set to the reserved 3. (A byte flipped inside literal data needn't be an error: without
+// a checksum, which zstd's library leaves off by default as ours does, it decodes to different bytes.)
+const flip = ct.slice(), fhd = flip[4], single = (fhd >> 5) & 1;
+const blockAt = 5 + (single ? 0 : 1) + [0, 1, 2, 4][fhd & 3] + [single ? 1 : 0, 2, 4, 8][fhd >> 6];
+flip[blockAt] |= 0b110;
+throws(() => zstdDecompress(flip), 'a reserved block type');
 throws(() => zstdDecompress(ct.subarray(0, ct.length - 9)), 'truncated');
 throws(() => zstdDecompress(Uint8Array.of(1, 2, 3, 4, 5, 6)), 'not zstd');
 const withSum = new Uint8Array(zlib.zstdCompressSync(text, { params: { [C.ZSTD_c_checksumFlag]: 1 } })); withSum[withSum.length - 1] ^= 1;

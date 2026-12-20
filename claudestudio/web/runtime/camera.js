@@ -31,6 +31,8 @@ export const CAMERA = {
   FocusAboveRoot: 1.5,    // studs above the root part's centre (which is 3 above the feet)
 };
 
+// Shift-lock's camera offset, to the camera's right (Roblox's MouseLockController CAMERA_OFFSET_DEFAULT).
+const MOUSE_LOCK_OFFSET = 1.75;
 export class FollowCamera {
   constructor(scene, character) {
     this.scene = scene;
@@ -87,6 +89,17 @@ export class FollowCamera {
     return { forward: f, right: new Vector3(-f.z, 0, f.x) }; // right-handed: forward x up
   }
 
+  // The camera's RotationType override: set to CameraRelative while `on`, the earlier value back after unless a script
+  // changed it meanwhile. Returns the RotationType now.
+  rotationType(on) {
+    const g = this.ugs, en = v => v && v.name || v;
+    if (!g || g.destroyed) return on ? 'CameraRelative' : 'MovementRelative';
+    const cur = en(g.props.RotationType);
+    if (on) { if (cur !== this.rtOverride) this.rtSaved = cur; if (cur !== 'CameraRelative') g.dm.set(g, 'RotationType', 'CameraRelative'); this.rtOverride = 'CameraRelative'; }
+    else { if (this.rtOverride && cur === this.rtOverride && this.rtSaved !== cur) g.dm.set(g, 'RotationType', this.rtSaved); this.rtOverride = null; }
+    return en(g.props.RotationType);
+  }
+
   focusPoint() {
     if (this.focus) return new Vector3(...this.focus); // a fixed point: tests and cutscenes
     if (this.subject) return this.subject.clone();     // CameraSubject a part (CameraSync)
@@ -98,7 +111,7 @@ export class FollowCamera {
 
   update(dt) {
     this.time += dt;
-    const target = this.focusPoint();
+    let target = this.focusPoint();
     // Zoom spring (critically damped).
     if (dt > 0) {
       const w = 2 * Math.PI * CAMERA.ZoomHz, a = w * w * (this.zoom - this.z) - 2 * w * this.zv;
@@ -106,6 +119,18 @@ export class FollowCamera {
       if (Math.abs(this.zoom - this.z) < 1e-3 && Math.abs(this.zv) < 1e-3) { this.z = this.zoom; this.zv = 0; }
     } else { this.z = this.zoom; this.zv = 0; }
     const firstPerson = this.z < CAMERA.FirstPerson;
+    // Shift-lock (runtime/input.js mouseLocked; Roblox's ClassicCamera): out of first person, the focus moves by
+    // (1.75, 0, 0) plus the Humanoid's CameraOffset along the camera's own right, up and look, not the character's.
+    const locked = this.mouseLocked && !firstPerson && !this.focus && !this.subject;
+    if (locked) {
+      const L = new Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+      const R = Vector3.Cross(L, Vector3.Up()).normalize(), U = Vector3.Cross(R, L), o = this.offset || { x: 0, y: 0, z: 0 }, ox = MOUSE_LOCK_OFFSET + o.x;
+      target = this.char.holder.position.add(new Vector3(0, (this.char.rootHeight || 3) + CAMERA.FocusAboveRoot, 0)).add(R.scale(ox)).add(U.scale(o.y)).add(L.scale(o.z));
+    }
+    // UserGameSettings.RotationType: CameraRelative in first person and Shift-lock, what was there before put back after
+    // (Roblox's CameraUtils.setRotationTypeOverride / restoreRotationType); CameraRelative turns the character with the
+    // camera (Humanoid.AutoRotate permitting).
+    const rt = this.rotationType(firstPerson || locked);
 
     // Follow mode: keep looking at the subject from where the camera was, so it
     // swings behind a character walking sideways. Not while/just after a drag,
@@ -131,7 +156,7 @@ export class FollowCamera {
     // The character fades as the camera nears its focus (Roblox: 1 - (d - 0.5)/1.5 within 2 studs).
     const d = this.dist;
     this.char.setFade(this.focus ? 0 : d >= 2 ? 0 : d <= 0.5 ? 1 : 1 - (d - 0.5) / 1.5);
-    if (firstPerson && !this.focus) this.char.faceYaw(this.yaw + Math.PI);
+    if (rt === 'CameraRelative' && !this.focus && !(this.char.p && this.char.p.AutoRotate === false)) this.char.faceYaw(this.yaw + Math.PI);
 
     this.cam.target.copyFrom(target);
     this.cam.alpha = Math.atan2(dir.z, dir.x); // ArcRotate: position = target + r (cos a sin b, cos b, sin a sin b)

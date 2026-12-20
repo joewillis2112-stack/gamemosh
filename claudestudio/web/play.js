@@ -151,6 +151,7 @@ async function main() {
   // A generated body rebuilt where it stands (one at a time): its R15 parts and joints resized
   // (charbody.js reshape), its colours kept.
   let rebuilding = Promise.resolve();
+  const posedWaiters = []; // (dm.hooks.posed)
   const rebody = p => (rebuilding = rebuilding.then(async () => {
     const r = await Character.loadRes(scene, bodyFile(p));
     player.setBody(r.res, r);
@@ -169,6 +170,9 @@ async function main() {
     for (const [g, c] of Object.entries(bodyColors(next))) if (bc && !bc.destroyed) dm.set(bc, g + 'Color3', new C3(...c)); else player.setColors({ [g]: c }); // (BodyColors recolours the body: players.js)
     syncScales(hum, desc); // (its body scale values follow the description)
   };
+  // After the next frame's physics, once the bodies' parts are where their rigs are (a rebuilt body's parts are posed
+  // the frame after: AvatarRules measure the body from them, datamodel.js applyAvatarRules).
+  dm.hooks.posed = () => new Promise(r => posedWaiters.push(r));
   // The player's body's height for a description (AvatarRules' CustomScale: datamodel.js applyAvatarRules).
   dm.hooks.bodyHeight = (hum, desc) => {
     if (hum !== players.humanoid || !player.bodyParams) return 0;
@@ -263,6 +267,10 @@ async function main() {
   const adornments = new Adornments(scene, dm); // SelectionBox, SelectionSphere, the HandleAdornments
   const handleSet = new HandleSet(scene, dm, canvas); // Handles and ArcHandles (runtime/handles.js)
   const camera = new FollowCamera(scene, player);
+  camera.ugs = dm.userGameSettings(); // (UserGameSettings.RotationType: runtime/camera.js)
+  // UserGameSettings:InFullScreen and FullscreenChanged: the page's full screen.
+  dm.hooks.fullscreen = () => !!document.fullscreenElement;
+  document.addEventListener('fullscreenchange', () => dm.fire(dm.userGameSettings(), 'FullscreenChanged', [!!document.fullscreenElement]));
   scene.activeCamera = camera.cam;
   R.attachCamera(camera.cam);
   const camSync = new CameraSync(dm, camera, canvas, world);
@@ -448,6 +456,7 @@ async function main() {
     partTouches.update();
     collisionSummaries.update(t);
     fire('PostSimulation', [dt]); fire('Heartbeat', [dt]);
+    for (const r of posedWaiters.splice(0)) r(); // (dm.hooks.posed: the bodies are where this frame put them)
     dm.flushDeferred(); // yields whose values were ready (dm.defer) resume now
     vm.step(t);
     if (!camSync.scriptable()) { camSync.pre(); camera.update(dt); camSync.write(); } else camSync.size();
