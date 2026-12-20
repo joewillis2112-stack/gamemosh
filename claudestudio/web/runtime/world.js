@@ -92,6 +92,44 @@ const isWedge = inst => inst.ClassName === 'WedgePart' || inst.props.Shape === '
 // No damping: Havok's bodies start with an angular damping of 0.1 (a spin lost 9.5% a second in the air); Roblox's
 // parts keep their motion in the air (no air resistance without FluidForces).
 const undamped = b => { b.setAngularDamping(0); b.setLinearDamping(0); };
+// An anchored MeshPart's or union's exact triangles, as its collider, sit back by SKIN studs (along each corner's normal, in
+// the part's own space): a loose part fitting it exactly (a FragmentAsync or SubtractAsync piece in its hole, a block in a
+// cut-out) starts touching, not inside. Havok holds a shape that starts exactly on a mesh's triangles as if squeezed:
+// a piece thrown out of its hole stopped dead in it (test/scenarios/geometry.mjs). Closed meshes only (an open one has no
+// inside); a thin part's skin is a tenth of its thinnest side. (OURS: Roblox's colliders are its own decomposition.)
+const SKIN = 0.01;
+function skinned(pos, idx, flip, S) {
+  const n = pos.length / 3, sz = [S.x, S.y, S.z], eps = Math.min(SKIN, Math.min(...sz) / 10);
+  const key = new Map(), weld = new Int32Array(n), P = new Float64Array(pos.length);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) P[i * 3 + k] = pos[i * 3 + k] * sz[k];
+    const q = `${Math.round(P[i * 3] * 1e5)},${Math.round(P[i * 3 + 1] * 1e5)},${Math.round(P[i * 3 + 2] * 1e5)}`;
+    if (!key.has(q)) key.set(q, key.size);
+    weld[i] = key.get(q);
+  }
+  const N = new Float64Array(key.size * 3), sign = flip ? -1 : 1;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+    const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], fl = Math.hypot(...f); // (outward when unflipped)
+    if (!(fl > 1e-12)) continue;
+    // Each corner's normal: its faces' normals weighted by their angles there (not their areas: a hole's side, all corners
+    // on its rim, would follow the big face around it and barely move).
+    const T = [idx[t], idx[t + 1], idx[t + 2]];
+    for (let j = 0; j < 3; j++) {
+      const o = T[j] * 3, p1 = T[(j + 1) % 3] * 3, p2 = T[(j + 2) % 3] * 3;
+      const e1 = [P[p1] - P[o], P[p1 + 1] - P[o + 1], P[p1 + 2] - P[o + 2]], e2 = [P[p2] - P[o], P[p2 + 1] - P[o + 1], P[p2 + 2] - P[o + 2]];
+      const ang = Math.acos(Math.max(-1, Math.min(1, (e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2]) / (Math.hypot(...e1) * Math.hypot(...e2) || 1))));
+      for (let k = 0; k < 3; k++) N[weld[T[j]] * 3 + k] += sign * ang * f[k] / fl;
+    }
+  }
+  const out = new Float32Array(pos.length);
+  for (let i = 0; i < n; i++) {
+    const w = weld[i] * 3, L = Math.hypot(N[w], N[w + 1], N[w + 2]) || 1;
+    for (let k = 0; k < 3; k++) out[i * 3 + k] = (P[i * 3 + k] - eps * N[w + k] / L) / sz[k];
+  }
+  return out;
+}
 
 /** The NormalId face triangle `t` of a part's unit mesh belongs to: its outward normal's largest axis
  *  in studs (Blender's Cube Projection, on the part's Size), and on a wedge the slope is its Front.
@@ -866,6 +904,7 @@ export class World {
     const tris = new Float32Array(idx.length * 3), flip = vol < 0;
     for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { const j = idx[i + (flip && k ? 3 - k : k)] * 3; tris.set([pos[j], pos[j + 1], pos[j + 2]], (i + k) * 3); }
     e.meshPart.tris = tris; e.meshPart.closed = Math.abs(vol) > 0.02;
+    e.meshPart.col = { pos: new Float32Array(pos), idx, flip }; // (the collider's own triangles: body() skins them when anchored)
     e.meshPart.centroid = e.meshPart.closed ? cen.map(x => x / vol) : null; // (BasePart.CenterOfMass: dm.hooks.meshMass)
   }
   // DoubleSided and TextureID, on this part's own copies of the file's materials.
@@ -1091,6 +1130,8 @@ export class World {
     const [density, elasticity, , friction] = physicalOf(inst), S = P.Size;
     const volume = e.meshPart ? (P.CollisionFidelity === 'Box' ? 1 : e.meshPart.volume) * S.x * S.y * S.z : P.Shape === 'Ball' ? Math.PI / 6 * Math.min(S.x, S.y, S.z) ** 3 : P.Shape === 'Cylinder' ? Math.PI / 4 * Math.min(S.y, S.z) ** 2 * S.x : wedge ? S.x * S.y * S.z / (sh === 'CornerWedge' ? 3 : 2) : S.x * S.y * S.z;
     const mass = e.fixed ? 0 : density * volume;
+    const col = e.meshPart && e.meshPart.col;
+    if (col) e.mesh.updateVerticesData('position', type === PhysicsShapeType.MESH && e.meshPart.closed ? skinned(col.pos, col.idx, col.flip, S) : col.pos);
     e.agg = new PhysicsAggregate(e.mesh, type, { mass, friction, restitution: elasticity }, this.scene);
     e.agg.shape.material = { friction, restitution: elasticity, frictionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN, restitutionCombine: PhysicsMaterialCombineMode.ARITHMETIC_MEAN };
     undamped(e.agg.body);

@@ -41,6 +41,16 @@ export default async function (t) {
     end
     print("frags", rest, loose > 3, frags[1].Instance.ClassName)
     wall:Destroy()
+    -- A union with a hole, and what fitted it exactly: a MeshPart cut out of the same wall (IntersectAsync) and a plain
+    -- Part. Let go and thrown, both leave the hole (they start touching its sides, not squeezed by them). (Far off.)
+    local w2 = block("Wall2", Vector3.new(12, 8, 1), CFrame.new(160, 4, -60), Color3.new(1, 1, 1))
+    local h2 = block("Hole2", Vector3.new(4, 2, 3), CFrame.new(160, 4, -60), Color3.new(1, 1, 1))
+    local rest2 = GS:SubtractAsync(w2, { h2 })[1] rest2.Name = "Rest2" rest2.Anchored = true rest2.Parent = workspace
+    local c2 = block("C2", Vector3.new(2, 2, 3), CFrame.new(159, 4, -60), Color3.new(1, 1, 1))
+    local cut = GS:IntersectAsync(w2, { c2 })[1] cut.Name = "Cut" cut.Parent = workspace c2:Destroy()
+    local plug = block("Plug", Vector3.new(2, 2, 1), CFrame.new(161, 4, -60), Color3.new(1, 1, 1))
+    h2:Destroy() w2:Destroy()
+    for _, p in { cut, plug } do p.Anchored = false p.AssemblyLinearVelocity = Vector3.new(0, 4, 40) end
     -- A ball swept along X.
     local ball = Instance.new("Part") ball.Shape = Enum.PartType.Ball ball.Size = Vector3.new(2, 2, 2) ball.CFrame = CFrame.new(-30, 2, -30)
     local swept = GS:SweepPartAsync(ball, { CFrame.new(-30, 2, -30), CFrame.new(-22, 2, -30) })
@@ -96,16 +106,19 @@ export default async function (t) {
     // A piece's lowest point in the world: its mesh's vertices through its render node's world matrix (not the bounding
     // box's minimumWorld: that's the turned box's corners, below a tipped piece's lowest vertex).
     const low = c => {
-      const r = s.world.parts.get(c).meshPart.render[0], P = r.getVerticesData('position'), W = r.computeWorldMatrix(true).m;
+      const e = s.world.parts.get(c), r = e.meshPart ? e.meshPart.render[0] : e.mesh, P = r.getVerticesData('position'), W = r.computeWorldMatrix(true).m;
       let lo = Infinity; for (let i = 0; i < P.length; i += 3) lo = Math.min(lo, P[i] * W[1] + P[i + 1] * W[5] + P[i + 2] * W[9] + W[13]);
       return lo;
     };
-    return { drawn, drop: drop.props.CFrame.y, lows: pieces.map(low), restY: rest.props.CFrame.y, restLow: low(rest) };
+    const cut = all.find(c => c.props.Name === 'Cut'), plug = all.find(c => c.props.Name === 'Plug');
+    const thrown = [cut, plug].map(c => c ? [+c.props.CFrame.z.toFixed(2), +low(c).toFixed(2)] : null);
+    return { drawn, drop: drop.props.CFrame.y, lows: pieces.map(low), restY: rest.props.CFrame.y, restLow: low(rest), thrown };
   });
   check(st.drawn, 'every result is drawn as its mesh');
   check(st.drop < 1.5, `a ball dropped into the gap falls through to the floor (y ${st.drop.toFixed(2)})`);
   const sorted = [...st.lows].sort((a, b) => a - b), median = sorted[sorted.length >> 1];
   check(st.lows.length > 3 && st.lows.every(y => y > -0.2) && median < 0.5, `the loose pieces, thrown out of the wall, fell to the floor and none through it (lowest points: least ${sorted[0].toFixed(2)}, median ${median.toFixed(2)}, most ${sorted[sorted.length - 1].toFixed(2)})`);
+  check(st.thrown.every(p => p && p[0] > -58 && Math.abs(p[1]) < 0.1), `a MeshPart cut out of a wall and a Part fitting its hole exactly, thrown, both leave the hole and land (z, lowest point: ${JSON.stringify(st.thrown)})`);
   check(Math.abs(st.restY - 4) < 1e-6 && Math.abs(st.restLow) < 0.05, `the rest of the wall stays: at the wall's CFrame, its base on the floor (${st.restY}, ${st.restLow.toFixed(3)})`);
   // The player's character, put in the L's empty corner, doesn't touch it; stood on its arm, it does (humevents).
   await E(() => window.studio.vm.run('charL', 'local c = game.Players.LocalPlayer.Character if c then c:PivotTo(CFrame.new(203, 3.2, -25.5)) end print("charL", c ~= nil)'));
