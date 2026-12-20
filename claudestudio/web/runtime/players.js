@@ -147,7 +147,8 @@ export class Players {
     // Each spawn: PlayerGui is emptied (except ScreenGuis with ResetOnSpawn off)
     // and refilled from StarterGui; the Backpack from StarterPack and the player's StarterGear.
     const gui = player.children.find(c => c.ClassName === 'PlayerGui'), pack = player.children.find(c => c.ClassName === 'Backpack');
-    if (gui) {
+    if (gui && (this.dm.service('StarterGui').props.ResetPlayerGuiOnSpawn !== false || !player.guiFilled)) { // (ResetPlayerGuiOnSpawn off: only the first spawn)
+      player.guiFilled = true;
       const kept = new Set(gui.children.filter(c => c.props.ResetOnSpawn === false).map(c => c.props.Name));
       for (const c of gui.children.slice()) if (c.props.ResetOnSpawn !== false) this.dm.destroy(c);
       for (const c of this.dm.service('StarterGui').children) if (!(c.props.ResetOnSpawn === false && kept.has(c.props.Name))) { const k = this.dm.clone(c); if (k) this.dm.setParent(k, gui); }

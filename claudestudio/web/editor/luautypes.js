@@ -12,7 +12,7 @@
 // properties, methods and constructors with their types, and only the operators the VM applies
 // (`Vector3 + 5` is flagged, `cf * cf` is a CFrame); so are the task library and Roblox's globals.
 // Methods the VM gives instances outside the class table (Workspace:Raycast) are declared too.
-import { allClasses, membersOf, serviceClasses, ENUMS, DataModel } from '../datamodel.js';
+import { allClasses, membersOf, aliasesOf, serviceClasses, ENUMS, DataModel } from '../datamodel.js';
 import API from './apidocs.json' with { type: 'json' };
 
 const DATATYPES = Object.keys(API.dts); // the ones the VM has
@@ -133,6 +133,16 @@ export function definitions(libs = {}, opts = {}, dm = null) {
     for (const e of own.events) if (!inherited(e.name)) out.push(eventDecl(e.owner, e.name, names));
     for (const m of own.methods) if (!inherited(m.name)) out.push(methodDecl(m.owner, m.name, names));
     for (const m of API.extra[c.name] || []) out.push(methodDecl(c.name, m, names)); // the VM's, outside the class table
+    // Deprecated names (findFirstChild, BodyVelocity.velocity): typed as what they name, declared on the class that has them.
+    const all = membersOf(c.name), mine = new Set([...all.props, ...all.methods, ...all.events].map(x => x.name));
+    for (const [alias, target] of aliasesOf(c.name)) {
+      if (!IDENTISH.test(alias) || mine.has(alias) || inherited(alias)) continue;
+      const p = all.props.find(x => x.name === target), e = all.events.find(x => x.name === target);
+      if (p) out.push(`  ${alias}: ${luauType(p.type, opts)}`);
+      else if (e) out.push(eventDecl(e.owner, target, names).replace(/^  \w+:/, `  ${alias}:`));
+      else if (all.methods.some(x => x.name === target)) out.push(`  function ${alias}(self, ...: any): ...any`);
+      else if (target === 'ClassName') out.push(`  ${alias}: string`);
+    }
     out.push('end');
   }
   const creatable = classes.filter(c => c.creatable && !c.service), services = classes.filter(c => c.service);

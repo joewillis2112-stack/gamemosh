@@ -194,6 +194,8 @@ run --noshots --body studio --scenario test/scenarios/avatarrules.mjs
 run --noshots --scenario test/scenarios/shiftlock.mjs
 run --noshots --scenario test/scenarios/quicktaps.mjs
 run --noshots --phone --scenario test/scenarios/quicktaps.mjs
+run --scenario test/scenarios/legacy.mjs
+run --phone --scenario test/scenarios/legacy.mjs
 run --noshots --scenario test/scenarios/stress.mjs
 run --scenario test/scenarios/fonts.mjs
 run --quality auto --place places/lighting-lab.luau --scenario test/scenarios/graphics.mjs
@@ -272,6 +274,7 @@ timeout 600 node test/usergamesettings.test.mjs | tail -1 | grep -q PASS && echo
 timeout 600 node test/require.test.mjs | tail -1 | grep -q PASS && echo "require test PASS" || { echo "FAILED: require test"; fail=1; }
 timeout 600 node test/yields.test.mjs | tail -1 | grep -q PASS && echo "Yields test PASS" || { echo "FAILED: Yields test"; fail=1; }
 timeout 600 node test/schedule.test.mjs | tail -1 | grep -q PASS && echo "Schedule test PASS" || { echo "FAILED: Schedule test"; fail=1; }
+timeout 600 node test/deprecated.test.mjs | tail -1 | grep -q PASS && echo "Deprecated test PASS" || { echo "FAILED: Deprecated test"; fail=1; }
 timeout 600 node test/services27.test.mjs | tail -1 | grep -q PASS && echo "batch 27 services test PASS" || { echo "FAILED: batch 27 services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }

@@ -292,7 +292,7 @@ for (const x of yamlOf('datatypes', 'Instance').constructors || []) addFn(x.name
 for (const c of engineClasses) {
   const make = c.service ? `game:GetService(${JSON.stringify(c.name)})` : c.creatable ? `Instance.new(${JSON.stringify(c.name)})` : null; if (!make || !DUMP[c.name]) continue;
   const known = new Set(membersOf(c.name).methods.map(m => m.name)), cand = [];
-  for (let r = DUMP[c.name]; r; r = DUMP[r.Superclass]) for (const m of r.Members) if (m.MemberType === 'Function' && !known.has(m.Name) && !cand.some(x => x.m.Name === m.Name)) cand.push({ owner: r.Name, m });
+  for (let r = DUMP[c.name]; r; r = DUMP[r.Superclass]) for (const m of r.Members) if (m.MemberType === 'Function' && !known.has(m.Name) && !(m.Tags || []).includes('Deprecated') && !cand.some(x => x.m.Name === m.Name)) cand.push({ owner: r.Name, m }); // (deprecated names: the checker declares them from the class table's aliases, once)
   if (!cand.length) continue;
   const got = new Set(ask(`local ok, i = pcall(function() return ${make} end) if ok and i then for _, n in {${cand.map(x => JSON.stringify(x.m.Name)).join(',')}} do
   local ok2, f = pcall(function() return i[n] end); if ok2 and type(f) == "function" then print("@x " .. n) end end end`).filter(l => l.startsWith('@x ')).map(l => l.slice(3)));

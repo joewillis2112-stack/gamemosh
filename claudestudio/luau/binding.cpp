@@ -1209,6 +1209,8 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_setfield(L0, -2, "__index");
     lua_pushstring(L0, "Enums");
     lua_setfield(L0, -2, "__type");
+    lua_pushcfunction(L0, [](lua_State* L) -> int { lua_pushstring(L, "Enums"); return 1; }, "__tostring"); // (tostring(Enum), as Roblox's)
+    lua_setfield(L0, -2, "__tostring");
     lua_setmetatable(L0, -2);
     lua_setglobal(L0, "Enum");
 
@@ -1404,7 +1406,7 @@ end)";
         if (lua_pcall(L0, 0, 1, 0) != LUA_OK) { js_print(lua_tostring(L0, -1), 2); lua_pop(L0, 1); lua_newtable(L0); }
         // The raycast lib's spatial queries become methods too (looked up by name in `methods`).
         lua_getfield(L0, -1, "methods");
-        for (const char* k : { "GetPartBoundsInBox", "GetPartBoundsInRadius", "GetPartsInPart", "Blockcast", "Spherecast", "Shapecast" }) { lua_getref(L0, raycast_lib_ref); lua_getfield(L0, -1, k); lua_remove(L0, -2); lua_setfield(L0, -2, k); }
+        for (const char* k : { "GetPartBoundsInBox", "GetPartBoundsInRadius", "GetPartsInPart", "Blockcast", "Spherecast", "Shapecast", "FindPartOnRay", "FindPartOnRayWithIgnoreList", "FindPartOnRayWithWhitelist", "findPartOnRay", "FindPartsInRegion3", "FindPartsInRegion3WithIgnoreList", "FindPartsInRegion3WithWhiteList", "findPartsInRegion3", "IsRegion3Empty", "IsRegion3EmptyWithIgnoreList" }) { lua_getref(L0, raycast_lib_ref); lua_getfield(L0, -1, k); lua_remove(L0, -2); lua_setfield(L0, -2, k); }
         lua_pop(L0, 1);
         // task.synchronize / desynchronize (Parallel Luau) are written in Luau (lib_callbacks.h): they need the calling script.
         lua_getglobal(L0, "task");

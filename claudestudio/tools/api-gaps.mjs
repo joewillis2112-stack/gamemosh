@@ -1,21 +1,23 @@
 // What a script can't reach yet: for each class, the members Roblox's API dump lists (scriptable, not deprecated or
 // hidden, security None) that indexing an instance of it from Luau doesn't give (an error, or nil for a method or an
 // event). Asks the Luau VM itself, so methods written in Luau (luau/lib_callbacks.h) count as there.
-//   node tools/api-gaps.mjs <Full-API-Dump.json> [Class ...]     (no classes: Instance, then every creatable class and service we have)
+//   node tools/api-gaps.mjs <Full-API-Dump.json> [--deprecated] [Class ...]     (no classes: Instance, then every creatable class and service we have)
+// --deprecated: only the members the dump tags Deprecated (old scripts and free models still use them: findFirstChild, Remove).
 // Prints one line per class with gaps: "Class: Owner.Member(kind) ...", kind P property, F function, E event, C callback.
 import fs from 'node:fs';
 import createLuau from '../web/luau.mjs';
 import { DataModel, allClasses } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
 
-const [dumpPath, ...wanted] = process.argv.slice(2);
+const args = process.argv.slice(2), deprecated = args.includes('--deprecated');
+const [dumpPath, ...wanted] = args.filter(a => a !== '--deprecated');
 if (!dumpPath) { console.error('usage: node tools/api-gaps.mjs <Full-API-Dump.json> [Class ...]'); process.exit(2); }
 const dump = JSON.parse(fs.readFileSync(dumpPath, 'utf8'));
 const byName = Object.fromEntries(dump.Classes.map(c => [c.Name, c]));
 const ours = allClasses();
 // (Instance's own members are listed once, as "Instance", tried on a Folder; each class's line leaves them out.)
 const classes = wanted.length ? wanted : ['Instance', ...ours.filter(c => (c.creatable || c.service) && byName[c.name]).map(c => c.name).sort()];
-const skip = m => (m.Tags || []).some(t => t === 'Deprecated' || t === 'NotScriptable' || t === 'Hidden' || t === 'NotBrowsable')
+const skip = m => (m.Tags || []).some(t => (t === 'Deprecated') !== deprecated && t === 'Deprecated' || t === 'NotScriptable' || t === 'Hidden' || t === 'NotBrowsable') || (deprecated && !(m.Tags || []).includes('Deprecated'))
   || ((typeof m.Security === 'string' ? m.Security : m.Security && m.Security.Read) || 'None') !== 'None';
 const out = [];
 const dm = new DataModel();

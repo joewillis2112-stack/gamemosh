@@ -53,6 +53,7 @@ import { ChatUI } from './runtime/chat.js';
 import { MicButton } from './runtime/mic.js';
 import SETCORE_SCRIPT from './corescripts/setcore.js';
 import { Notifications } from './runtime/notifications.js';
+import { Messages } from './runtime/messages.js';
 import { VehicleHud } from './runtime/vehiclehud.js';
 import { PartTouches } from './runtime/touches.js';
 import { CollisionSummaries } from './runtime/collisionsummaries.js';
@@ -339,6 +340,7 @@ async function main() {
   const overhead = new Overhead(dm, players, gui); // each Humanoid's name and health over its Head (runtime/overhead.js)
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
+  const messages = new Messages(dm, gui.root); // Message and Hint (deprecated, still shown: runtime/messages.js)
   const partTouches = new PartTouches(dm, world); // Touched / TouchEnded between parts (runtime/touches.js; the character's are humevents')
   const collisionSummaries = new CollisionSummaries(dm, world, partTouches); // BasePart:BindToCollisionSummaries
   const vehicleHud = new VehicleHud(dm, players, gui.root); // VehicleSeat.HeadsUpDisplay's speed bar (runtime/vehiclehud.js)
@@ -375,7 +377,10 @@ async function main() {
   addEventListener('resize', guiService);
   dm.watch((inst, key) => {
     if (key === 'CoreGui' || key === 'CoreSettings') guiService();
-    if (inst && inst.ClassName === 'GuiService' && key === 'TouchControlsEnabled') controls.setTouchEnabled(inst.props.TouchControlsEnabled !== false);
+    if (inst && ((inst.ClassName === 'GuiService' && key === 'TouchControlsEnabled') || (inst.ClassName === 'UserInputService' && key === 'ModalEnabled'))) { // (ModalEnabled: the deprecated switch)
+      const gs = dm.services.GuiService, uis = dm.services.UserInputService;
+      controls.setTouchEnabled(!(gs && gs.props.TouchControlsEnabled === false) && !(uis && uis.props.ModalEnabled));
+    }
   });
   dm.watch((inst, key) => { if (key === 'CoreSettings') { menu.button.style.display = dm.coreSettings.TopbarEnabled === false ? 'none' : ''; menu.setResetEnabled(dm.coreSettings.ResetEnabled !== false); } });
   // The menu's Reset Character (ResetCharacter.lua's onResetFunction): ResetButtonCallback true sets the Humanoid's Health
@@ -475,6 +480,7 @@ async function main() {
     chat.update(dt);
     mic.update();
     notifications.update(dt);
+    messages.update();
     vehicleHud.update();
     surfaces.update();
     constraintDrawing.update();
@@ -523,7 +529,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, messages, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

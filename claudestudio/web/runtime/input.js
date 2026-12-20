@@ -165,6 +165,7 @@ export class Input {
       this.fireInput('InputBegan', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputBegan', [o]); // (OURS: a key goes to the GuiObjects under the mouse)
       if (kc === 'Space' && !processed) this.fireSvc('JumpRequest', []);
+      if (!processed) this.mouseKey('KeyDown', kc);
       if ((kc === 'LeftShift' || kc === 'RightShift') && !processed) this.lockPress = { kc, frames: 0 }; // (Shift-lock: decided in update)
     } else {
       const o = this.keys.get(kc);
@@ -173,7 +174,15 @@ export class Input {
       this.set(o, { UserInputState: 'End' });
       this.fireInput('InputEnded', o, processed);
       if (!this.controls.isTouch) this.fireGui(this.guiAt(...this.mouseAt()), 'InputEnded', [o]);
+      if (!processed) this.mouseKey('KeyUp', kc);
     }
+  }
+  // The deprecated Mouse.KeyDown/KeyUp(key): the key as one character, its KeyCode's value's low byte, so a letter is
+  // itself in lower case, Return "\r", and the keys past 255 fold down as Roblox's did (LeftShift 304 is "0", Up 273
+  // is "\17"; the docs: "Some keys generate the same string as other keys"). Not while typing in a TextBox.
+  mouseKey(ev, kc) {
+    const pl = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer, m = pl && pl.mouse;
+    if (m) this.dm.fire(m, ev, [String.fromCharCode(ENUMS.KeyCode[kc] % 256)]);
   }
   pointer(e, phase) {
     if (this.late('pointer', e, phase)) return;

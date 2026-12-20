@@ -12,6 +12,7 @@ import './terrain/mesher.js'; // (its meshes serve workspace:Raycast against Ter
 import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
 import { Font, fontFromEnum, enumFromFont, familyInfo, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
 import { Assemblies, isJoint } from './assembly.js';
+import { ROBLOX_SERVICES } from './servicenames.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
@@ -269,6 +270,8 @@ export const ENUMS = {
   FillDirection: { Horizontal: 0, Vertical: 1 }, HorizontalAlignment: { Center: 0, Left: 1, Right: 2 }, VerticalAlignment: { Center: 0, Top: 1, Bottom: 2 },
   FieldOfViewMode: { Vertical: 0, Diagonal: 1, MaxAxis: 2 }, ProjectionType: { Perspective: 0, Orthographic: 1 }, ContentSourceType: { None: 0, Uri: 1, Object: 2, Opaque: 3 }, DragDetectorDragStyle: { TranslateLine: 0, TranslatePlane: 1, TranslatePlaneOrLine: 2, TranslateLineOrPlane: 3, TranslateViewPlane: 4, RotateAxis: 5, RotateTrackball: 6, Scriptable: 7, BestForDevice: 8 }, DragDetectorResponseStyle: { Geometric: 0, Physical: 1, Custom: 2 }, DragDetectorPermissionPolicy: { Nobody: 0, Everybody: 1, Scriptable: 2 }, OrthographicMode: { Vertical: 0, Horizontal: 1, Diagonal: 2, MaxAxis: 3 },   BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 }, LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 }, StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 }, ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 }, UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
+  BodyPart: { Head: 0, Torso: 1, LeftArm: 2, RightArm: 3, LeftLeg: 4, RightLeg: 5 }, // (CharacterMesh.BodyPart)
+  FormFactor: { Symmetric: 0, Brick: 1, Plate: 2, Custom: 3 }, // (deprecated: FormFactorPart.FormFactor)
   SortOrder: { Name: 0, Custom: 1, LayoutOrder: 2 }, ZIndexBehavior: { Global: 0, Sibling: 1 }, ApplyStrokeMode: { Contextual: 0, Border: 1 }, ApplyShadowMode: { Shape: 0, Text: 1 },
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 }, AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 }, DominantAxis: { Width: 0, Height: 1 },
   TextTruncate: { None: 0, AtEnd: 1, SplitWord: 2 },
@@ -521,7 +524,11 @@ defineClass('Debris', 'Instance', {
 // name, the method throws". ServiceAdded fires as a service is made (dm.service). BindToClose (luau/lib_callbacks.h):
 // the bound functions run, "in parallel", with an Enum.CloseReason when the session ends (dm.close: the page going away);
 // Close fires then too. OURS: a closing page can't wait 30 seconds, so a bound function gets until its first yield.
-const serviceName = (method, name) => { if (!CLASSES[name] || !CLASSES[name].service) throw new Error(`${method}: '${name}' is not a valid Service name`); return name; };
+const serviceName = (method, name) => {
+  if (typeof name === 'string' && !CLASSES[name] && ROBLOX_SERVICES.has(name)) defineClass(name, 'Instance', { creatable: false, service: true }); // (a real service we have nothing for: bare)
+  if (!CLASSES[name] || !CLASSES[name].service) throw new Error(`'${name}' is not a valid Service name`); // (Roblox's message names no method)
+  return name;
+};
 // Roblox's abstract classes between Instance and the ones scripts meet (the API dump's class tree), so IsA answers as
 // Roblox's: ServiceProvider, WorldRoot (a Model: after Model, below), PVInstance (Model, BasePart, Camera), BasePlayerGui,
 // GuiBase, GuiLabel, SurfaceGuiBase, UIBase, UIConstraint, FormFactorPart, FaceInstance, CharacterAppearance,
@@ -538,7 +545,7 @@ defineClass('DataModel', 'ServiceProvider', {
   creatable: false,
   props: { PlaceId: ['number', 0], GameId: ['number', 0], JobId: ['string', ''], PlaceVersion: ['number', 0], CreatorId: ['number', 0], CreatorType: ['Enum.CreatorType', 'User'], PrivateServerId: ['string', ''], PrivateServerOwnerId: ['number', 0] },
   methods: {
-    GetService(self, name) { return [self.dm.service(name)]; },
+    GetService(self, name) { return [self.dm.service(serviceName('GetService', name))]; },
     FindService(self, name) { return [self.dm.services[serviceName('FindService', name)] || null]; },
     IsLoaded() { return [true]; },
     BindToClose() { return []; }, // (luau/lib_callbacks.h)
@@ -1680,7 +1687,8 @@ function guiObjectsAt(self, x, y, within) {
 // ScreenOrientation (the one asked for; a new player's is StarterGui's) and CurrentScreenOrientation (the one shown):
 // runtime/orientation.js.
 defineClass('PlayerGui', 'BasePlayerGui', { creatable: false, props: { ScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeSensor'], CurrentScreenOrientation: ['Enum.ScreenOrientation', 'LandscapeRight'] }, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } });
-for (const name of ['Backpack', 'PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
+defineClass('Backpack', 'Instance', {}); // (Instance.new makes one, as Roblox's API dump allows)
+for (const name of ['PlayerScripts', 'StarterPlayerScripts', 'StarterCharacterScripts'])
   defineClass(name, 'Instance', { creatable: false });
 // Pivots: a part's pivot is its CFrame (PivotOffset isn't modelled). A model's
 // is its PrimaryPart's CFrame, else the centre of its parts' bounding box
@@ -3016,6 +3024,13 @@ defineClass('BodyShape', 'Instance', { props: Object.fromEntries(SHAPE_PROPS.map
 defineClass('JointInstance', 'Instance', { creatable: false, props: { Part0: ['Instance', null], Part1: ['Instance', null], C0: ['CFrame'], C1: ['CFrame'], Enabled: ['bool', true], Active: ['bool', false] } });
 defineClass('Weld', 'JointInstance', {});
 defineClass('Snap', 'JointInstance', {});
+// The old surface joints (deprecated, still loaded and made): ManualWeld "functions identically to Weld"; Glue "can break
+// when enough force is applied" and ManualGlue "functions identically to the Glue class" (OURS: neither breaks; both
+// hold as a Weld does: web/assembly.js). Glue's F0-F3 (its faces) are kept.
+defineClass('ManualSurfaceJointInstance', 'JointInstance', { creatable: false });
+defineClass('ManualWeld', 'ManualSurfaceJointInstance', {});
+defineClass('ManualGlue', 'ManualSurfaceJointInstance', {});
+defineClass('Glue', 'JointInstance', { props: { F0: ['Vector3', [0, 0, 0]], F1: ['Vector3', [0, 0, 0]], F2: ['Vector3', [0, 0, 0]], F3: ['Vector3', [0, 0, 0]] } });
 defineClass('Motor', 'JointInstance', { props: { CurrentAngle: ['number', 0], DesiredAngle: ['number', 0], MaxVelocity: ['number', 0] },
   methods: { SetDesiredAngle(self, a) { self.dm.set(self, 'DesiredAngle', +a || 0); return []; } } }); // "Sets DesiredAngle" (classes/Motor.yaml)
 defineClass('Motor6D', 'Motor', { props: { Transform: ['CFrame'], ChildName: ['string', ''] } });
@@ -4284,7 +4299,19 @@ function computeInto(path, start, finish) {
   dm.set(path, 'Status', r.status);
 }
 const GRIP_VIEWS = new Set(['Grip', 'GripPos', 'GripRight', 'GripUp', 'GripForward']);
-const typeName = v => v === null || v === undefined ? 'nil' : v instanceof V3 ? 'Vector3' : typeof v;
+// A value's name as Luau's typeof gives it (Roblox's errors name the type they got this way).
+const typeName = v => {
+  if (v === null || v === undefined) return 'nil';
+  if (typeof v !== 'object') return typeof v;
+  if (v instanceof Instance) return 'Instance';
+  if (v instanceof LuaTable) return 'table';
+  if (v instanceof LuauFunction) return 'function';
+  for (const [C, n] of TYPE_NAMES) if (v instanceof C) return n;
+  return 'userdata';
+};
+const TYPE_NAMES = [[V3, 'Vector3'], [V2, 'Vector2'], [C3, 'Color3'], [CF, 'CFrame'], [UDim2, 'UDim2'], [UDim, 'UDim'], [EnumItem, 'EnumItem'], [BrickColor, 'BrickColor'],
+  [Font, 'Font'], [NumberRange, 'NumberRange'], [NumberSequence, 'NumberSequence'], [ColorSequence, 'ColorSequence'], [PhysicalProperties, 'PhysicalProperties'],
+  [Rect, 'Rect'], [AxesV, 'Axes'], [FacesV, 'Faces'], [DateTimeV, 'DateTime'], [RayV, 'Ray'], [ContentV, 'Content'], [TweenInfo, 'TweenInfo'], [BufferV, 'buffer']];
 defineClass('PathfindingService', 'Instance', {
   creatable: false, service: true,
   methods: {
@@ -4670,6 +4697,17 @@ defineClass('ValueBase', 'Instance', { creatable: false });
 defineClass('BoolValue', 'ValueBase', { props: { Value: ['bool', false] } });
 defineClass('NumberValue', 'ValueBase', { props: { Value: ['number', 0] } });
 defineClass('IntValue', 'ValueBase', { props: { Value: ['number', 0] } });
+// IntConstrainedValue / DoubleConstrainedValue (deprecated): a Value that "can never be less than MinValue and can never
+// be more than MaxValue" (DataModel.set clamps it, and again when either bound moves); ConstrainedValue is the Value's
+// old name. Defaults: the API dump's (0 to 10, and 0 to 1). OURS: an IntConstrainedValue's Value isn't rounded (nor is IntValue's).
+defineClass('IntConstrainedValue', 'ValueBase', { props: { Value: ['number', 0], MinValue: ['number', 0], MaxValue: ['number', 10] }, aliases: { ConstrainedValue: 'Value', value: 'Value' } });
+defineClass('DoubleConstrainedValue', 'ValueBase', { props: { Value: ['number', 0], MinValue: ['number', 0], MaxValue: ['number', 1] }, aliases: { ConstrainedValue: 'Value', value: 'Value' } });
+// Message and Hint (deprecated, still shown): a Message "fills the entire screen with a semi-transparent ... background,
+// with centered text"; a Hint is "a small ... bar at the very top of the screen with text". runtime/messages.js draws them.
+defineClass('Message', 'Instance', { props: { Text: ['string', ''] } });
+defineClass('Hint', 'Message', {});
+// CharacterMesh (an R6 body part's mesh and textures): kept, OURS: not drawn (its MeshId is a Roblox asset).
+defineClass('CharacterMesh', 'Instance', { props: { BaseTextureId: ['number', 0], BodyPart: ['Enum.BodyPart', 'Head'], MeshId: ['number', 0], OverlayTextureId: ['number', 0] } });
 defineClass('StringValue', 'ValueBase', { props: { Value: ['string', ''] } });
 defineClass('ObjectValue', 'ValueBase', { props: { Value: ['Instance', null] } });
 defineClass('Vector3Value', 'ValueBase', { props: { Value: ['Vector3', [0, 0, 0]] } });
@@ -6823,6 +6861,10 @@ export class DataModel {
     }
     if (inst.ClassName === 'Player' && (key === 'Team' || key === 'TeamColor' || key === 'Neutral')) return this.setTeam(inst, key, value);
     if (inst.ClassName === 'Sound' && key === 'Playing') return this.soundState(inst, !!value);
+    if ((inst.ClassName === 'IntConstrainedValue' || inst.ClassName === 'DoubleConstrainedValue') && typeof value === 'number') { // (kept within MinValue and MaxValue)
+      const P = inst.props;
+      if (key === 'Value') value = Math.min(P.MaxValue, Math.max(P.MinValue, value));
+    }
     if (inst.ClassName === 'VideoFrame' && key === 'Playing' && !!value !== !!inst.props.Playing) this.fire(inst, value ? 'Played' : 'Paused', [inst.props.Video]); // (Play, Pause or a script setting Playing)
     if (inst.ClassName === 'Sound' && key === 'TimePosition') inst.startAt = value; // (Play starts from the last TimePosition a script set)
     // A new Asset isn't ready until it has loaded (runtime/audiograph.js): the old one's buffer, IsReady and TimeLength go.
@@ -6937,6 +6979,7 @@ export class DataModel {
     else this.fire(inst, 'Changed', [key]);
     if ((key === 'Text' || key === 'RichText') && 'ContentText' in inst.props) this.syncContentText(inst);
     if (inst.ClassName === 'Wire' && key !== 'Name') this.rewire();
+    if ((key === 'MinValue' || key === 'MaxValue') && (inst.ClassName === 'IntConstrainedValue' || inst.ClassName === 'DoubleConstrainedValue')) this.set(inst, 'Value', inst.props.Value); // (re-clamped)
   }
   syncContentText(inst) {
     const ct = contentText(inst.props.Text, inst.props.RichText);
@@ -6981,6 +7024,10 @@ export class DataModel {
     if (cv) { const o = inst.contentObj && inst.contentObj[key]; inst.props[key] = o && !inst.props[cv] && !o.destroyed ? new ContentV('Object', null, o) : ContentV.fromString(inst.props[cv]); }
     if (inst.ClassName === 'PlayerMouse' && (key === 'Hit' || key === 'Target' || key === 'TargetSurface' || key === 'Origin')) { if (this.hooks.mouseRead) this.hooks.mouseRead(inst); return; }
     if (ASSEMBLY_READS.has(key)) this.assemblies.flush();
+    if (inst.ClassName === 'Players' && key === 'NumPlayers') inst.props.NumPlayers = inst.children.filter(p => p.ClassName === 'Player').length;
+    if (key === 'CollisionGroupId' && isA(inst.ClassName, 'BasePart')) inst.props.CollisionGroupId = this.groups.names.indexOf(String(inst.props.CollisionGroup));
+    if (inst.ClassName === 'GuiService' && key === 'IsModalDialog') inst.props.IsModalDialog = !!inst.props.MenuIsOpen;
+    if (inst.ClassName === 'GuiService' && key === 'IsWindows') inst.props.IsWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform || navigator.userAgent || '');
     if (inst.ClassName === 'InputActionLabel' && (key === 'ResolvedText' || key === 'ResolvedImageContent')) {
       const R = resolveActionLabel(inst);
       inst.props.ResolvedText = R.mode === 'text' ? R.text : ''; inst.props.ResolvedImageContent = R.mode === 'image' ? R.content : new ContentV();
@@ -7124,7 +7171,7 @@ export class DataModel {
     if (tr.fade === 0) tr.weight = tr.target;
     tr.props.Speed = +speed; tr.props.IsPlaying = true; tr.props.WeightTarget = tr.target; tr.props.TimePosition = tr.time; tr.lastTime = tr.time;
     this.fire(a, 'AnimationPlayed', [tr]);
-    if (a.parent && a.parent.ClassName === 'AnimationController') this.fire(a.parent, 'AnimationPlayed', [tr]);
+    if (a.parent && (a.parent.ClassName === 'AnimationController' || a.parent.ClassName === 'Humanoid')) this.fire(a.parent, 'AnimationPlayed', [tr]); // (Humanoid's: deprecated)
   }
   stopTrack(tr, fade) { stopTrack(tr, +fade, this.trackOps()); }
   trackOps() { return { fire: (i, e, a) => this.fire(i, e, a), set: (i, k, v) => { i.props[k] = v; if (k === 'TimePosition') i.lastTime = v; } }; }
@@ -7693,7 +7740,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -7728,6 +7775,8 @@ function paramsOf(fn) {
 export function allClasses() { return Object.values(CLASSES).map(c => ({ name: c.name, base: c.base, creatable: c.creatable, service: c.service })); }
 /** Service classes (game:GetService's names), by name. */
 export function serviceClasses() { return Object.values(CLASSES).filter(c => c.service).map(c => c.name).sort(); }
+/** A class's own deprecated names (defineClass aliases, `deprecated(...)`): [alias, the member it names]. */
+export function aliasesOf(cls) { const c = CLASSES[cls]; return c ? Object.entries(c.aliases) : []; }
 export function classInfo(cls) { const c = CLASSES[cls]; return c ? { creatable: c.creatable, service: c.service, base: c.base } : null; }
 // Members only Studio (and the editor here) may touch: PluginSecurity in Roblox's API dump. A script that reads or writes
 // one gets Roblox's kind of error (UNSURE: its exact words).
@@ -7742,6 +7791,207 @@ function readOnly(cls, key) { for (let c = CLASSES[cls]; c; c = CLASSES[c.base])
 // ------------------------------------------------------------------ the Luau-facing host
 // Converts between JS values and the {t, n, s, v} channel.
 // Deprecated names Roblox still accepts.
+// Roblox's deprecated members that still work (the API dump's Deprecated tag): old scripts and free models use them.
+// Most are another member's old name; the rest do what Roblox's docs said (creator-docs' class pages before those
+// entries were taken out). `node tools/api-gaps.mjs <dump> --deprecated` lists the ones still missing.
+function deprecated(cls, { aliases = {}, methods = {}, props = {}, events = [] }) {
+  const c = CLASSES[cls];
+  Object.assign(c.aliases, aliases); Object.assign(c.methods, methods); Object.assign(c.props, props); c.events.push(...events);
+}
+// Instance:Remove "sets the object's Parent to nil, and does the same for all its descendants" (nothing is locked:
+// unlike Destroy, the object can be put back).
+deprecated('Instance', {
+  aliases: { remove: 'Remove', clone: 'Clone', destroy: 'Destroy', findFirstChild: 'FindFirstChild', getChildren: 'GetChildren', children: 'GetChildren', isDescendantOf: 'IsDescendantOf', isA: 'IsA', childAdded: 'ChildAdded', className: 'ClassName' },
+  methods: { Remove(self) { const rm = i => { if (i.parent) self.dm.setParent(i, null); for (const c of i.children.slice()) rm(c); }; rm(self); return []; } },
+});
+// BreakJoints: destroys the Welds and other JointInstances (surface joints among them) and WeldConstraints holding the
+// part (UNSURE: BasePart's page names JointInstances only; Model's adds WeldConstraints). A character's Neck going
+// kills its Humanoid (RequiresNeck, runtime/players.js). GetRenderCFrame "used to be relevant when ... interpolation
+// ... was internal. The interpolation is now applied to the CFrame directly": the CFrame.
+function breakJoints(dm, parts) {
+  const roots = new Set([...parts].map(p => { let r = p; while (r.parent) r = r.parent; return r; })), doomed = [];
+  const walk = i => { for (const c of i.children) { if ((isA(c.ClassName, 'JointInstance') || c.ClassName === 'WeldConstraint') && (parts.has(c.props.Part0) || parts.has(c.props.Part1))) doomed.push(c); walk(c); } };
+  roots.forEach(walk);
+  for (const j of doomed) if (!j.destroyed) dm.destroy(j);
+}
+// MakeJoints (BasePart's and Model's): each face of the part(s) that touches another part's face flat ("planar
+// touching surfaces": opposite normals, the same plane, overlapping) is joined by their two SurfaceTypes: Weld with
+// anything (a Weld), else Glue (a Glue), else Studs, Inlet and Universal with one of the other two (a Snap); Smooth
+// makes none. Hinge and Motor would make Rotate and RotateV joints: OURS, not made (those classic motors aren't modelled
+// yet). Only for parts in the Workspace ("doesn't work if the Part is not a descendant of Workspace"). The joint's
+// frames meet at the middle of the contact, so nothing moves; it goes in Part0 (UNSURE: where Roblox puts it), and
+// parts already joined are left alone. OURS: every part is treated as its box (a wedge's slope as a box face).
+const FACE_AXES = [['Right', 0, 1], ['Left', 0, -1], ['Top', 1, 1], ['Bottom', 1, -1], ['Back', 2, 1], ['Front', 2, -1]];
+const SNAPS = new Set(['Studs', 'Inlet', 'Universal']);
+function surfaceJoint(a, b) {
+  if (a === 'Weld' || b === 'Weld') return 'Weld';
+  if (a === 'Glue' || b === 'Glue') return 'Glue';
+  if (SNAPS.has(a) && SNAPS.has(b) && a !== b) return 'Snap';
+  return null;
+}
+// A face of a part in world space: its centre, normal, two in-plane axes and half extents.
+function partFace(p, [face, axis, sign]) {
+  const m = p.props.CFrame.m, S = p.props.Size, h = [S.x / 2, S.y / 2, S.z / 2];
+  const col = i => [m[3 + i], m[6 + i], m[9 + i]];
+  const n = col(axis).map(v => v * sign), [u, w] = [0, 1, 2].filter(i => i !== axis);
+  return { face, n, c: [m[0] + n[0] * h[axis], m[1] + n[1] * h[axis], m[2] + n[2] * h[axis]], axes: [col(u), col(w)], half: [h[u], h[w]] };
+}
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// Do two faces touch flat? Opposite normals, the same plane, and their rectangles overlapping (a separating-axis test in the plane).
+function facesTouch(f, g) {
+  if (dot3(f.n, g.n) > -0.999) return false;
+  const d = [g.c[0] - f.c[0], g.c[1] - f.c[1], g.c[2] - f.c[2]];
+  if (Math.abs(dot3(d, f.n)) > 0.01) return false;
+  for (const ax of [...f.axes, ...g.axes]) {
+    const rf = f.half[0] * Math.abs(dot3(f.axes[0], ax)) + f.half[1] * Math.abs(dot3(f.axes[1], ax));
+    const rg = g.half[0] * Math.abs(dot3(g.axes[0], ax)) + g.half[1] * Math.abs(dot3(g.axes[1], ax));
+    if (Math.abs(dot3(d, ax)) >= rf + rg - 1e-3) return false;
+  }
+  return true;
+}
+function makeJoints(dm, parts) {
+  const ws = dm.workspace, inWs = parts.filter(p => p.props.CFrame && isDescendant(p, ws));
+  if (!inWs.length) return;
+  const all = []; const walk = i => i.children.forEach(c => { if (isA(c.ClassName, 'BasePart') && c.ClassName !== 'Terrain' && c.props.CFrame) all.push(c); walk(c); }); walk(ws);
+  const joined = new Set(); const jwalk = i => i.children.forEach(c => { if (isA(c.ClassName, 'JointInstance') || c.ClassName === 'WeldConstraint') { const [x, y] = [c.props.Part0, c.props.Part1]; if (x && y) { joined.add(x.handle + ':' + y.handle); joined.add(y.handle + ':' + x.handle); } } jwalk(c); }); jwalk(ws);
+  const boxes = new Map(all.map(p => [p, worldBox([p])]));
+  const near = (a, b) => { const A = boxes.get(a), B = boxes.get(b); return A && B && [0, 1, 2].every(k => A.lo[k] <= B.hi[k] + 0.02 && B.lo[k] <= A.hi[k] + 0.02); };
+  for (const a of inWs) for (const b of all) {
+    if (a === b || joined.has(a.handle + ':' + b.handle) || !near(a, b)) continue;
+    let made = false;
+    for (const fa of FACE_AXES) {
+      const ta = enumName(a.props[fa[0] + 'Surface']);
+      if (ta === 'Smooth' || ta === 'SmoothNoOutlines') continue;
+      const f = partFace(a, fa);
+      for (const fb of FACE_AXES) {
+        const kind = surfaceJoint(ta, enumName(b.props[fb[0] + 'Surface']));
+        const g = kind && partFace(b, fb);
+        if (!g || !facesTouch(f, g)) continue;
+        const j = new Instance(dm, kind), mid = a.props.CFrame.withPosition((f.c[0] + g.c[0]) / 2, (f.c[1] + g.c[1]) / 2, (f.c[2] + g.c[2]) / 2);
+        j.props.Part0 = a; j.props.Part1 = b; j.props.C0 = a.props.CFrame.inverse().mul(mid); j.props.C1 = b.props.CFrame.inverse().mul(mid);
+        dm.setParent(j, a);
+        joined.add(a.handle + ':' + b.handle); joined.add(b.handle + ':' + a.handle); made = true;
+        break;
+      }
+      if (made) break;
+    }
+  }
+}
+deprecated('BasePart', { aliases: { makeJoints: 'MakeJoints' }, methods: { MakeJoints(self) { makeJoints(self.dm, [self]); return []; } } });
+deprecated('Model', { aliases: { makeJoints: 'MakeJoints' }, methods: { MakeJoints(self) { makeJoints(self.dm, partsOf(self)); return []; } } });
+deprecated('BasePart', {
+  aliases: { brickColor: 'BrickColor', breakJoints: 'BreakJoints', getMass: 'GetMass', resize: 'Resize', StoppedTouching: 'TouchEnded', LocalSimulationTouched: 'Touched' },
+  methods: {
+    BreakJoints(self) { breakJoints(self.dm, new Set([self])); return []; },
+    GetRenderCFrame(self) { return [self.props.CFrame]; },
+  },
+});
+// GetPrimaryPartCFrame is "Model.PrimaryPart.CFrame"; SetPrimaryPartCFrame sets it and moves the other parts with it,
+// keeping their offsets; both "throw an error if no primary part exists". GetModelCFrame "historically returned the
+// CFrame of a central position in the model": GetBoundingBox's (OURS). GetModelSize: GetExtentsSize. move, moveTo: MoveTo.
+const primaryOf = (m, method) => {
+  const pp = m.props.PrimaryPart;
+  if (!pp || pp.destroyed || !isDescendant(pp, m)) throw new Error(`Model:${method}() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.`);
+  return pp;
+};
+deprecated('Model', {
+  aliases: { breakJoints: 'BreakJoints', move: 'MoveTo', moveTo: 'MoveTo', GetModelSize: 'GetExtentsSize' },
+  methods: {
+    GetPrimaryPartCFrame(self) { return [primaryOf(self, 'GetPrimaryPartCFrame').props.CFrame]; },
+    SetPrimaryPartCFrame(self, cf) {
+      if (!(cf instanceof CF)) throw new Error('Unable to cast value to CFrame');
+      const delta = cf.mul(primaryOf(self, 'SetPrimaryPartCFrame').props.CFrame.inverse());
+      const targets = partsOf(self).map(p => [p, delta.mul(p.props.CFrame)]); // (every target first, as PivotTo)
+      for (const [p, t] of targets) self.dm.set(p, 'CFrame', t);
+      if (self.pivotSet) self.props.WorldPivot = delta.mul(self.props.WorldPivot);
+      return [];
+    },
+    GetModelCFrame(self) { return [modelBox(self).cf]; },
+    BreakJoints(self) { breakJoints(self.dm, new Set(partsOf(self))); return []; },
+  },
+});
+// Humanoid: GetPlayingAnimationTracks and AnimationPlayed are its Animator's (the Humanoid's own fire with them, DataModel.playTrack).
+deprecated('Humanoid', {
+  aliases: { maxHealth: 'MaxHealth', takeDamage: 'TakeDamage', loadAnimation: 'LoadAnimation', ApplyDescriptionReset: 'ApplyDescription', PlayEmote: 'PlayEmoteAsync' },
+  methods: { GetPlayingAnimationTracks(self) { const a = self.children.find(c => c.ClassName === 'Animator'); return [a ? (a.tracks || []).filter(t => t.playing) : []]; } },
+  events: ['AnimationPlayed'],
+});
+// Players.NumPlayers: "the number of people in the server", read only (worked out when read: DataModel.readout).
+deprecated('Players', { aliases: { getPlayers: 'GetPlayers', players: 'GetPlayers', playerFromCharacter: 'GetPlayerFromCharacter' }, props: { NumPlayers: ['number', 0] } });
+// Sound: Pitch is PlaybackSpeed's old name, MaxDistance RollOffMaxDistance's, MinDistance and EmitterSize RollOffMinDistance's.
+deprecated('Sound', { aliases: { play: 'Play', stop: 'Stop', pause: 'Pause', isPlaying: 'IsPlaying', Pitch: 'PlaybackSpeed', MaxDistance: 'RollOffMaxDistance', MinDistance: 'RollOffMinDistance', EmitterSize: 'RollOffMinDistance' } });
+// Debris.MaxItems: "restricted and will error if set. The value is hardcoded to 1,000 items" (AddItem's limit).
+deprecated('Debris', { aliases: { addItem: 'AddItem' }, props: { MaxItems: ['number', 1000] } });
+deprecated('ValueBase', { aliases: { changed: 'Changed' } });
+deprecated('ClickDetector', { aliases: { mouseClick: 'MouseClick' } });
+// Mouse.KeyDown/KeyUp(key): runtime/input.js fires them with the key's character.
+deprecated('Mouse', { aliases: { keyDown: 'KeyDown' }, events: ['KeyDown', 'KeyUp'] });
+// Lighting.Outlines (OURS: default off, as new places have it; nothing draws outlines here) and ShadowColor ("doesn't do
+// anything"; Roblox's default 178, 178, 183): kept for scripts that set them.
+deprecated('Lighting', { aliases: { getMinutesAfterMidnight: 'GetMinutesAfterMidnight', setMinutesAfterMidnight: 'SetMinutesAfterMidnight' }, props: { Outlines: ['bool', false], ShadowColor: ['Color3', [178 / 255, 178 / 255, 183 / 255]] } });
+deprecated('DataModel', { aliases: { lighting: 'Lighting', workspace: 'Workspace' } }); // (the services, as children of game)
+// WorldRoot's ray and Region3 queries before Raycast and GetPartBoundsInBox: written in Luau (luau/lib_raycast.h), on their geometry.
+deprecated('WorldRoot', { aliases: { findPartOnRay: 'FindPartOnRay', findPartsInRegion3: 'FindPartsInRegion3' }, methods: Object.fromEntries(['FindPartOnRay', 'FindPartOnRayWithIgnoreList', 'FindPartOnRayWithWhitelist', 'FindPartsInRegion3', 'FindPartsInRegion3WithIgnoreList', 'FindPartsInRegion3WithWhiteList', 'IsRegion3Empty', 'IsRegion3EmptyWithIgnoreList'].map(k => [k, () => []])) });
+// FormFactor "used to specify a grid constraint of the part's size. No longer does anything" (UNSURE: the default; Custom
+// is how every part behaves now). CollisionGroupId: the CollisionGroup's ID (its place in PhysicsService's list),
+// "-1" for a group that has been unregistered; set, the part joins the group with that ID (OURS: an ID with no group
+// changes nothing; Roblox's "invalid IDs are clamped"). OutfitChanged ("fired if the part's appearance is affected by
+// the Shirt class") never fires here.
+deprecated('FormFactorPart', { props: { FormFactor: ['Enum.FormFactor', 'Custom'] } });
+deprecated('BasePart', { props: { CollisionGroupId: ['number', 0] }, events: ['OutfitChanged'] });
+// UserInputService.ModalEnabled hides the touch controls ("character controls are hidden on TouchEnabled devices"):
+// GuiService.TouchControlsEnabled's older, inverted switch (web/play.js shows the controls while both allow them).
+deprecated('UserInputService', { props: { ModalEnabled: ['bool', false] } });
+// GuiService.IsModalDialog: "whether a modal dialog is visible, such as the game menu" (MenuIsOpen, OURS: purchase
+// prompts not counted); IsWindows: the browser says it runs on Windows. Both worked out when read.
+deprecated('GuiService', { props: { IsModalDialog: ['bool', false], IsWindows: ['bool', false] } });
+// StarterGui.ResetPlayerGuiOnSpawn: off, a respawn leaves the PlayerGui as it is (runtime/players.js; the first spawn fills it).
+deprecated('StarterGui', { props: { ResetPlayerGuiOnSpawn: ['bool', true] } });
+// The pathfinding before CreatePath: ComputeRawPathAsync / ComputeSmoothPathAsync(start, finish, maxDistance) return a
+// computed Path, erroring when "MaxDistance is too large" (over 512). OURS: both are the navigation grid's path, so the
+// smooth one is no smoother. EmptyCutoff "is unused" (the API dump's default, 0).
+const legacyPath = (self, start, finish, max, name) => {
+  if (!(start instanceof V3) || !(finish instanceof V3)) throw new Error(`${name}: start and finish must be Vector3s`);
+  if (+max > 512) throw new Error('MaxDistance is too large');
+  const p = newPath(self.dm, { ...AGENT }); computeInto(p, start, finish); return self.dm.defer(self, [p]);
+};
+deprecated('PathfindingService', {
+  props: { EmptyCutoff: ['number', 0] },
+  methods: {
+    ComputeRawPathAsync(self, a, b, max) { return legacyPath(self, a, b, max, 'ComputeRawPathAsync'); },
+    ComputeSmoothPathAsync(self, a, b, max) { return legacyPath(self, a, b, max, 'ComputeSmoothPathAsync'); },
+  },
+});
+// Teams:RebalanceTeams "does not work correctly and should not be used": OURS, it does nothing.
+deprecated('Teams', { methods: { RebalanceTeams() { return []; } } });
+// UIGridStyleLayout:ApplyLayout "forces sibling UI elements to be re-laid out": the layout is marked changed.
+deprecated('UIGridStyleLayout', { methods: { ApplyLayout(self) { self.dm.notify(self, 'SortOrder'); return []; } } });
+deprecated('Camera', { aliases: { focus: 'Focus' } });
+deprecated('Attachment', { methods: { GetAxis(self) { return [self.props.Axis]; }, GetSecondaryAxis(self) { return [self.props.SecondaryAxis]; } } });
+// ContentProvider:Preload "queues an asset to be downloaded": OURS, content loads when it's first used, so nothing to do.
+deprecated('ContentProvider', { methods: { Preload() { return []; } } });
+// Team.Score: "offers no additional functionality"; AutoColorCharacters: "no longer functional" (UNSURE: its default).
+deprecated('Team', { props: { Score: ['number', 0], AutoColorCharacters: ['bool', true] } });
+// PhysicsService's collision groups by ID (before RegisterCollisionGroup): an ID is the group's place in the list,
+// "Default" 0. CreateCollisionGroup registers and returns the ID; GetCollisionGroupId errors for a name that isn't one;
+// GetCollisionGroupName gives "" for an unused ID and errors outside 0-31; RemoveCollisionGroup errors for "Default"
+// and ignores a name that isn't one; SetPartCollisionGroup and CollisionGroupContainsPart error unless the part is a
+// BasePart and the group exists.
+const groupPart = (part, name, groups, method) => {
+  if (!(part instanceof Instance) || !isA(part.ClassName, 'BasePart')) throw new Error(`PhysicsService:${method}: part must be a BasePart`);
+  if (!groups.has(name)) throw new Error(`PhysicsService:${method}: collision group "${name}" does not exist`);
+};
+deprecated('PhysicsService', {
+  methods: {
+    CreateCollisionGroup(self, name) { self.dm.groups.register(name); return [self.dm.groups.names.indexOf(name)]; },
+    GetCollisionGroupId(self, name) { const i = self.dm.groups.names.indexOf(name); if (i < 0) throw new Error(`Collision group "${name}" does not exist`); return [i]; },
+    GetCollisionGroupName(self, id) { if (!(id >= 0 && id <= 31)) throw new Error('GetCollisionGroupName: the ID must be from 0 to 31'); return [self.dm.groups.names[Math.trunc(id)] || '']; },
+    GetCollisionGroups(self) { return [self.dm.groups.list()]; },
+    RemoveCollisionGroup(self, name) { if (name === 'Default') throw new Error('Cannot remove the "Default" collision group'); if (self.dm.groups.has(name)) self.dm.groups.unregister(name); return []; },
+    SetPartCollisionGroup(self, part, name) { groupPart(part, name, self.dm.groups, 'SetPartCollisionGroup'); self.dm.set(part, 'CollisionGroup', name); return []; },
+    CollisionGroupContainsPart(self, name, part) { groupPart(part, name, self.dm.groups, 'CollisionGroupContainsPart'); return [part.props.CollisionGroup === name]; },
+  },
+});
 const ALIASES = { Velocity: 'AssemblyLinearVelocity', RotVelocity: 'AssemblyAngularVelocity', hit: 'Hit', target: 'Target' }; // (Mouse.hit and .target: deprecated lower-case names)
 // A member's own name: a class's deprecated alias (defineClass aliases: BodyVelocity.velocity), or one of ALIASES.
 function realKey(inst, key) {
@@ -7907,34 +8157,36 @@ export function makeHost(dm, log = console.log) {
         return;
       }
       if (hasCallback(inst.ClassName, key)) { // (the function itself stays in Luau: luau/lib_callbacks.h)
-        if (v !== null && !(v instanceof LuauFunction)) return host.err(`Unable to assign property ${key}. Function expected, got ${typeof v}`);
+        if (v !== null && !(v instanceof LuauFunction)) return host.err(`Unable to assign property ${key}. Function expected, got ${typeName(v)}`);
         if (v) (inst.callbacksSet || (inst.callbacksSet = new Set())).add(key); else if (inst.callbacksSet) inst.callbacksSet.delete(key);
         if (v && key === 'ProcessReceipt') dm.receiptsDue = true; // (unresolved receipts, to the new handler)
         return;
       }
+      if (key === 'ClassName') return host.err('Unable to assign property ClassName. Property is read only');
       const ty = typeOf(inst.ClassName, key);
       if (!ty) return host.err(`${key} is not a valid member of ${inst.ClassName} "${inst.Name}"`);
       if (v instanceof LuauFunction) return host.err(`Unable to assign property ${key}. ${ty} expected, got function`);
       if (readOnly(inst.ClassName, key)) return host.err(`Unable to assign property ${key}. Property is read only`);
       if (studioOnly(inst.ClassName, key, true)) return host.err(`The current thread cannot write '${key}' (lacking capability Plugin)`);
       const ok = { string: 'string', number: 'number', bool: 'boolean' }[ty];
-      if (ok && typeof v !== ok) return host.err(`Unable to assign property ${key}. ${ty} expected, got ${v === null ? 'nil' : typeof v}`);
-      if (ty === 'Vector3' && !(v instanceof V3)) return host.err(`Unable to assign property ${key}. Vector3 expected`);
-      if (ty === 'Color3' && !(v instanceof C3)) return host.err(`Unable to assign property ${key}. Color3 expected`);
+      if (ok && typeof v !== ok) return host.err(`Unable to assign property ${key}. ${ty} expected, got ${typeName(v)}`);
+      if (key === 'CollisionGroupId' && isA(inst.ClassName, 'BasePart')) { const n = dm.groups.names[Math.trunc(v)]; if (n !== undefined) dm.set(inst, 'CollisionGroup', n); return; } // (deprecated: the group by its ID)
+      if (ty === 'Vector3' && !(v instanceof V3)) return host.err(`Unable to assign property ${key}. Vector3 expected, got ${typeName(v)}`);
+      if (ty === 'Color3' && !(v instanceof C3)) return host.err(`Unable to assign property ${key}. Color3 expected, got ${typeName(v)}`);
       if (ty === 'BrickColor') { // as in Roblox, a script's BrickColor always sets a part's Color to its colour
-        if (!(v instanceof BrickColor)) return host.err(`Unable to assign property ${key}. BrickColor expected`);
+        if (!(v instanceof BrickColor)) return host.err(`Unable to assign property ${key}. BrickColor expected, got ${typeName(v)}`);
         if (key === 'BrickColor' && typeOf(inst.ClassName, 'Color') === 'Color3') return dm.set(inst, 'Color', v.color);
       }
-      if (ty === 'CFrame' && !(v instanceof CF)) return host.err(`Unable to assign property ${key}. CFrame expected`);
-      if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected`);
-      if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected`);
-      if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected`);
-      if (ty === 'Axes' && !(v instanceof AxesV)) return host.err(`Unable to assign property ${key}. Axes expected`);
-      if (ty === 'Faces' && !(v instanceof FacesV)) return host.err(`Unable to assign property ${key}. Faces expected`);
-      if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected`);
-      if (ty === 'Ray' && !(v instanceof RayV)) return host.err(`Unable to assign property ${key}. Ray expected`);
-      if (ty === 'Content' && !(v instanceof ContentV)) return host.err(`Unable to assign property ${key}. Content expected, got ${v === null ? 'nil' : typeof v}`);
-      for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected`);
+      if (ty === 'CFrame' && !(v instanceof CF)) return host.err(`Unable to assign property ${key}. CFrame expected, got ${typeName(v)}`);
+      if (ty === 'Font' && !(v instanceof Font)) return host.err(`Unable to assign property ${key}. Font expected, got ${typeName(v)}`);
+      if (ty === 'PhysicalProperties' && v !== null && !(v instanceof PhysicalProperties)) return host.err(`Unable to assign property ${key}. PhysicalProperties expected, got ${typeName(v)}`);
+      if (ty === 'Rect' && !(v instanceof Rect)) return host.err(`Unable to assign property ${key}. Rect expected, got ${typeName(v)}`);
+      if (ty === 'Axes' && !(v instanceof AxesV)) return host.err(`Unable to assign property ${key}. Axes expected, got ${typeName(v)}`);
+      if (ty === 'Faces' && !(v instanceof FacesV)) return host.err(`Unable to assign property ${key}. Faces expected, got ${typeName(v)}`);
+      if (ty === 'DateTime' && v !== null && !(v instanceof DateTimeV)) return host.err(`Unable to assign property ${key}. DateTime expected, got ${typeName(v)}`);
+      if (ty === 'Ray' && !(v instanceof RayV)) return host.err(`Unable to assign property ${key}. Ray expected, got ${typeName(v)}`);
+      if (ty === 'Content' && !(v instanceof ContentV)) return host.err(`Unable to assign property ${key}. Content expected, got ${typeName(v)}`);
+      for (const [name, C] of [['UDim2', UDim2], ['UDim', UDim], ['Vector2', V2], ['NumberRange', NumberRange], ['NumberSequence', NumberSequence], ['ColorSequence', ColorSequence]]) if (ty === name && !(v instanceof C)) return host.err(`Unable to assign property ${key}. ${name} expected, got ${typeName(v)}`);
       if (ty.startsWith('Enum.')) {
         // An EnumItem of this type, its name, or its number, as Roblox accepts.
         const type = ty.slice(5);
@@ -7942,7 +8194,7 @@ export function makeHost(dm, log = console.log) {
         if (!item) return host.err(`Unable to assign property ${key}. Invalid value ${v instanceof EnumItem ? 'Enum.' + v.type + '.' + v.name : JSON.stringify(v)} for enum ${type}`);
         return dm.set(inst, key, item.name);
       }
-      if (ty === 'Instance' && v !== null && !(v instanceof Instance)) return host.err(`Unable to assign property ${key}. Instance expected`);
+      if (ty === 'Instance' && v !== null && !(v instanceof Instance)) return host.err(`Unable to assign property ${key}. Instance expected, got ${typeName(v)}`);
       dm.set(inst, key, v);
     },
     call(h, method) {

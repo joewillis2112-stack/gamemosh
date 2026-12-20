@@ -153,6 +153,41 @@ function lib.GetPartsInPart(self, part, params)
 end
 lib.OverlapParams = OverlapParams
 
+-- The deprecated ray and Region3 queries (classes/WorldRoot.yaml, before those entries were taken out), over the same
+-- geometry. FindPartOnRay(ray, ignoreDescendantsInstance?, terrainCellsAreCubes?, ignoreWater?) and its IgnoreList and
+-- Whitelist forms return the part (or Terrain) hit, the point, the surface normal and the Material; nothing hit: nil,
+-- the ray's end, a zero normal and Air (UNSURE: the normal and Material on a miss). OURS: terrainCellsAreCubes changes
+-- nothing. FindPartsInRegion3(region, ignoreDescendantsInstance?, maxParts = 20) and its IgnoreList and WhiteList forms:
+-- the parts whose boxes meet the region (GetPartBoundsInBox's geometry), at most maxParts; IsRegion3Empty(region,
+-- ignore?) and IsRegion3EmptyWithIgnoreList: whether there are none. A nil in a list ends it ("instances after it will
+-- be disregarded"). CanCollide doesn't matter, CanQuery does, as for Raycast.
+local function oneOf(v) if v == nil then return {} end if typeof(v) ~= "Instance" then error("Unable to cast " .. typeof(v) .. " to Instance", 3) end return { v } end
+local function listOf(t) if t == nil then return {} end if type(t) ~= "table" then error("Unable to cast " .. typeof(t) .. " to Objects", 3) end local out = {} for _, v in ipairs(t) do table.insert(out, v) end return out end
+local function onRay(self, name, ray, list, include, ignoreWater)
+  workspaceOnly(self, name)
+  if typeof(ray) ~= "Ray" then error("Unable to cast " .. typeof(ray) .. " to Ray", 3) end
+  local o, d = RayData[ray][1], RayData[ray][2]
+  local inst, pos, normal, material = self:__studioRaycast(o, d, list, include and 1 or 0, false, not not ignoreWater, "Default")
+  if inst == nil then return nil, o + d, Vector3.zero, Enum.Material.Air end
+  return inst, pos, normal, material
+end
+function lib.FindPartOnRay(self, ray, ignore, _, ignoreWater) return onRay(self, "FindPartOnRay", ray, oneOf(ignore), false, ignoreWater) end
+function lib.FindPartOnRayWithIgnoreList(self, ray, list, _, ignoreWater) return onRay(self, "FindPartOnRayWithIgnoreList", ray, listOf(list), false, ignoreWater) end
+function lib.FindPartOnRayWithWhitelist(self, ray, list, ignoreWater) return onRay(self, "FindPartOnRayWithWhitelist", ray, listOf(list), true, ignoreWater) end
+lib.findPartOnRay = lib.FindPartOnRay
+local function inRegion(self, name, region, list, include, max)
+  workspaceOnly(self, name)
+  if typeof(region) ~= "Region3" then error("Unable to cast " .. typeof(region) .. " to Region3", 3) end
+  if max == nil then max = 20 elseif type(max) ~= "number" then error("Unable to cast " .. typeof(max) .. " to int", 3) end
+  return self:__studioOverlap("box", region.CFrame, region.Size, list, include and 1 or 0, false, max, 0, "Default")
+end
+function lib.FindPartsInRegion3(self, region, ignore, max) return inRegion(self, "FindPartsInRegion3", region, oneOf(ignore), false, max) end
+function lib.FindPartsInRegion3WithIgnoreList(self, region, list, max) return inRegion(self, "FindPartsInRegion3WithIgnoreList", region, listOf(list), false, max) end
+function lib.FindPartsInRegion3WithWhiteList(self, region, list, max) return inRegion(self, "FindPartsInRegion3WithWhiteList", region, listOf(list), true, max) end
+lib.findPartsInRegion3 = lib.FindPartsInRegion3
+function lib.IsRegion3Empty(self, region, ignore) return #inRegion(self, "IsRegion3Empty", region, oneOf(ignore), false, 1) == 0 end
+function lib.IsRegion3EmptyWithIgnoreList(self, region, list) return #inRegion(self, "IsRegion3EmptyWithIgnoreList", region, listOf(list), false, 1) == 0 end
+
 -- RaycastResult: read-only.
 local ResultData = setmetatable({}, { __mode = "k" })
 local ResultMT = locked({ __type = "RaycastResult" })
