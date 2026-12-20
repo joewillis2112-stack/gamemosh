@@ -15,6 +15,11 @@
 //   through apply(), a frame later.
 // OURS: ancestors' rotations are ignored when translating; DragSpace Reference is read as Parent; setting DragUDim2 or
 // DragRotation between drags doesn't move the object; the cursor icons and gamepad selection dragging aren't done.
+// The deprecated GuiObject.Draggable is here too: a press on an Active, Draggable GuiObject (the innermost one under the
+// pointer, or one holding a detector, whichever is nearer) drags it and its descendants, moving Position's offsets with
+// the pointer; DragBegin(initialPosition) as the press lands, with the Position it started from, and DragStopped(x, y)
+// on letting go, with the pointer's place (below the top bar, as Mouse.X and Y). UNSURE: that it needs Active (old
+// Roblox's did) and that DragBegin waits for no movement.
 import { V2, UDim2, isA } from '../datamodel.js';
 
 const INSET = 58;
@@ -37,6 +42,11 @@ export class UIDragDetectors {
       const inst = n._inst;
       if (!inst || !isA(inst.ClassName, 'GuiObject')) continue;
       const d = this.detectorOf(inst);
+      if (!d && inst.props.Draggable && inst.props.Active) { // (the deprecated Draggable)
+        this.drags.set(e.pointerId, { legacy: true, inst, p0: this.at(e), pos0: inst.props.Position });
+        this.dm.fire(inst, 'DragBegin', [inst.props.Position]);
+        return;
+      }
       if (!d) continue;
       const P = inst.props, p = this.at(e), parent = inst.parent, ps = parent && parent.props.AbsoluteSize;
       const drag = { d, inst, p0: p, pos0: P.Position, rot0: +P.Rotation || 0, abs0: [P.AbsolutePosition.x, P.AbsolutePosition.y], size: [P.AbsoluteSize.x, P.AbsoluteSize.y], parentSize: ps ? [ps.x, ps.y] : [innerWidth, innerHeight - INSET] };
@@ -56,6 +66,7 @@ export class UIDragDetectors {
   at(e) { return [e.clientX, e.clientY - INSET]; }
   move(e) {
     const drag = this.drags.get(e.pointerId);
+    if (drag && drag.legacy) { if (!drag.inst.destroyed) { const p = this.at(e), P = drag.pos0; this.dm.set(drag.inst, 'Position', new UDim2(P.xs, P.xo + Math.round(p[0] - drag.p0[0]), P.ys, P.yo + Math.round(p[1] - drag.p0[1]))); } return; }
     if (!drag || drag.d.destroyed || drag.inst.destroyed) return;
     const p = this.at(e), d = drag.d, D = d.props;
     this.dm.fire(d, 'DragContinue', [new V2(...p)]);
@@ -68,6 +79,7 @@ export class UIDragDetectors {
     const drag = this.drags.get(e.pointerId);
     if (!drag) return;
     this.drags.delete(e.pointerId);
+    if (drag.legacy) { if (!drag.inst.destroyed) { const p = this.at(e); this.dm.fire(drag.inst, 'DragStopped', [Math.round(p[0]), Math.round(p[1])]); } return; }
     if (!drag.d.destroyed) this.dm.fire(drag.d, 'DragEnd', [new V2(...this.at(e))]);
   }
   // The translation in pixels the pointer asks for, limited.

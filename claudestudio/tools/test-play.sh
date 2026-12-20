@@ -275,6 +275,7 @@ timeout 600 node test/require.test.mjs | tail -1 | grep -q PASS && echo "require
 timeout 600 node test/yields.test.mjs | tail -1 | grep -q PASS && echo "Yields test PASS" || { echo "FAILED: Yields test"; fail=1; }
 timeout 600 node test/schedule.test.mjs | tail -1 | grep -q PASS && echo "Schedule test PASS" || { echo "FAILED: Schedule test"; fail=1; }
 timeout 600 node test/deprecated.test.mjs | tail -1 | grep -q PASS && echo "Deprecated test PASS" || { echo "FAILED: Deprecated test"; fail=1; }
+timeout 600 node test/rojo.test.mjs | tail -1 | grep -q PASS && echo "Rojo loader test PASS" || { echo "FAILED: Rojo loader test"; fail=1; }
 timeout 600 node test/services27.test.mjs | tail -1 | grep -q PASS && echo "batch 27 services test PASS" || { echo "FAILED: batch 27 services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }

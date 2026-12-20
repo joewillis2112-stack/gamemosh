@@ -1234,7 +1234,34 @@ local function loadChain(t, id) -- is module id's load among those under thread 
   end
   return false
 end
+-- require-by-string (globals/LuaGlobals.yaml): a path resolved from the script that called require ("./" from
+-- script.Parent, "../" from script.Parent.Parent, "@self/" from script, "@game/" from game); each further component is a
+-- child by name, ".." the parent. Non-blocking: a module that isn't there yet is an error. OURS: the errors' wording
+-- (Luau's for a path without a prefix; ours for one that doesn't resolve); require(assetId) isn't served (no network).
+local function byPath(path, level)
+  local env = getfenv(level + 1)
+  local from = env and rawget(env, "script")
+  if from == nil then from = rawget(getfenv(0), "script") end
+  local start, rest
+  for _, pre in { "./", "../", "@self/", "@game/" } do
+    if string.sub(path, 1, #pre) == pre then start, rest = pre, string.sub(path, #pre + 1) break end
+  end
+  if not start then error("require path must start with a valid prefix: ./, ../, or @", level + 1) end
+  local at
+  if start == "@game/" then at = game
+  elseif typeof(from) ~= "Instance" then error("require: no script to resolve \"" .. path .. "\" from", level + 1)
+  elseif start == "@self/" then at = from
+  elseif start == "./" then at = from.Parent
+  else at = from.Parent and from.Parent.Parent end
+  for part in string.gmatch(rest, "[^/]+") do
+    if at == nil then break end
+    if part == ".." then at = at.Parent elseif part ~= "." then at = at:FindFirstChild(part) end
+  end
+  if at == nil then error("require: \"" .. path .. "\" doesn't name an instance", level + 1) end
+  return at
+end
 function lib.require(m)
+  if type(m) == "string" then m = byPath(m, 2) end
   local id = requireId(m)
   if not id then error("Attempted to call require with invalid argument(s).", 2) end
   local e = modules[id]

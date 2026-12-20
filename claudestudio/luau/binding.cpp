@@ -72,7 +72,7 @@ EM_JS(void, js_arg_cf, (const float* m), {
 // ------------------------------------------------------------------ state
 static lua_State* L0;
 static double now_s = 0;
-struct Waiter { int thread_ref; double wake; double since; int nargs = 0; };
+struct Waiter { int thread_ref; double wake; double since; int nargs = 0; int legacy = 0; double called = 0; }; // legacy: 1 the global wait, 2 spawn's or delay's function
 static std::vector<Waiter> waiters;
 struct Deferred { int id; int thread_ref; int nargs; };
 static std::vector<Deferred> deferq; // task.defer's, until the engine's queue reaches them (cs_run_deferred)
@@ -665,6 +665,34 @@ static int task_delay(lua_State* L) {
     return 1;
 }
 
+// Roblox's legacy globals (globals/RobloxGlobals.yaml): wait, delay and spawn take "a minimum duration of 29
+// milliseconds" (wait's default 0.03); wait returns the "actual time yielded" and the "total time since the software was
+// initialized" (elapsedTime()); spawn's function is "invoked with two arguments": the time from the call to the start,
+// and elapsedTime() (delay's function gets the same: UNSURE, its page doesn't say).
+static const double LEGACY_MIN = 0.029;
+static int g_wait(lua_State* L) {
+    if (!lua_isyieldable(L)) no_yield(L);
+    double t = luaL_optnumber(L, 1, 0.03);
+    if (!(t >= LEGACY_MIN)) t = LEGACY_MIN;
+    lua_pushthread(L);
+    int ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    waiters.push_back({ ref, now_s + t, now_s, 0, 1 });
+    return lua_yield(L, 0);
+}
+static int g_delay(lua_State* L) {
+    double t = luaL_optnumber(L, 1, LEGACY_MIN);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (!(t >= LEGACY_MIN)) t = LEGACY_MIN;
+    lua_State* T = lua_newthread(L);
+    int tref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    lua_pushvalue(L, 2);
+    lua_xmove(L, T, 1);
+    waiters.push_back({ tref, now_s + t, -1, 0, 2, now_s });
+    return 0;
+}
+
 // task.defer(f or thread, ...): runs it, with the arguments, "at the end of the current resumption cycle": it joins the
 // engine's queue of deferred work (web/luau.js flush), behind the event handlers already fired, as Roblox's deferred
 // events and deferred threads share one queue; that queue runs when the current script yields or ends, before anything
@@ -681,7 +709,7 @@ static int defer_thread(lua_State* L, bool nextStep) {
         for (int i = 1; i <= n; i++) lua_pushvalue(L, i);
         lua_xmove(L, T, n); // the function and its arguments
     }
-    if (nextStep) waiters.push_back({ tref, now_s, -1, n - 1 });
+    if (nextStep) waiters.push_back({ tref, now_s + LEGACY_MIN, -1, 0, 2, now_s }); // (the legacy spawn: its function alone, at least 29 ms on)
     else { int id = next_defer_id++; deferq.push_back({ id, tref, n - 1 }); js_defer(id); }
     lua_getref(L, tref);
     return 1;
@@ -1299,10 +1327,10 @@ EMSCRIPTEN_KEEPALIVE void cs_init() {
     lua_pushcfunction(L0, task_defer, "defer");
     lua_setfield(L0, -2, "defer");
     lua_setglobal(L0, "task");
-    // Roblox's legacy globals: wait, delay (task.delay) and spawn (deferred, no arguments).
-    lua_pushcfunction(L0, task_wait, "wait");
+    // Roblox's legacy globals: wait, delay and spawn (g_wait, g_delay, g_spawn: at least 29 ms, their documented values).
+    lua_pushcfunction(L0, g_wait, "wait");
     lua_setglobal(L0, "wait");
-    lua_pushcfunction(L0, task_delay, "delay");
+    lua_pushcfunction(L0, g_delay, "delay");
     lua_setglobal(L0, "delay");
     lua_pushcfunction(L0, g_spawn, "spawn");
     lua_setglobal(L0, "spawn");
@@ -1521,8 +1549,10 @@ EMSCRIPTEN_KEEPALIVE void cs_step(double t) {
         bool gone = stopped(L0, -1);
         lua_pop(L0, 1);
         if (gone) { lua_unref(L0, w.thread_ref); continue; } // its script's run stopped
+        if (w.legacy == 2) { lua_pushnumber(T, t - w.called); lua_pushnumber(T, js_elapsed()); resume(T, w.thread_ref, 2); continue; } // (spawn's and delay's arguments)
         if (w.since < 0) { resume(T, w.thread_ref, w.nargs); continue; }
         lua_pushnumber(T, t - w.since);
+        if (w.legacy == 1) { lua_pushnumber(T, js_elapsed()); resume(T, w.thread_ref, 2); continue; } // (wait's two values)
         resume(T, w.thread_ref, 1);
     }
 }

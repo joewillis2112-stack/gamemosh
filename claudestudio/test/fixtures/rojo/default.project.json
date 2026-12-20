@@ -1,0 +1,16 @@
+{
+  "name": "fixture",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" },
+      "Lib": { "$path": "lib" }
+    },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": { "StarterPlayerScripts": { "Client": { "$path": "src/client" } } },
+    "Workspace": {
+      "Floor": { "$className": "Part", "$properties": { "Anchored": true, "Size": [20, 1, 20], "Color": { "Color3uint8": [255, 128, 0] }, "Material": { "Enum": 288 }, "Attributes": { "Kind": "floor" }, "Tags": ["Ground"] } }
+    },
+    "Lighting": { "$properties": { "ClockTime": 6 } }
+  }
+}

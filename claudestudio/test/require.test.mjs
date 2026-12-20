@@ -6,7 +6,8 @@
 // - errors: no value or two ("Module code did not return exactly one value"); a module's own error, or its syntax
 //   error, reported as it is while require raises "Requested module experienced an error while loading" (also to the
 //   threads waiting on a yielding one); a cycle ("Requested module was required recursively", also after a yield);
-//   a non-module argument.
+//   a non-module argument;
+// - require by a string path, from the script that calls it (./, ../, @self/, @game/, ..), and its errors.
 import createLuau from '../web/luau.mjs';
 import { DataModel } from '../web/datamodel.js';
 import { startLuau } from '../web/luau.js';
@@ -37,6 +38,17 @@ print("syntax", pcall(require, mod("Syn", "return {")))
 mod("C1", "return require(script.Parent.C2)") mod("C2", "return require(script.Parent.C1)")
 print("cycle", pcall(require, RS.C1))
 print("arg", select(2, pcall(require, workspace)), select(2, pcall(require, 5)))
+-- require-by-string: from the calling script ("./" its parent, "../" its grandparent, "@self/" itself, "@game/" game).
+local lib = Instance.new("Folder") lib.Name = "Lib" lib.Parent = RS
+local function lmod(name, src, parent) local m = Instance.new("ModuleScript") m.Name = name m.Source = src m.Parent = parent or lib return m end
+lmod("Helper", "return 'helper'")
+local util = lmod("Util", "return require('./Helper') .. '+util'")
+local deep = Instance.new("Folder") deep.Name = "Deep" deep.Parent = lib
+lmod("Inner", "return require('../Util') .. '+inner'", deep)
+local own = lmod("Own", "return require('@self/Child') .. '+' .. require('./Deep/../Helper')")
+lmod("Child", "return 'child'", own)
+print("bystring", require(lib.Deep.Inner), require(own), require("@game/ReplicatedStorage/Lib/Helper"))
+print("bystringerr", (select(2, pcall(require, lmod("NoPrefix", "return require('Helper')")))), (select(2, pcall(require, lmod("Missing", "return require('./Nope')")))))
 -- Yielding while it loads.
 _G.yruns = 0
 local y = mod("Y", "_G.yruns += 1 task.wait(0.1) return { at = time() }")
@@ -66,12 +78,14 @@ check(one('err') === FAILED && errs.some(l => /ReplicatedStorage\.Bad:1: boom/.t
 check(one('syntax') === FAILED && errs.some(l => /ReplicatedStorage\.Syn:1: /.test(l)), `a syntax error: the same (${one('syntax')})`);
 check(one('cycle') === FAILED && errs.some(l => /ReplicatedStorage\.C2:1: Requested module was required recursively/.test(l)), `a cycle: the inner require raises "required recursively" (${one('cycle')}; ${errs.filter(l => /recursively/.test(l)).join(' | ')})`);
 check(one('arg') === 'Attempted to call require with invalid argument(s). Attempted to call require with invalid argument(s).', `a non-module argument (${one('arg')})`);
+check(one('bystring') === 'helper+util+inner child+helper helper', `require by a string path: ./, ../, @self/, @game/ and .. (${one('bystring')})`);
+check(one('bystringerr') === FAILED.slice(6) + ' ' + FAILED.slice(6) && errs.some(l => /NoPrefix:1: require path must start with a valid prefix/.test(l)) && errs.some(l => /Missing:1: require: ".\/Nope" doesn't name an instance/.test(l)), `a path without a prefix, or naming nothing, is an error (${one('bystringerr')})`);
 check(one('yield') === 'table true', `a module that yields while it loads: the requirer waits for its value (${one('yield')})`);
 check(one('yield2') === 'true 1', `a second thread requiring it meanwhile gets the same value; it ran once (${one('yield2')})`);
 check(one('waitfor') === 'arrived', `WaitForChild at a module's top, for what comes later (${one('waitfor')})`);
 check(one('ycycle') === FAILED && errs.some(l => /ReplicatedStorage\.YC:1: Requested module was required recursively/.test(l)), `requiring itself after a yield is still a cycle (${one('ycycle')})`);
 check(one('yerr') === FAILED && one('yerr2') === FAILED && errs.some(l => /late boom/.test(l)), `a yielding module's error: both waiting threads get Roblox's message (${one('yerr')}; ${one('yerr2')})`);
-const expected = /Bad:1: boom|Syn:1: |required recursively|experienced an error while loading|late boom/;
+const expected = /Bad:1: boom|Syn:1: |required recursively|experienced an error while loading|late boom|valid prefix|doesn't name an instance/;
 check(errs.every(l => expected.test(l)), `no other errors (${errs.filter(l => !expected.test(l)).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');
 process.exit(fails ? 1 : 0);

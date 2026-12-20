@@ -2,6 +2,7 @@
 // - a Message in the Workspace and a Hint in the PlayerGui are drawn (our look: a paper card on a dimmed view, a paper
 //   strip under the top bar), an empty Message isn't, and both go when removed;
 // - Mouse.KeyDown / KeyUp give the key as a character: "w" for W, "0" for LeftShift (its KeyCode 304's low byte);
+// - GuiObject.Draggable: an Active one is dragged by the mouse (DragBegin, DragStopped), one not Active isn't;
 // - on --phone, UserInputService.ModalEnabled hides the touch controls and shows them again.
 export default async function (t) {
   const fail = [];
@@ -34,6 +35,20 @@ export default async function (t) {
   await t.sim(2);
   check((await drawn()).length === 0, `unparented, they go (${(await drawn()).length} left)`);
   if (!phone) {
+    // GuiObject.Draggable: an Active one follows the mouse (Position's offsets) and reports the drag; one not Active doesn't move.
+    await lua(`local sg = Instance.new("ScreenGui") sg.Parent = game:GetService("Players").LocalPlayer.PlayerGui
+      local f = Instance.new("Frame") f.Name = "Drag" f.Size = UDim2.fromOffset(120, 80) f.Position = UDim2.new(0, 100, 0, 200) f.Active = true f.Draggable = true f.Parent = sg
+      local g = Instance.new("Frame") g.Name = "Still" g.Size = UDim2.fromOffset(120, 80) g.Position = UDim2.new(0, 400, 0, 200) g.Draggable = true g.Active = false g.Parent = sg
+      f.DragBegin:Connect(function(p) print("dragbegin", p.X.Offset, p.Y.Offset) end)
+      f.DragStopped:Connect(function(x, y) print("dragstopped", x, y) end)
+      _G.dragF, _G.dragG = f, g`);
+    await t.sim(3);
+    const drag = async (x, y) => { await t.page.mouse.move(x, y); await t.page.mouse.down(); await t.sim(1); for (let i = 1; i <= 6; i++) { await t.page.mouse.move(x + i * 10, y + i * 5); await t.sim(1); } await t.page.mouse.up(); await t.sim(3); };
+    await drag(160, 58 + 240); await drag(460, 58 + 240);
+    const pos = await t.eval(() => { const v = window.studio.vm; v.run('dragpos', 'print("dragpos", _G.dragF.Position.X.Offset, _G.dragF.Position.Y.Offset, _G.dragG.Position.X.Offset, _G.dragG.Position.Y.Offset)'); return true; });
+    await t.sim(2);
+    const dl = out().filter(l => /^drag(begin|stopped|pos) /.test(l)).join(' | ');
+    check(pos && dl === 'dragbegin 100 200 | dragstopped 220 270 | dragpos 160 230 400 200', `Draggable: an Active frame follows the mouse (DragBegin with where it started, DragStopped with where the mouse let go); one not Active stays (${dl})`);
     await t.page.keyboard.press('KeyW'); await t.sim(3);
     await t.page.keyboard.press('ShiftLeft'); await t.sim(3);
     const k = out().filter(l => /^key(down|up) /.test(l)).join(' | ');

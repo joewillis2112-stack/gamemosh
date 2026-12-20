@@ -13,6 +13,7 @@ import { BrickColor, defineBrickColor, brickColorOf } from './brickcolor.js';
 import { Font, fontFromEnum, enumFromFont, familyInfo, FONT_WEIGHTS, FONT_STYLES } from './fonts.js';
 import { Assemblies, isJoint } from './assembly.js';
 import { ROBLOX_SERVICES } from './servicenames.js';
+import { DUMP_ENUMS } from './enumsdump.js';
 import { BODY_PRESETS, SHAPE_PROPS, makeBody, describedBody } from './runtime/bodygen.js';
 import { navOf, computePath, occlusion, AGENT } from './pathfinding.js';
 import { PHYSICAL } from './runtime/physprops.js';
@@ -343,6 +344,15 @@ export const ENUMS = {
   AudioFilterType: { Peak: 0, LowShelf: 1, HighShelf: 2, Lowpass12dB: 3, Lowpass24dB: 4, Lowpass48dB: 5, Highpass12dB: 6, Highpass24dB: 7, Highpass48dB: 8, Bandpass: 9, Notch: 10, Lowpass6dB: 11 },
   ReverbType: { NoReverb: 0, GenericReverb: 1, PaddedCell: 2, Room: 3, Bathroom: 4, LivingRoom: 5, StoneRoom: 6, Auditorium: 7, ConcertHall: 8, Cave: 9, Arena: 10, Hangar: 11, CarpettedHallway: 12, Hallway: 13, StoneCorridor: 14, Alley: 15, Forest: 16, City: 17, Mountains: 18, Quarry: 19, Plain: 20, ParkingLot: 21, SewerPipe: 22, UnderWater: 23 },
 };
+// The rest of Roblox's enums, as data (web/enumsdump.js, generated from the API dump): a script can name their items,
+// though the engine does nothing with most of them. The ones above are the engine's own and stay as they are.
+export const OWN_ENUM_NAMES = new Set(Object.keys(ENUMS));
+for (const t of DUMP_ENUMS.split(';')) {
+  const [name, items] = t.split(':');
+  if (!name || ENUMS[name]) continue;
+  const E = ENUMS[name] = {};
+  items.split(',').forEach((it, k) => { const [n, v] = it.split('='); if (n) E[n] = v === undefined ? k : +v; });
+}
 export class EnumItem { constructor(type, name, value) { this.type = type; this.name = name; this.value = value; } }
 function enumItem(type, nameOrValue) {
   const E = ENUMS[type];
@@ -1294,7 +1304,7 @@ defineClass('MaterialVariant', 'Instance', {
 // CoreGui: where Roblox's own UI lives (its ScreenGuis are drawn over the player's: runtime/gui.js). The page puts a
 // ScreenGui "RobloxGui" in it for the CoreScripts (web/corescripts). OURS: scripts can see it (Roblox keeps it from
 // them).
-defineClass('CoreGui', 'BasePlayerGui', { creatable: false, service: true, props: { Version: ['number', 1] } }); // (Version: OURS, our CoreGui's own count)
+defineClass('CoreGui', 'BasePlayerGui', { creatable: false, service: true, props: { Version: ['number', 1] }, methods: { GetGuiObjectsAtPosition(self, x, y) { return guiObjectsAt(self, x, y, self); } } }); // (Version: OURS, our CoreGui's own count. GetGuiObjectsAtPosition: BasePlayerGui's, as PlayerGui's)
 // ---- UI (create.roblox.com/docs/ui; defaults are Instance.new's, from Roblox's
 // reflection data: mashup-research/ROBLOX_GUI_2026-10-09.md). Drawn by
 // runtime/gui.js. AbsolutePosition/AbsoluteSize are written by its layout pass.
@@ -7966,6 +7976,8 @@ deprecated('PathfindingService', {
 deprecated('Teams', { methods: { RebalanceTeams() { return []; } } });
 // UIGridStyleLayout:ApplyLayout "forces sibling UI elements to be re-laid out": the layout is marked changed.
 deprecated('UIGridStyleLayout', { methods: { ApplyLayout(self) { self.dm.notify(self, 'SortOrder'); return []; } } });
+// GuiObject.Draggable: "whether a GuiObject (and its descendants) can be dragged around the screen"; DragBegin(initialPosition) and DragStopped(x, y) (runtime/uidragdetectors.js).
+deprecated('GuiObject', { props: { Draggable: ['bool', false] }, events: ['DragBegin', 'DragStopped'] });
 deprecated('Camera', { aliases: { focus: 'Focus' } });
 deprecated('Attachment', { methods: { GetAxis(self) { return [self.props.Axis]; }, GetSecondaryAxis(self) { return [self.props.SecondaryAxis]; } } });
 // ContentProvider:Preload "queues an asset to be downloaded": OURS, content loads when it's first used, so nothing to do.
