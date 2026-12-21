@@ -111,6 +111,8 @@ struct Signal { int h; char ev[56]; };
 #include "lib_raycast.h"
 #include "lib_callbacks.h"
 #include "lib_chat.h"
+#include "lib_serialize.h"
+#include "lib_test.h"
 
 // TweenInfo: immutable, as Roblox's. Enum fields are kept by name.
 static const char* TWEENINFO_MT = "TweenInfo";
@@ -765,8 +767,9 @@ static int g_print(lua_State* L, int level) {
 }
 static int l_typeof(lua_State* L) {
     if (lua_type(L, 1) == LUA_TVECTOR) { lua_pushstring(L, "Vector3"); return 1; }
-    // Datatypes written in Luau (Ray, RaycastParams, RaycastResult) are tables whose metatable names them.
-    if (lua_type(L, 1) == LUA_TTABLE && lua_getmetatable(L, 1)) {
+    // Datatypes written in Luau (Ray, RaycastParams, RaycastResult) are tables whose metatable names them; the Objects
+    // written there (lib_test.h's TestCase and the rest) are newproxy userdata named the same way.
+    if ((lua_type(L, 1) == LUA_TTABLE || lua_type(L, 1) == LUA_TUSERDATA) && lua_getmetatable(L, 1)) {
         lua_getfield(L, -1, "__type");
         if (lua_type(L, -1) == LUA_TSTRING) return 1;
         lua_pop(L, 2);
@@ -1427,7 +1430,7 @@ end)";
         static const char* libMutable[] = { "typeof", "game", "Game", "workspace", "Workspace", "script", "plugin", "shared", "_G", nullptr };
         lua_CompileOptions copts = {};
         copts.optimizationLevel = 1; copts.debugLevel = 1; copts.mutableGlobals = libMutable;
-        std::string cbsrc = std::string(CALLBACK_LIB) + CHAT_LIB + "\nreturn lib\n"; // (the chat, lib_chat.h, shares its callbacks)
+        std::string cbsrc = std::string(CALLBACK_LIB) + CHAT_LIB + SERIALIZE_LIB + TEST_LIB + "\nreturn lib\n"; // (the chat, lib_chat.h, shares its callbacks; lib_serialize.h and lib_test.h its member check)
         char* cbc = luau_compile(cbsrc.c_str(), cbsrc.size(), &copts, &clen);
         if (luau_load(L0, "=CallbackLib", cbc, clen, 0) != 0) js_print(lua_tostring(L0, -1), 2);
         free(cbc);

@@ -141,6 +141,7 @@ run --scenario test/scenarios/animatedimage.mjs
 run --scenario test/scenarios/videoplayer.mjs
 run --scenario test/scenarios/ownbody.mjs
 run --place places/startercharacter-lab.luau --scenario test/scenarios/startercharacter.mjs
+run --scenario test/scenarios/uitable.mjs
 run --noshots --scenario test/scenarios/pagelayout.mjs
 run --phone --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs
@@ -297,6 +298,8 @@ timeout 300 node test/animatedimage.test.mjs | tail -1 | grep -q PASS && echo "A
 timeout 300 node test/video.test.mjs | tail -1 | grep -q PASS && echo "VideoPlayer and VideoDisplay test PASS" || { echo "FAILED: VideoPlayer and VideoDisplay test"; fail=1; }
 timeout 300 node test/descriptions.test.mjs | tail -1 | grep -q PASS && echo "AccessoryDescription, BodyPartDescription, MakeupDescription test PASS" || { echo "FAILED: AccessoryDescription, BodyPartDescription, MakeupDescription test"; fail=1; }
 timeout 300 node test/ownbody.test.mjs | tail -1 | grep -q PASS && echo "rigs with a body of their own test PASS" || { echo "FAILED: rigs with a body of their own test"; fail=1; }
+timeout 300 node test/serialize.test.mjs | tail -1 | grep -q PASS && echo "SerializationService test PASS" || { echo "FAILED: SerializationService test"; fail=1; }
+timeout 300 node test/testservice.test.mjs | tail -1 | grep -q PASS && echo "TestService test runner test PASS" || { echo "FAILED: TestService test runner test"; fail=1; }
 timeout 600 node test/services.test.mjs | tail -1 | grep -q PASS && echo "services (MemoryStore, ScriptContext, ...) test PASS" || { echo "FAILED: services test"; fail=1; }
 timeout 600 node test/materialvariant.test.mjs | tail -1 | grep -q PASS && echo "MaterialVariant test PASS" || { echo "FAILED: MaterialVariant test"; fail=1; }
 timeout 600 node test/scriptlife.test.mjs | tail -1 | grep -q PASS && echo "script lifecycle (Disabled, RunContext, stopping) test PASS" || { echo "FAILED: script lifecycle test"; fail=1; }

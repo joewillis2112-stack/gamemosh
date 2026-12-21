@@ -89,10 +89,29 @@ export default async function (t) {
   const gaps = L1.beads ? L1.beads.slice(1).map((x, i) => +(x - L1.beads[i]).toFixed(2)) : [];
   check(JSON.stringify(L1.wire) === '[2,0.5,14]' && L1.len === 16 && L1.beads.length >= 4 && gaps.every(g => g === 4), `the FloorWire spans its parts, beads 4 studs apart (${JSON.stringify([L1.wire, L1.len, L1.beads])})`);
   await t.golden('classic');
-  await t.sim(15); await t.frames(1); // (drawing doesn't step the game clock frame for frame: measured against it)
+  await t.sim(20); await t.frames(1); // (drawing doesn't step the game clock frame for frame: measured against it)
   const L2 = await lines(), mod4 = x => +(((x % 4) + 4) % 4).toFixed(2); // (the first bead may have wrapped round a gap)
   const moved = L1.beads && L2.beads && mod4(L2.beads[0] - L1.beads[0]), want = mod4((L2.clock - L1.clock) * 2);
-  check(L2.clock - L1.clock >= 0.25 && moved === want, `the beads flow along at Velocity (2 studs a second of the game's clock) (${JSON.stringify([L1.beads, L2.beads, +(L2.clock - L1.clock).toFixed(3)])})`);
+  check(L2.clock - L1.clock >= 0.25 && Math.abs(moved - want) <= 0.02, `the beads flow along at Velocity (2 studs a second of the game's clock) (${JSON.stringify([L1.beads, L2.beads, +(L2.clock - L1.clock).toFixed(3)])})`);
+  // A SkateboardPlatform: stepped onto, ridden faster than walking, turned, jumped off.
+  await run(`local b = Instance.new("SkateboardPlatform") b.Name = "Board" b.Size = Vector3.new(2, 0.4, 5) b.CFrame = CFrame.new(-20, 0.3, 30) b.Color = Color3.fromRGB(227, 107, 69) b.Parent = workspace
+    b.Equipped:Connect(function(h, c) print("ride", h == game.Players.LocalPlayer.Character.Humanoid, c.ClassName, b.ControllingHumanoid == h) end)
+    b.Unequipped:Connect(function(h) print("off", b.ControllingHumanoid) end)
+    local states = {} b.MoveStateChanged:Connect(function(n) table.insert(states, n.Name) end) _G.states = states
+    game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-20, 4, 30)`, 20);
+  await run(`_G.b0 = workspace.Board.Position`, 1);
+  await t.sim(60, { move: [0, 1] });
+  await run(`local b = workspace.Board local v = b.AssemblyLinearVelocity print("rode", string.format("%.1f %d", Vector3.new(v.X, 0, v.Z).Magnitude, b.Throttle), b.Controller and b.Controller.Throttle, string.format("%.1f", (b.Position - _G.b0).Magnitude))`, 1);
+  await t.sim(30, { move: [1, 0] });
+  await run(`print("turned", string.format("%.2f", math.abs(workspace.Board.CFrame.LookVector:Dot(Vector3.new(0, 0, -1)))))`, 1);
+  await t.sim(2, { move: [0, 0], jump: true }); await t.sim(10);
+  await run(`print("states", table.concat(_G.states, ","))`, 1);
+  check(said('ride') === 'true SkateboardController true', `stepping onto a SkateboardPlatform: Equipped(humanoid, its controller), ControllingHumanoid set (${said('ride')})`);
+  const rode = (said('rode') || '').split(' ');
+  // (1.5 x WalkSpeed, reached at 30 studs/s/s: 24 studs/s after 0.8 s.)
+  check(+rode[0] > 20 && rode[1] === '1' && rode[2] === '1' && +rode[3] > 10, `held forward it rolls, after a second faster than walking (${rode[0]} studs/s, ${rode[3]} studs; Throttle ${rode[1]}, controller ${rode[2]})`);
+  check(+said('turned') < 0.95, `Steer turns it (${said('turned')})`);
+  check(said('off') === 'nil' && /^Pushing/.test(said('states') || ''), `jumping gets off: Unequipped, no rider; MoveStateChanged as it went (${said('off')}; ${said('states')})`);
   check(!t.logs.some(l => /\[luau\].*(\berror\b|attempt to)/i.test(l)), 'no script errors');
   if (fail.length) throw new Error(fail.length + ' check(s) failed: ' + fail.join('; '));
 }

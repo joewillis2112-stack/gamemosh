@@ -142,4 +142,18 @@ check(said('cm') === 'rbxassetid://123 456 rbxassetid://456 0 Uri', `CharacterMe
 
 const errs = out.filter(l => l.startsWith('ERR') && !l.startsWith('ERR TestService: broke')); // (FunctionalTest:Failed's own red line)
 check(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+// SkateboardPlatform and its controllers (riding: test/scenarios/classic.mjs).
+run(`local b = Instance.new("SkateboardPlatform") b.Parent = workspace
+print("board", b:IsA("Part"), b.StickyWheels, b.Throttle, b.Steer, b.ControllingHumanoid, b.Controller)
+b.AssemblyLinearVelocity = Vector3.new(1, 0, 0) b:ApplySpecificImpulse(Vector3.new(0, 0, 4))
+print("impulse", tostring(b.AssemblyLinearVelocity))
+print("ro", (pcall(function() b.ControllingHumanoid = Instance.new("Humanoid") end)))
+local c = Instance.new("SkateboardController")
+c:BindButton(Enum.Button.Jump, "Hop") c:bindButton(Enum.Button.Dismount, "Off")
+print("ctl", c:IsA("Controller"), c.Throttle, c.Steer, c:GetButton(Enum.Button.Jump), c:getButton(Enum.Button.Dismount), (pcall(function() c.Throttle = 1 end)), Instance.new("VehicleController"):IsA("Controller"))`);
+frame(2);
+check(said('board') === 'true true 0 0 nil nil', `SkateboardPlatform: a Part; StickyWheels on, Throttle and Steer 0, no rider (${said('board')})`);
+check(said('impulse') === '1, 0, 4', `ApplySpecificImpulse adds to its velocity (${said('impulse')})`);
+check(said('ro') === 'false', `ControllingHumanoid is read only (${said('ro')})`);
+check(said('ctl') === 'true 0 0 false false false true', `SkateboardController: a Controller; its axes read only; GetButton (and getButton) false with no rider; VehicleController (${said('ctl')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');

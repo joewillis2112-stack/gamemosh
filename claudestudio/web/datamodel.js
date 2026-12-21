@@ -1239,11 +1239,13 @@ defineClass('VoiceChatService', 'Instance', {
 });
 // TestService (classes/TestService.yaml): its messages, as the docs give them, in the output's blue (info), yellow
 // (warning) and red (error), counted in TestCount, WarnCount and ErrorCount. Fail reports in red as Error does (OURS: no
-// debugger to break into).
+// debugger to break into). Its test runner (RegisterTest, RegisterSuite, ListTests, ResetTestRegistry, RunTestsAsync,
+// and the TestCase, TestSuite, TestResult... objects) is written in Luau (luau/lib_test.h; these stubs are never
+// reached). Enabled: "true while playtesting in Studio": every run here is a playtest (OURS).
 const testLine = (self, text, level, count) => { if (count) self.props[count] = (self.props[count] || 0) + 1; self.dm.emit(text, level); return []; };
 defineClass('TestService', 'Instance', {
   creatable: false, service: true,
-  props: { AutoRuns: ['bool', true], Description: ['string', ''], Enabled: ['bool', false], ErrorCount: ['number', 0], ExecuteWithStudioRun: ['bool', false], IsPhysicsEnvironmentalThrottled: ['bool', true], IsSleepAllowed: ['bool', true], NumberOfPlayers: ['number', 0], SimulateSecondsLag: ['number', 0], TestCount: ['number', 0], ThrottlePhysicsToRealtime: ['bool', true], Timeout: ['number', 10], WarnCount: ['number', 0] },
+  props: { AutoRuns: ['bool', true], Description: ['string', ''], Enabled: ['bool', true], ErrorCount: ['number', 0], ExecuteWithStudioRun: ['bool', false], IsPhysicsEnvironmentalThrottled: ['bool', true], IsSleepAllowed: ['bool', true], NumberOfPlayers: ['number', 0], SimulateSecondsLag: ['number', 0], TestCount: ['number', 0], ThrottlePhysicsToRealtime: ['bool', true], Timeout: ['number', 10], WarnCount: ['number', 0] },
   methods: {
     Check(self, ok, desc) { self.props.TestCount++; return ok ? testLine(self, `Check passed: ${desc}`, 3) : testLine(self, `Check failed: ${desc}`, 2, 'ErrorCount'); },
     Require(self, ok, desc) { self.props.TestCount++; return ok ? testLine(self, `Require passed: ${desc}`, 3) : testLine(self, `Require failed. Test ended: ${desc}`, 2, 'ErrorCount'); },
@@ -1255,7 +1257,10 @@ defineClass('TestService', 'Instance', {
     Done(self) { return testLine(self, 'Testing Done', 3); },
     ScopeTime() { return []; },
     isFeatureEnabled() { return [false]; },
+    RegisterTest() { return []; }, RegisterSuite() { return []; }, ListTests() { return [[]]; }, ResetTestRegistry() { return []; }, RunTestsAsync() { return []; },
+    __fireRegistryChanged(self) { self.dm.fire(self, 'TestRegistryChanged', []); return []; }, // (lib_test.h, at most once a Heartbeat)
   },
+  events: ['TestRegistryChanged'],
 });
 // MaterialService and MaterialVariant (classes/MaterialService.yaml, MaterialVariant.yaml; defaults from the API dump).
 // "MaterialVariant objects only work as descendants of MaterialService". A part draws a variant when its MaterialVariant
@@ -1683,6 +1688,11 @@ defineClass('UIPageLayout', 'UIGridStyleLayout', {
 // above 0) from StartCorner; the block of cells aligned in the parent. A child's own Size is replaced
 // by the cell's, unless a constraint of its own sizes it. AbsoluteCellCount and AbsoluteCellSize are
 // written by the layout pass (runtime/gui.js).
+// UITableLayout (classes/UITableLayout.yaml): its siblings are the table's rows (MajorAxis ColumnMajor: columns), their
+// GuiObject children its cells (runtime/gui.js tableLayout). Defaults: the API dump's types (OURS: no fill, RowMajor, no
+// padding, the grid layouts' alignments and SortOrder).
+defineClass('UITableLayout', 'UIGridStyleLayout', { props: { FillEmptySpaceColumns: ['bool', false], FillEmptySpaceRows: ['bool', false], MajorAxis: ['Enum.TableMajorAxis', 'RowMajor'], Padding: ['UDim2', [0, 0, 0, 0]],
+  FillDirection: ['Enum.FillDirection', 'Vertical'], HorizontalAlignment: ['Enum.HorizontalAlignment', 'Left'], VerticalAlignment: ['Enum.VerticalAlignment', 'Top'], SortOrder: ['Enum.SortOrder', 'Name'] } });
 defineClass('UIGridLayout', 'UIGridStyleLayout', { props: {
   CellPadding: ['UDim2', [0, 5, 0, 5]], CellSize: ['UDim2', [0, 100, 0, 100]], FillDirection: ['Enum.FillDirection', 'Horizontal'], FillDirectionMaxCells: ['number', 0],
   HorizontalAlignment: ['Enum.HorizontalAlignment', 'Left'], VerticalAlignment: ['Enum.VerticalAlignment', 'Top'], SortOrder: ['Enum.SortOrder', 'Name'],
@@ -3018,6 +3028,18 @@ defineClass('WrapTarget', 'BaseWrap', { props: { Stiffness: ['number', 0.9] } })
 // TeleportAsyncResult (classes/TeleportAsyncResult.yaml): what TeleportAsync returns (PrivateServerId,
 // ReservedServerAccessCode, read only). OURS: never made, as TeleportAsync has nowhere to go here and errors.
 defineClass('TeleportAsyncResult', 'Instance', { creatable: false, props: { PrivateServerId: ['string', ''], ReservedServerAccessCode: ['string', ''] } });
+// SerializationService (classes/SerializationService.yaml): SerializeValue and DeserializeValue are written in Luau
+// (luau/lib_serialize.h; these stubs are never reached). SerializeInstancesAsync and DeserializeInstancesAsync "can only
+// be called from Studio plugins or Open Cloud Luau Execution Sessions": every script here is a game's, so they error
+// (OURS wording, as for the Plugin-only properties).
+const pluginOrCloud = name => () => { throw new Error(`The current thread cannot call '${name}' (lacking capability PluginOrOpenCloud)`); };
+defineClass('SerializationService', 'Instance', {
+  creatable: false, service: true,
+  methods: {
+    SerializeValue() { return []; }, DeserializeValue() { return []; },
+    SerializeInstancesAsync: pluginOrCloud('SerializeInstancesAsync'), DeserializeInstancesAsync: pluginOrCloud('DeserializeInstancesAsync'),
+  },
+});
 // AccessoryDescription, BodyPartDescription and MakeupDescription (classes/*.yaml): placed under a HumanoidDescription,
 // "in order to work with Humanoid:ApplyDescriptionAsync()" (applyDescription, wearDescribed): a BodyPartDescription's
 // Color and AssetId stand for its BodyPart's in the description; an AccessoryDescription's Instance (an Accessory: "used
@@ -4635,6 +4657,39 @@ defineClass('HopperBin', 'BackpackItem', {
 // don't say); TeamColor's default (White, as a Player's). OURS: no point is added to leaderstats (the page doesn't say
 // which value).
 defineClass('FlagStand', 'Part', { props: { TeamColor: ['BrickColor', 1] }, events: ['FlagCaptured'] });
+// SkateboardPlatform (classes/SkateboardPlatform.yaml, deprecated): "When characters get on a skateboard, they are stuck
+// to it ... and travel faster than a walking character" (runtime/players.js rides it: the local character stepping onto
+// one no one controls stands on it, ControllingHumanoid and Controller are set and Equipped(humanoid, controller) fires;
+// the movement input is its Throttle and Steer (1, 0, -1; "refresh back to 0") and its controller's floats; it rolls
+// along its front up to 1.5 times the Humanoid's WalkSpeed (OURS) and turns by Steer; StickyWheels stops it without
+// input, else it coasts; MoveStateChanged(new, old) as it pushes, coasts and stops. OURS: jumping gets off (the page's
+// "escape key" opens our menu); Unequipped(humanoid) fires. ApplySpecificImpulse(impulseWorld) adds to its velocity.
+// Controller (BindButton, GetButton, UnbindButton; ButtonChanged): the rider's Jump button (OURS: Dismount never held;
+// a bound caption is kept, not shown). SkateboardController's Throttle and Steer are read only; AxisChanged(axis).
+defineClass('Controller', 'Instance', {
+  creatable: false,
+  methods: {
+    BindButton(self, button, caption) { const b = enumName(button); if (!(b in ENUMS.Button)) throw new Error('Unable to cast value to Button'); (self.bound || (self.bound = new Map())).set(b, String(caption ?? '')); return []; },
+    UnbindButton(self, button) { if (self.bound) self.bound.delete(enumName(button)); return []; },
+    GetButton(self, button) { const b = enumName(button); if (!(b in ENUMS.Button)) throw new Error('Unable to cast value to Button'); return [!!(self.held && self.held.has(b))]; },
+  },
+  events: ['ButtonChanged'],
+  aliases: { bindButton: 'BindButton', getButton: 'GetButton' },
+});
+defineClass('SkateboardController', 'Controller', { props: { Steer: ['number', 0], Throttle: ['number', 0] }, events: ['AxisChanged'] });
+defineClass('VehicleController', 'Controller', {});
+defineClass('SkateboardPlatform', 'Part', {
+  props: { Controller: ['Instance', null], ControllingHumanoid: ['Instance', null], Steer: ['number', 0], StickyWheels: ['bool', true], Throttle: ['number', 0] },
+  methods: {
+    ApplySpecificImpulse(self, impulse) {
+      if (!(impulse instanceof V3)) throw new Error('Unable to cast value to Vector3');
+      const v = self.props.AssemblyLinearVelocity || new V3(0, 0, 0);
+      self.dm.set(self, 'AssemblyLinearVelocity', new V3(v.x + impulse.x, v.y + impulse.y, v.z + impulse.z));
+      return [];
+    },
+  },
+  events: ['Equipped', 'Unequipped', 'MoveStateChanged', 'equipped', 'unequipped'],
+});
 defineClass('Flag', 'Tool', { props: { TeamColor: ['BrickColor', 1] } });
 // Skin (classes/Skin.yaml, deprecated, "superseded by BodyColors"): in a Humanoid's model, its SkinColor colours every
 // body part (the model's BodyColors, all six, and its parts by their R6 and R15 names). UNSURE: SkinColor's default
@@ -8425,7 +8480,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['AnimationPlayer.IsPlaying', 'TeleportAsyncResult.PrivateServerId', 'TeleportAsyncResult.ReservedServerAccessCode', 'VRService.ThirdPersonFollowCamEnabled', 'BaseWrap.CageOriginWorld', 'BaseWrap.ImportOriginWorld', 'WrapLayer.ReferenceOriginWorld', 'VideoPlayer.IsLoaded', 'VideoPlayer.IsPlaying', 'VideoPlayer.Resolution', 'VideoPlayer.TimeLength', 'TextChannelWindow.IsRendering', 'Bone.TransformedCFrame', 'Bone.TransformedWorldCFrame', 'Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['AnimationPlayer.IsPlaying', 'SkateboardPlatform.Controller', 'SkateboardPlatform.ControllingHumanoid', 'SkateboardController.Steer', 'SkateboardController.Throttle', 'TeleportAsyncResult.PrivateServerId', 'TeleportAsyncResult.ReservedServerAccessCode', 'VRService.ThirdPersonFollowCamEnabled', 'BaseWrap.CageOriginWorld', 'BaseWrap.ImportOriginWorld', 'WrapLayer.ReferenceOriginWorld', 'VideoPlayer.IsLoaded', 'VideoPlayer.IsPlaying', 'VideoPlayer.Resolution', 'VideoPlayer.TimeLength', 'TextChannelWindow.IsRendering', 'Bone.TransformedCFrame', 'Bone.TransformedWorldCFrame', 'Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

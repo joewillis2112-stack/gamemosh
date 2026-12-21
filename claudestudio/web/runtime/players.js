@@ -6,7 +6,7 @@
 // Humanoid's properties drive the controller. Health 0 fires Died, plays the
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES, isA, ownBody, footDepth } from '../datamodel.js';
+import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES, isA, ownBody, footDepth, enumItem as enumItemOf } from '../datamodel.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
 import { CharacterAssembly } from './charforces.js';
@@ -392,6 +392,7 @@ export class Players {
   // Seats (web/datamodel.js Seat, VehicleSeat): sitting down on touch, getting up, and driving a VehicleSeat's hinges.
   seats(t) {
     const H = this.humanoid.props, c = this.char;
+    if (this.boarded) { this.ride(); return; }
     if (this.seated) {
       const { seat, weld } = this.seated;
       if (c.wantsUp || this.dead || weld.destroyed || weld.parent !== seat || seat.destroyed || !this.world.inWorkspace(seat) || seat.props.Disabled || !H.Sit) this.unseat(c.wantsUp && !this.dead);
@@ -401,6 +402,7 @@ export class Players {
     if (this.floorSit) { if (c.wantsUp || !H.Sit || this.dead) { this.floorSit = false; if (H.Sit) this.dm.set(this.humanoid, 'Sit', false); c.stand(c.wantsUp && !this.dead); } return; }
     if (this.dead) return;
     for (const part of this.events.touching) if ((part.ClassName === 'Seat' || part.ClassName === 'VehicleSeat') && !part.props.Disabled && !part.props.Occupant && !((this.cooldown.get(part) || 0) > t)) { this.seatOn(part); return; }
+    for (const part of this.events.touching) if (part.ClassName === 'SkateboardPlatform' && !part.props.ControllingHumanoid && !((this.cooldown.get(part) || 0) > t) && this.world.inWorkspace(part)) { this.board(part); return; }
     // Sit set true with no seat: down where it stands until it jumps (OURS: Roblox's "trip over").
     if (H.Sit) { this.floorSit = true; const cf = this.root.props.CFrame, low = new CF([cf.x, cf.y - 1, cf.z, ...cf.m.slice(3)]); c.sit(() => low); }
   }
@@ -428,6 +430,55 @@ export class Players {
     if (top !== null) this.char.teleport(new Vector3(foot.x, Math.max(foot.y, top), foot.z));
     this.char.stand(jump);
     dm.fire(this.humanoid, 'Seated', [false, null]);
+  }
+  // A SkateboardPlatform (datamodel.js): stepped onto, the character stands on it, carried by it (OURS: no joint; its
+  // root kept on the board's top), until it jumps off.
+  board(b) {
+    const dm = this.dm, ctl = dm.create('SkateboardController');
+    this.boarded = { board: b, ctl, phase: 'Stopped' };
+    const set = (i, k, v) => { if (i.props[k] !== v) { i.props[k] = v; dm.fire(i, 'Changed', [k]); } }; // (read-only to scripts)
+    set(b, 'ControllingHumanoid', this.humanoid); set(b, 'Controller', ctl);
+    this.char.sit(() => b.destroyed ? null : b.props.CFrame.mul(new CF([0, b.props.Size.y / 2 + (this.char.rootHeight || 3), 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])), true);
+    dm.fire(b, 'Equipped', [this.humanoid, ctl]); dm.fire(b, 'equipped', [this.humanoid, ctl]);
+  }
+  unboard(jump) {
+    const dm = this.dm, { board: b, ctl } = this.boarded;
+    this.boarded = null;
+    const set = (i, k, v) => { if (i.props[k] !== v) { i.props[k] = v; dm.fire(i, 'Changed', [k]); } };
+    set(b, 'ControllingHumanoid', null); set(b, 'Controller', null); set(b, 'Throttle', 0); set(b, 'Steer', 0);
+    if (ctl.held && ctl.held.size) { ctl.held.clear(); dm.fire(ctl, 'ButtonChanged', [enumItemOf('Button', 'Jump')]); }
+    this.cooldown.set(b, (this.time || 0) + 1);
+    this.char.stand(jump);
+    dm.fire(b, 'Unequipped', [this.humanoid]); dm.fire(b, 'unequipped', [this.humanoid]);
+  }
+  // Riding: the input is the board's Throttle and Steer (and its controller's floats); the board rolls along its front
+  // (its LookVector, flat) toward Throttle x 1.5 x WalkSpeed (OURS), 30 studs/s² (OURS); without Throttle StickyWheels
+  // stops it as fast, else it coasts (2 studs/s²); Steer turns it at 2.5 rad/s (OURS). Its MoveState: Pushing, Coasting,
+  // Stopping, Stopped (OURS: never AirFree).
+  ride() {
+    const dm = this.dm, R = this.boarded, b = R.board, c = this.char, H = this.humanoid.props;
+    if (c.wantsUp || this.dead || b.destroyed || !this.world.inWorkspace(b)) { this.unboard(c.wantsUp && !this.dead); return; }
+    const [x, y] = this.driveInput || [0, 0], sx = Math.max(-1, Math.min(1, x || 0)), ty = Math.max(-1, Math.min(1, y || 0)), C = R.ctl;
+    const ax = (k, v) => { if (C.props[k] !== v) { C.props[k] = v; dm.fire(C, 'Changed', [k]); dm.fire(C, 'AxisChanged', [k]); } };
+    ax('Throttle', ty); ax('Steer', sx);
+    const thr = Math.abs(ty) > 0.1 ? Math.sign(ty) : 0, st = Math.abs(sx) > 0.1 ? Math.sign(sx) : 0;
+    if (b.props.Throttle !== thr) dm.set(b, 'Throttle', thr);
+    if (b.props.Steer !== st) dm.set(b, 'Steer', st);
+    const jump = c.jumpHeld ? true : false, had = !!(C.held && C.held.has('Jump'));
+    if (jump !== had) { C.held = C.held || new Set(); if (jump) C.held.add('Jump'); else C.held.delete('Jump'); dm.fire(C, 'ButtonChanged', [enumItemOf('Button', 'Jump')]); }
+    const cf = b.props.CFrame, f = [-cf.m[5], -cf.m[11]], n = Math.hypot(f[0], f[1]) || 1, fx = f[0] / n, fz = f[1] / n;
+    const v = b.props.AssemblyLinearVelocity || new V3(0, 0, 0), along = v.x * fx + v.z * fz, dt = 1 / 60;
+    const want = thr * 1.5 * (H.WalkSpeed || 16), acc = thr ? 30 : b.props.StickyWheels ? 30 : 2;
+    const next = along + Math.max(-acc * dt, Math.min(acc * dt, (thr ? want : 0) - along));
+    if (b.props.Anchored) { // (an anchored board moves itself: OURS)
+      const yaw = -st * 2.5 * dt, nc = CF.fromOrientation(cf.x + fx * next * dt, cf.y, cf.z + fz * next * dt, 0, 0, 0).mul(CF.fromOrientation(0, 0, 0, 0, yaw * 180 / Math.PI, 0)).mul(new CF([0, 0, 0, ...cf.m.slice(3)]));
+      dm.set(b, 'CFrame', nc); R.speed = next;
+    } else {
+      dm.set(b, 'AssemblyLinearVelocity', new V3(fx * next, v.y, fz * next));
+      dm.set(b, 'AssemblyAngularVelocity', new V3(0, -st * 2.5, 0));
+    }
+    const state = thr ? 'Pushing' : Math.abs(next) > 0.5 ? (b.props.StickyWheels ? 'Stopping' : 'Coasting') : 'Stopped';
+    if (state !== R.phase) { const old = R.phase; R.phase = state; dm.fire(b, 'MoveStateChanged', [enumItemOf('MoveState', state), enumItemOf('MoveState', old)]); }
   }
   // A VehicleSeat's inputs, and the hinges it drives.
   drive(seat, [x, y]) {

@@ -582,7 +582,7 @@ export class Character {
 
   // Seated (runtime/players.js seats): the body rides rootOf() (where its HumanoidRootPart is welded, a CFrame) in the
   // sit pose, facing the seat's front; a fresh jump asks to get up (wantsUp), and players.js stands it.
-  sit(rootOf) { this.seat = { rootOf }; this.climbing = false; this.wantsUp = false; this.capsuleSolid(false); }
+  sit(rootOf, stand = false) { this.seat = { rootOf, stand }; this.climbing = false; this.wantsUp = false; this.capsuleSolid(false); } // (stand: carried standing, a skateboard's rider)
   stand(jump) {
     this.seat = null; this.wantsUp = false; this.capsuleSolid(true);
     if (jump) { this.vy = this.p.JumpPower; this.justJumped = 0.1; this.jumpAnim = 0.31; this.grounded = false; this.on.jump && this.on.jump(); }
@@ -612,9 +612,9 @@ export class Character {
     this.vy = 0; this.grounded = true; this.airTime = 0; this.justJumped = 0; this.velocity = Vector3.Zero();
     if (this.jumpHeld && !this.prevJump) this.wantsUp = true;
     this.prevJump = this.jumpHeld;
-    const clip = this.anim.clips.sit ? 'sit' : 'idle';
+    const clip = this.anim.clips.sit && !this.seat.stand ? 'sit' : 'idle';
     if (this.anim.current !== clip) this.anim.play(clip, 0.2);
-    this.state = 'sit';
+    this.state = this.seat.stand ? 'ride' : 'sit';
     this.anim.update(dt);
     if (this.joints) { const j = this.joints(); if (j.size) { if (this.rig) overlayR15(this.rig, j); else this.anim.overlay(j, this.modelScale); } }
     this.place();

@@ -218,6 +218,7 @@ export class Gui {
     const W = innerWidth, H = innerHeight;
     if (!this.dirty && W === this.W && H === this.H) { this.placeBillboards(false); this.placeSurfaces(false); return; }
     this.dirty = false; this.W = W; this.H = H;
+    this.tableCells = null; // (UITableLayouts place their cells again: tableLayout)
     const pg = this.players.player && child(this.players.player, 'PlayerGui'), cg = this.dm.services.CoreGui;
     const seen = new Set();
     this.viewports = new Map(); // ViewportFrames laid out and shown: inst -> its element (runtime/viewports.js draws them)
@@ -567,9 +568,11 @@ export class Gui {
       const Pp = P.Position, A = P.AnchorPoint;
       rects.set(c, { x: ox + cw * Pp.xs + Pp.xo - A.x * sw, y: oy + ch * Pp.ys + Pp.yo - A.y * sh, w: sw, h: sh });
     }
+    // A table's cells (a UITableLayout two levels up placed them: tableLayout): where it put them in this row or column.
+    if (this.tableCells) for (const c of kids) { const q = this.tableCells.get(c); if (q) Object.assign(rects.get(c), q); }
     const shown = kids.filter(c => c.props.Visible);
-    const layout = comps(parent).find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout' || c.ClassName === 'UIPageLayout');
-    const content = !layout ? null : layout.ClassName === 'UIGridLayout' ? this.gridLayout(layout.props, shown, rects, ox, oy, cw, ch) : layout.ClassName === 'UIPageLayout' ? this.pageLayout(layout, rects, ox, oy, cw, ch) : this.listLayout(layout.props, shown, rects, ox, oy, cw, ch);
+    const layout = comps(parent).find(c => c.ClassName === 'UIListLayout' || c.ClassName === 'UIGridLayout' || c.ClassName === 'UIPageLayout' || c.ClassName === 'UITableLayout');
+    const content = !layout ? null : layout.ClassName === 'UIGridLayout' ? this.gridLayout(layout.props, shown, rects, ox, oy, cw, ch) : layout.ClassName === 'UIPageLayout' ? this.pageLayout(layout, rects, ox, oy, cw, ch) : layout.ClassName === 'UITableLayout' ? this.tableLayout(layout.props, shown, rects, ox, oy, cw, ch) : this.listLayout(layout.props, shown, rects, ox, oy, cw, ch);
     let ex = 0, ey = 0;
     if (content) { ex = l + content.x + rt; ey = t + content.y + b; }
     else for (const c of shown) { const q = rects.get(c); ex = Math.max(ex, q.x + q.w + rt); ey = Math.max(ey, q.y + q.h + b); }
@@ -821,6 +824,42 @@ export class Gui {
       Object.assign(rects.get(c), { x: x0 + col * (cw + px), y: y0 + row * (ch + py), w: sw, h: sh });
     });
     return { x: bw, y: bh, cells: [cols, rows], cell: [cw, ch] };
+  }
+
+  // UITableLayout (classes/UITableLayout.yaml): the siblings are rows (MajorAxis ColumnMajor: columns) in SortOrder, their
+  // visible GuiObject children the cells, in SortOrder too. A cell's room is the content box's size ("the cell
+  // dimensions will be that of the parent", so a table of several cells reaches outside it), or with
+  // FillEmptySpaceColumns / FillEmptySpaceRows the box shared among the columns / rows; through its constraints (a
+  // UISizeConstraint's MinSize in a header cell widens its column). Each column is as wide as its widest cell, each row
+  // as tall as its tallest; a cell then takes its column's width and row's height through its constraints again (one
+  // kept smaller sits at the top left). Padding (X between columns, Y between rows). The block is aligned in the box by
+  // HorizontalAlignment and VerticalAlignment (OURS). Returns the table's size (AbsoluteContentSize). The cells' places,
+  // relative to their row or column, wait in this.tableCells for that row's own layout (measureKids).
+  tableLayout(T, lines, rects, ox, oy, w, h) {
+    const byName = (a, b) => a.props.Name < b.props.Name ? -1 : a.props.Name > b.props.Name ? 1 : 0;
+    const order = en(T.SortOrder) === 'LayoutOrder' ? (a, b) => a.props.LayoutOrder - b.props.LayoutOrder : byName;
+    lines.sort(order);
+    const rowMajor = en(T.MajorAxis) !== 'ColumnMajor', Pd = T.Padding, px = Pd.xs * w + Pd.xo, py = Pd.ys * h + Pd.yo;
+    const cells = lines.map(l => l.children.filter(c => isA(c.ClassName, 'GuiObject') && c.props.Visible).sort(order));
+    const n = lines.length, m = Math.max(0, ...cells.map(c => c.length));
+    const ncol = rowMajor ? m : n, nrow = rowMajor ? n : m;
+    const bw = T.FillEmptySpaceColumns && ncol ? Math.max(0, (w - (ncol - 1) * px) / ncol) : w, bh = T.FillEmptySpaceRows && nrow ? Math.max(0, (h - (nrow - 1) * py) / nrow) : h;
+    const colW = new Array(ncol).fill(0), rowH = new Array(nrow).fill(0), at = (i, j) => rowMajor ? [i, j] : [j, i]; // (line i, cell j) -> [row, column]
+    cells.forEach((cs, i) => cs.forEach((c, j) => { const [r, k] = at(i, j), [dw, dh] = this.constrain(c, bw, bh); colW[k] = Math.max(colW[k], dw); rowH[r] = Math.max(rowH[r], dh); }));
+    const xs = [], ys = []; let tx = 0, ty = 0;
+    for (let k = 0; k < ncol; k++) { xs.push(tx); tx += colW[k] + (k < ncol - 1 ? px : 0); }
+    for (let r = 0; r < nrow; r++) { ys.push(ty); ty += rowH[r] + (r < nrow - 1 ? py : 0); }
+    const x0 = ox + (w - tx) * ({ Left: 0, Center: 0.5, Right: 1 }[en(T.HorizontalAlignment)] || 0), y0 = oy + (h - ty) * ({ Top: 0, Center: 0.5, Bottom: 1 }[en(T.VerticalAlignment)] || 0);
+    this.tableCells = this.tableCells || new Map();
+    lines.forEach((l, i) => {
+      const q = rowMajor ? { x: x0, y: y0 + ys[i], w: tx, h: rowH[i] } : { x: x0 + xs[i], y: y0, w: colW[i], h: ty };
+      Object.assign(rects.get(l), q);
+      cells[i].forEach((c, j) => {
+        const [r, k] = at(i, j), [cw2, ch2] = this.constrain(c, colW[k], rowH[r]);
+        this.tableCells.set(c, rowMajor ? { x: xs[k], y: 0, w: cw2, h: ch2 } : { x: 0, y: ys[r], w: cw2, h: ch2 });
+      });
+    });
+    return { x: tx, y: ty };
   }
 
   // ---- ScrollingFrame

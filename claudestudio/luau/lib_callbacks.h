@@ -620,7 +620,10 @@ function lib.methods.UnbindAction(self, name) casMember(self, "UnbindAction") ca
 function lib.methods.UnbindAllActions(self) casMember(self, "UnbindAllActions") for name in pairs(table.clone(cas.actions)) do casUnbind(self, name) end end
 function lib.methods.GetBoundActionInfo(self, name) casMember(self, "GetBoundActionInfo") local a = cas.actions[name] return a and casInfo(a) or {} end
 function lib.methods.GetAllBoundActionInfo(self) casMember(self, "GetAllBoundActionInfo") local out = {} for n, a in pairs(cas.actions) do out[n] = casInfo(a) end return out end
-function lib.methods.GetButton(self, name) casMember(self, "GetButton") local a = cas.actions[name] return a and a.button or nil end
+function lib.methods.GetButton(self, name)
+  if typeof(self) == "Instance" and self:IsA("Controller") then return self:getButton(name) end -- (a skateboard's Controller: the engine's, by its old name)
+  casMember(self, "GetButton") local a = cas.actions[name] return a and a.button or nil
+end
 function lib.methods.SetTitle(self, name, text) casMember(self, "SetTitle") local a = cas.actions[name] if not a then return end a.title = text if a.button then a.button.ActionTitle.Text = tostring(text) end end
 function lib.methods.SetImage(self, name, image) casMember(self, "SetImage") local a = cas.actions[name] if not a then return end a.image = image if a.button then a.button.ActionIcon.Image = tostring(image) end end
 -- (A method written here stands in for every class's method of its name: EditableMesh:SetPosition is the engine's, reached
@@ -1286,5 +1289,5 @@ function lib.require(m)
   if modules[id] == e then modules[id] = nil end
   error(e.err or "Requested module experienced an error while loading", 2)
 end
--- (binding.cpp appends lib_chat.h, then "return lib")
+-- (binding.cpp appends lib_chat.h, lib_serialize.h and lib_test.h, then "return lib")
 )LUA";
