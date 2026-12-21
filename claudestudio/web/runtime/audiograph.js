@@ -6,6 +6,7 @@
 //   and TimeLength are set. While IsPlaying and in the DataModel, a buffer source plays from TimePosition at
 //   PlaybackSpeed, over LoopRegion when Looping and to PlaybackRegion's end otherwise; it restarts where it is when a
 //   script moves TimePosition or changes the speed, Looping or a region. Volume is its gain.
+// - VideoPlayer: its <video>'s sound (runtime/videoplayers.js) at Volume (0 to 3), once it has one.
 // - AudioDeviceOutput: what is wired to it is heard (Player: only when nil or the local player).
 // - AudioEmitter to AudioListener: every listener with a node hears every emitter, at DataModel.audibility (both ends'
 //   curves, the interaction group) and panned left or right by where the emitter is from the listener (OURS: a stereo
@@ -98,6 +99,11 @@ export class AudioGraph {
     const ctx = this.ctx, cls = inst.ClassName;
     if (isAudioEffect(cls)) n = makeAudioEffect(ctx, cls);
     else if (cls === 'AudioPlayer') { const g = ctx.createGain(); n = { output: g, inputs: {}, update: P => { g.gain.value = Math.min(10, Math.max(0, +P.Volume || 0)); } }; }
+    else if (cls === 'VideoPlayer') {
+      // Its <video> (runtime/videoplayers.js), taken into the graph once it has one (and heard only through the wires).
+      const g = ctx.createGain();
+      n = { output: g, inputs: {}, el: null, update: P => { g.gain.value = Math.min(3, Math.max(0, +P.Volume || 0)); }, tick: () => this.videoInto(inst, n), stop() { g.disconnect(); } };
+    } else if (cls === 'VideoDisplay') return null;
     else if (cls === 'AudioDeviceOutput') {
       const g = ctx.createGain(); g.connect(this.audio.master);
       n = { inputs: { Input: g }, update: P => { const lp = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer; g.gain.value = !P.Player || P.Player === lp ? 1 : 0; }, stop() { g.disconnect(); } };
@@ -124,6 +130,13 @@ export class AudioGraph {
     const lp = this.dm.services.Players && this.dm.services.Players.props.LocalPlayer, mine = !!this.mic && inst.props.Player === lp && !!lp;
     if (mine && !n.src) { n.src = this.ctx.createMediaStreamSource(this.mic); n.src.connect(n.output); }
     else if (!mine && n.src) { n.src.disconnect(); n.src = null; }
+  }
+  videoInto(inst, n) {
+    const el = this.videos && this.videos.elementOf(inst);
+    if (!el || el === n.el) return;
+    n.el = el;
+    if (!el.audioSource) el.audioSource = this.ctx.createMediaElementSource(el); // (once per element: its sound leaves the speakers for the graph)
+    el.audioSource.connect(n.output); el.muted = false;
   }
   drop(inst) {
     const n = this.nodes.get(inst); if (!n) return;

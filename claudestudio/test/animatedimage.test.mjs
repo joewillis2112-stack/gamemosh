@@ -1,7 +1,8 @@
 // AnimatedImage content and AnimationPlayer (web/animatedimage.js; web/datamodel.js; classes/AnimationPlayer.yaml,
 // AnimationClipProvider.yaml), with an Aseprite sheet export's JSON (a stub loader stands in for runtime/animatedimages.js):
 // - the clips from its frameTags (forward, reverse, pingpong); with none, one clip of every frame;
-// - AnimationClipProvider: the clip names, a clip's frames, the frame at a time, a clip added for the session;
+// - AnimationClipProvider: the clip names, a clip's frames, the frame at a time, a clip added for the session; the
+//   clips-changed signal (once loaded, and on an added clip);
 // - AnimationPlayer: AutoPlay once loaded, the frame by time, Loop, Ended with Loop off, Pause and Play resuming, Stop
 //   (Stopped; Play starts over), negative Speed from the end, the Clip and CurrentFrame parameters, Enabled off holding.
 import createLuau from '../web/luau.mjs';
@@ -31,6 +32,7 @@ const run = src => { vm.run('a', src); vm.flush(); };
 run(`
 local ACP = game:GetService("AnimationClipProvider")
 local c = Content.fromUri("assets/coin.json")
+ACP:GetAnimatedImageClipsChangedSignal(c):Connect(function(names) print("changed", table.concat(names, ",")) end)
 task.spawn(function()
   print("clips", table.concat(ACP:GetAnimatedImageClipsAsync(c), ","))
   local fr = ACP:GetAnimatedImageClipFramesAsync(c, "Back")
@@ -52,6 +54,8 @@ run(`_G.show("auto")`);
 check(said('clips') === 'Walk,Back,Bob' && said('frames') === '3 coin 2.aseprite 0.1' && said('at') === '3', `AnimationClipProvider: clip names, a clip's frames, the frame at 0.25 s (${said('clips')}; ${said('frames')}; ${said('at')})`);
 check(/^true 0\.0[0-9] 1 Walk$/.test(said('auto') || ''), `AutoPlay: playing once loaded, the first clip, frame 1 (${said('auto')})`);
 await frame(15); run(`_G.show("quarter")`);
+const changed = out.filter(l => l.startsWith('changed ')).map(l => l.slice(8));
+check(changed.join(' | ') === 'Walk,Back,Bob | Walk,Back,Bob,Blink', `GetAnimatedImageClipsChangedSignal fires once loaded and when a clip is added (${changed.join(' | ')})`);
 check(said('added') === 'Walk,Back,Bob,Blink 2' && said('missing') === 'false', `a clip added for the session is listed; an unknown clip errors (${said('added')}; ${said('missing')})`);
 check(/^true 0\.(2[5-9]|30) 3 Walk$/.test(said('quarter') || ''), `a quarter second on: frame 3 (${said('quarter')})`);
 await frame(12); run(`_G.show("looped")`);

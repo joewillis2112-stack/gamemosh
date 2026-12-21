@@ -3,12 +3,14 @@
 // the player's is: its own physics capsule (runtime/character.js), its Humanoid's WalkSpeed, JumpPower and
 // Jump, MoveTo and Move (runtime/walk.js), R15's parts and Motor6Ds on its body (runtime/charbody.js, so
 // scripts, IKControls and AnimationTracks reach them), and the clips of its state (idle, walk, run, jump,
-// fall). OURS: Roblox NPCs only animate with an Animate script. Its body: a generated one from the
+// fall). OURS: Roblox NPCs only animate with an Animate script. A rig with a body of its own (datamodel.js ownBody) keeps
+// it: its capsule carries its root (the generated body hidden), its parts hang off the root through their joints
+// (runtime/accessories.js), its Animator's tracks pose them (DataModel.poseModel); no clips of ours, as in Roblox. Its body: a generated one from the
 // HumanoidDescription under its Humanoid (an R15 rig), else the blocky character. Anchored rigs stay statues
 // (runtime/rigs.js). Health 0: Died, the death pose, no respawn. Its Humanoid's events and touches are the
 // player's (runtime/humevents.js), characters touching characters included.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, C3 } from '../datamodel.js';
+import { V3, CF, C3, ownBody, footDepth } from '../datamodel.js';
 import { Character } from './character.js';
 import { CharacterBody } from './charbody.js';
 import { CharacterAssembly } from './charforces.js';
@@ -43,10 +45,13 @@ export class Npcs {
 
   // An NPC begins: its root part leaves the World's physics (its capsule carries it now), its body loads.
   start(model) {
-    const { hum, root } = npcParts(model), e = { hum, root, model, loading: true, events: new HumanoidEvents(this.dm, this.world) };
+    const { hum, root } = npcParts(model), own = ownBody(model), e = { hum, root, model, own, loading: true, events: new HumanoidEvents(this.dm, this.world) };
     this.npcs.set(model, e);
+    const feet = own ? footDepth(model, root) : 0; // (a body of its own: its lowest point, before its parts leave the World)
     this.world.removed(root); root.isCharacter = true;
-    const params = this.described(hum), cf = root.props.CFrame;
+    if (own) model.isCharacter = true; // (its parts are the character's from now: runtime/world.js leaves its assembly to the capsule)
+    if (own) { const a = this.dm.assemblies.assemblyOf(root); if (a && this.world.compounds.has(a.root)) this.world.pendingCompounds.add(a.root); } // (its assembly's body goes: the capsule carries it now)
+    const params = own ? null : this.described(hum), cf = root.props.CFrame;
     e.sig = JSON.stringify(params);
     Character.load(this.scene, params ? bodyFile(params, this.tier) : this.url, this.shadows, Vector3.Zero()).then(char => {
       if (this.npcs.get(model) !== e) { char.holder.dispose(false, true); char.ctrl.dispose(); return; } // gone meanwhile
@@ -54,8 +59,10 @@ export class Npcs {
       e.char = char; e.loading = false;
       if (this.water) char.water = this.water; // (swims in the Terrain's water, as the player does)
       if (params) { char.bodyParams = params; char.colors = bodyColors(params); } // (CharacterBody gives it a BodyColors)
+      if (own) { char.holder.setEnabled(false); char.rootHeight = feet; } // (its own parts are drawn: the capsule carries its root, its parts hang off it through their joints, runtime/accessories.js)
       const look = [-cf.m[5], -cf.m[11]];
       char.teleport(new Vector3(cf.x, cf.y - char.rootHeight, cf.z), Math.atan2(look[0], look[1]));
+      if (own) { e.asm = new CharacterAssembly(this.dm, this.scene, char, model, root); this.sync(e); return; }
       e.body = new CharacterBody(this.dm, char, model, root);
       e.asm = new CharacterAssembly(this.dm, this.scene, char, model, root); // (what pushes its parts moves it: runtime/charforces.js)
       hum.props.RigType = char.rig ? 'R15' : 'R6';
@@ -115,7 +122,7 @@ export class Npcs {
     const others = this.bodies().concat(this.player ? this.player() : []); // (each skips its own root)
     for (const e of this.npcs.values()) {
       if (!e.char) continue;
-      if (e.char.bodyParams) { const now = this.described(e.hum); if (now && JSON.stringify(now) !== e.sig) this.reshape(e, JSON.stringify(now)); }
+      if (e.char.bodyParams && !e.own) { const now = this.described(e.hum); if (now && JSON.stringify(now) !== e.sig) this.reshape(e, JSON.stringify(now)); }
       const h = e.hum.props, p = e.char.p;
       p.WalkSpeed = h.WalkSpeed; p.JumpPower = h.UseJumpPower ? h.JumpPower : Math.sqrt(2 * this.gravity * Math.max(0, h.JumpHeight));
       p.AutoJumpEnabled = false; p.MaxSlopeAngle = Math.min(89, Math.max(0, h.MaxSlopeAngle));
@@ -127,7 +134,7 @@ export class Npcs {
       e.char.step(dt, this.gravity);
       this.sync(e);
       if (e.asm) e.asm.sync(dt);
-      e.body.update(dt);
+      if (e.body) e.body.update(dt);
       e.events.step(e.char, e.hum); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
       if (!e.dead) e.events.touches(e.char, e.hum, e.root, others);
       if (!e.dead && this.dm.workspace.props.FallHeightEnabled !== false && e.char.footY < this.dm.workspace.props.FallenPartsDestroyHeight) this.dm.set(e.hum, 'Health', 0); // fell out of the world

@@ -6,7 +6,8 @@
 // Players:CreateHumanoidModelFromDescriptionAsync) draws as that generated body
 // (runtime/bodygen.js: its BodyShape, scales and colours, at the tier's detail),
 // its feet its own root height below, rebuilt when the description changes.
-// The player's own character is drawn by character.js, not here.
+// The player's own character is drawn by character.js, not here. A rig with a body of its own (datamodel.js ownBody) is
+// drawn as its own parts, posed by its Animator through its Motor6Ds (DataModel.poseModel), not here.
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader.js';
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
@@ -14,6 +15,7 @@ import { Animator } from './character.js';
 import { describedBody, makeBody, bodyFile } from './bodygen.js';
 import { r15Rig, overlayR15 } from './r15clips.js';
 import { animatedJoints } from '../animation.js';
+import { ownBody } from '../datamodel.js';
 import '@babylonjs/loaders/glTF/2.0/index.js';
 
 export const RIG_HEIGHT = 5; // studs, as the player's character
@@ -45,7 +47,7 @@ export class Rigs {
   /** Every rig in the Workspace, found now. */
   models() {
     const out = [];
-    const walk = i => { for (const c of i.children) { if (rigParts(c)) out.push(c); else if (c.ClassName === 'Model' || c.ClassName === 'Folder') walk(c); } };
+    const walk = i => { for (const c of i.children) { if (rigParts(c)) { if (!ownBody(c)) out.push(c); } else if (c.ClassName === 'Model' || c.ClassName === 'Folder') walk(c); } }; // (a body of its own: drawn as its parts)
     walk(this.dm.workspace);
     return out;
   }

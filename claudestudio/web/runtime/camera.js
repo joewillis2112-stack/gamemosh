@@ -148,7 +148,9 @@ export class FollowCamera {
       if (this.ownOf !== this.char.meshes) { this.own = new Set(this.char.meshes); this.ownOf = this.char.meshes; } // (a new body: its meshes)
       const own = this.own;
       const skip = this.subjectMesh; // a part followed: it doesn't block its own view (Roblox's Poppercam ignores the subject)
-      const hit = this.scene.pickWithRay(new Ray(target, dir, this.z), m => m.isPickable && m.isVisible && m.visibility > 0.75 && !own.has(m) && m !== skip && m.name !== 'skyBox' && !m.name.startsWith('hdrSkyBox'));
+      // (and the character's own parts, a StarterCharacter's or a seated body's: play.js's characterModel)
+      const ch = this.characterModel ? this.characterModel() : null, mine = m => { if (!ch) return false; for (let i = m.metadata && m.metadata.instance; i; i = i.parent) if (i === ch) return true; return false; };
+      const hit = this.scene.pickWithRay(new Ray(target, dir, this.z), m => m.isPickable && m.isVisible && m.visibility > 0.75 && !own.has(m) && m !== skip && m.name !== 'skyBox' && !m.name.startsWith('hdrSkyBox') && !mine(m));
       if (hit && hit.hit) want = Math.max(CAMERA.MinZoom, hit.distance - 0.6);
     }
     this.dist = want < this.dist || dt === 0 ? want : this.dist + (want - this.dist) * (1 - Math.exp(-6 * dt));

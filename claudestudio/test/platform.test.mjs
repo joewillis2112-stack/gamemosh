@@ -218,7 +218,15 @@ local V, H, Gp = game:GetService("VRService"), game:GetService("HapticService"),
 Gp:EnableGamepadCursor(nil)
 print("vr", V.VREnabled, V:GetUserCFrameEnabled(Enum.UserCFrame.Head), V:GetUserCFrame(Enum.UserCFrame.Head) == CFrame.new(), H:IsVibrationSupported(Enum.UserInputType.Gamepad1), Gp.GamepadCursorEnabled)
 game:GetService("AnalyticsService"):LogCustomEvent(game.Players.LocalPlayer, "x", 1)
+local tp = {} V.TouchpadModeChanged:Connect(function(pad, mode) table.insert(tp, pad.Name .. "=" .. mode.Name) end)
+local before = V:GetTouchpadMode(Enum.VRTouchpad.Left).Name
+V:SetTouchpadMode(Enum.VRTouchpad.Left, Enum.VRTouchpadMode.ABXY) V:SetTouchpadMode(Enum.VRTouchpad.Left, Enum.VRTouchpadMode.ABXY)
+task.wait()
+print("vr2", V.LaserPointer.Name, V.ControllerModels.Name, V.FadeOutViewOnCollision, (pcall(function() V.ThirdPersonFollowCamEnabled = true end)), before, V:GetTouchpadMode(Enum.VRTouchpad.Left).Name, table.concat(tp, ","))
+local SP = game:GetService("StarterPlayer") SP:SetLoadCharacterLayeredClothing(Enum.LoadCharacterLayeredClothing.Disabled)
+print("lcl", SP:GetLoadCharacterLayeredClothing().Name)
 print("ana", "ok")`);
+check(said('vr2')[0] === 'Pointer Transparent true false Touch ABXY Left=ABXY' && said('lcl')[0] === 'Disabled', `VRService's settings; SetTouchpadMode fires once per change; StarterPlayer's layered clothing setting (${said('vr2')[0]}; ${said('lcl')[0]})`);
 check(said('loc')[0] === 'en-gb en-gb GB', `LocalizationService: the browser's locale and its region (${said('loc')[0]})`);
 check(said('vr')[0] === 'false false true false true' && said('ana')[0] === 'ok', `VRService off, no haptics, the gamepad cursor flag, analytics accepted (${said('vr')[0]})`);
 

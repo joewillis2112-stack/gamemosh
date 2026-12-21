@@ -771,6 +771,11 @@ defineClass('StarterPlayer', 'Instance', {
     HealthDisplayDistance: ['number', 100], NameDisplayDistance: ['number', 100], LoadCharacterAppearance: ['bool', true], UserEmotesEnabled: ['bool', true], ClassicDeath: ['bool', true],
     AllowCustomAnimations: ['bool', true], // (Hidden, read-only to scripts; AvatarRules' AnimationPacksMode sets it: applyAvatarRules)
   },
+  // LoadCharacterLayeredClothing "isn't scriptable yet": these read and write it (OURS: kept; layered clothing is worn rigid).
+  methods: {
+    GetLoadCharacterLayeredClothing(self) { return [enumItem('LoadCharacterLayeredClothing', self.layeredClothing || 'Default')]; },
+    SetLoadCharacterLayeredClothing(self, mode) { const n = enumName(mode); if (!(n in ENUMS.LoadCharacterLayeredClothing)) throw new Error('Unable to cast value to LoadCharacterLayeredClothing'); self.layeredClothing = n; return []; },
+  },
 });
 // StarterGui also switches Roblox's own UI on and off; `All` sets every type.
 const coreGuiType = v => { const e = v instanceof EnumItem ? v : enumItem('CoreGuiType', v); if (!e || e.type !== 'CoreGuiType') throw new Error('Unable to cast value to Enum.CoreGuiType'); return e.name; };
@@ -3001,6 +3006,89 @@ const RULE_CLASSES = {
 };
 defineClass('AvatarRules', 'Instance', {});
 for (const [name, props] of Object.entries(RULE_CLASSES)) defineClass(name, 'Instance', { props });
+// WrapLayer and WrapTarget (classes/WrapLayer.yaml, WrapTarget.yaml, BaseWrap.yaml): layered clothing's cages, kept as
+// data (OURS: a layered accessory isn't deformed onto the body; it is worn as a rigid one). CageOriginWorld,
+// ImportOriginWorld and ReferenceOriginWorld are their origins from the parent part's CFrame (read only). Defaults: OURS
+// where the pages give none (Enabled on, Order 1, TargetShaping 0).
+const BASE_WRAP = { CageMeshContent: ['Content', null], CageMeshId: ['string', ''], CageOrigin: ['CFrame'], CageOriginWorld: ['CFrame'], ImportOrigin: ['CFrame'], ImportOriginWorld: ['CFrame'] };
+defineClass('BaseWrap', 'Instance', { creatable: false, props: BASE_WRAP });
+defineClass('WrapLayer', 'BaseWrap', { props: { AutoSkin: ['Enum.WrapLayerAutoSkin', 'Disabled'], BindOffset: ['CFrame'], Enabled: ['bool', true], NonUniformScaleContent: ['Content', null], Order: ['number', 1], Puffiness: ['number', 1],
+  ReferenceMeshContent: ['Content', null], ReferenceMeshId: ['string', ''], ReferenceOrigin: ['CFrame'], ReferenceOriginWorld: ['CFrame'], RotateUniformScaleContent: ['Content', null], ShrinkFactor: ['number', 0.5], TargetShaping: ['number', 0], UniformScaleContent: ['Content', null] } });
+defineClass('WrapTarget', 'BaseWrap', { props: { Stiffness: ['number', 0.9] } });
+// TeleportAsyncResult (classes/TeleportAsyncResult.yaml): what TeleportAsync returns (PrivateServerId,
+// ReservedServerAccessCode, read only). OURS: never made, as TeleportAsync has nowhere to go here and errors.
+defineClass('TeleportAsyncResult', 'Instance', { creatable: false, props: { PrivateServerId: ['string', ''], ReservedServerAccessCode: ['string', ''] } });
+// AccessoryDescription, BodyPartDescription and MakeupDescription (classes/*.yaml): placed under a HumanoidDescription,
+// "in order to work with Humanoid:ApplyDescriptionAsync()" (applyDescription, wearDescribed): a BodyPartDescription's
+// Color and AssetId stand for its BodyPart's in the description; an AccessoryDescription's Instance (an Accessory: "used
+// instead of AssetId to apply accessories without uploading them") is worn as a copy, a rigid one turned and moved by
+// Rotation (degrees) and Position at its attachment and sized by Scale (OURS, UNSURE: in the character attachment's
+// frame), IsLayered then corrected to whether it has a WrapLayer; a MakeupDescription's Instance (a Decal) goes on the
+// Head's front as a copy, in Order (a higher Order on top: OURS, a ZIndex; not composed into one Decal). GetAppliedInstance:
+// what it applied, while its description is the one applied under a Humanoid; else nil. AssetIds aren't fetched (the
+// asset gate). Defaults: the API dump's types (OURS: Scale 1, Puffiness 1, Color black as HumanoidDescription's).
+defineClass('AccessoryDescription', 'Instance', {
+  props: { AccessoryType: ['Enum.AccessoryType', 'Unknown'], AssetId: ['number', 0], Instance: ['Instance', null], IsLayered: ['bool', false], Order: ['number', 0], Position: ['Vector3', [0, 0, 0]], Puffiness: ['number', 1], Rotation: ['Vector3', [0, 0, 0]], Scale: ['Vector3', [1, 1, 1]] },
+  methods: { GetAppliedInstance(self) { return [appliedBy(self)]; } },
+});
+defineClass('BodyPartDescription', 'Instance', { props: { AssetId: ['number', 0], BodyPart: ['Enum.BodyPart', 'Head'], Color: ['Color3', [0, 0, 0]], HeadShape: ['string', ''], Instance: ['Instance', null] } });
+defineClass('MakeupDescription', 'Instance', {
+  props: { AssetId: ['number', 0], Instance: ['Instance', null], MakeupType: ['Enum.MakeupType', 'Face'], Order: ['number', 0] },
+  methods: { GetAppliedInstance(self) { return [appliedBy(self)]; } },
+});
+function appliedBy(d) {
+  const desc = d.parent, hum = desc && desc.parent;
+  return desc && desc.ClassName === 'HumanoidDescription' && hum && hum.ClassName === 'Humanoid' && d.applied && !d.applied.destroyed ? d.applied : null;
+}
+// A description's BodyPartDescriptions into its own properties (before its body is built).
+function bodyPartsInto(desc) {
+  for (const b of desc.children) {
+    if (b.ClassName !== 'BodyPartDescription') continue;
+    const part = enumName(b.props.BodyPart);
+    if (!(part + 'Color' in desc.props)) continue;
+    desc.props[part + 'Color'] = b.props.Color;
+    if (b.props.AssetId) desc.props[part] = b.props.AssetId;
+  }
+}
+// Its AccessoryDescriptions' and MakeupDescriptions' Instances worn by the humanoid's character (what the last applied
+// description put on goes first).
+function wearDescribed(hum, desc) {
+  const dm = hum.dm, ch = hum.parent;
+  for (const i of hum.describedWear || []) if (!i.destroyed) dm.destroy(i);
+  hum.describedWear = [];
+  if (!ch) return;
+  for (const a of desc.children) {
+    if (a.ClassName !== 'AccessoryDescription') continue;
+    const src = a.props.Instance;
+    if (!(src instanceof Instance) || src.destroyed || !isA(src.ClassName, 'Accoutrement')) continue;
+    const acc = dm.clone(src);
+    if (!acc) continue;
+    const handle = acc.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart'));
+    const layered = !!handle && handle.children.some(c => c.ClassName === 'WrapLayer');
+    a.props.IsLayered = layered;
+    const S = a.props.Scale;
+    if (!layered && handle && S && (S.x !== 1 || S.y !== 1 || S.z !== 1)) {
+      handle.props.Size = new V3(handle.props.Size.x * S.x, handle.props.Size.y * S.y, handle.props.Size.z * S.z);
+      for (const m of handle.children) if (m.ClassName === 'SpecialMesh') m.props.Scale = new V3(m.props.Scale.x * S.x, m.props.Scale.y * S.y, m.props.Scale.z * S.z);
+      for (const at of handle.children) if (isA(at.ClassName, 'Attachment')) { const c = at.props.CFrame; at.props.CFrame = new CF([c.x * S.x, c.y * S.y, c.z * S.z, ...c.m.slice(3)]); }
+    }
+    dm.setParent(acc, ch);
+    const w = attachAccessory(dm, ch, acc), P = a.props.Position, R = a.props.Rotation;
+    if (w && !layered && ((P && (P.x || P.y || P.z)) || (R && (R.x || R.y || R.z)))) { dm.set(w, 'C1', w.props.C1.mul(CF.fromOrientation(P.x, P.y, P.z, R.x, R.y, R.z))); placeAccessory(dm, acc); }
+    a.applied = acc; hum.describedWear.push(acc);
+  }
+  const head = ch.children.find(c => c.props.Name === 'Head' && isA(c.ClassName, 'BasePart'));
+  const makeup = desc.children.filter(m => m.ClassName === 'MakeupDescription' && m.props.Instance instanceof Instance && !m.props.Instance.destroyed && m.props.Instance.ClassName === 'Decal')
+    .sort((x, y) => x.props.Order - y.props.Order || x.props.AssetId - y.props.AssetId);
+  makeup.forEach((m, i) => {
+    if (!head) return;
+    const d = dm.clone(m.props.Instance);
+    if (!d) return;
+    d.props.Face = 'Front'; d.props.ZIndex = 1 + i;
+    dm.setParent(d, head);
+    m.applied = d; hum.describedWear.push(d);
+  });
+}
 defineClass('HumanoidDescription', 'Instance', {
   props: {
     BodyTypeScale: ['number', 0.3], DepthScale: ['number', 1], HeadScale: ['number', 1], HeightScale: ['number', 1], ProportionScale: ['number', 1], WidthScale: ['number', 1],
@@ -4083,12 +4171,14 @@ function loadWithDescription(player, desc) {
 function applyDescription(self, desc) {
   if (!(desc instanceof Instance) || desc.ClassName !== 'HumanoidDescription') throw new Error('Argument 1 missing or nil'); // UNSURE: Roblox's wording
   const copy = self.dm.clone(desc), hook = self.dm.hooks.applyDescription;
+  bodyPartsInto(copy);
   // UseAvatarSettings: its own AvatarRules child, else the experience's Avatar Settings (every category's defaults here),
   // applied after it (classes/AvatarRules.yaml).
   const trees = desc.children.filter(c => c.ClassName === 'AvatarRules');
   if (desc.props.UseAvatarSettings && trees.length > 1) throw new Error('ApplyDescriptionAsync: a HumanoidDescription can have at most one AvatarRules');
   const rules = desc.props.UseAvatarSettings ? avatarRulesOf(self.dm, trees[0] || null, 'ApplyDescriptionAsync') : null;
   return self.dm.async(self, Promise.resolve(hook ? hook(self, copy) : null).then(() => {
+    wearDescribed(self, copy);
     keepDescription(self, copy);
     return rules ? applyAvatarRules(self, rules) : null;
   }).then(() => {
@@ -4461,6 +4551,41 @@ export const accessoryParts = acc => { const out = []; const walk = i => { for (
 // A worn accessory's parts where its weld holds them: the Handle at Part1 * C1 * C0:Inverse(), the rest kept where they
 // were from it. Written as the assembly writes placements (no Changed events; a script's CFrame on the Handle would
 // move the character's whole assembly).
+// A rig with a body of its own (runtime/rigs.js, runtime/npcs.js, runtime/players.js): a Model with a part besides its
+// HumanoidRootPart that the engine didn't make for it (not one of a generated body's, nor an accessory's or a tool's).
+// Such a rig is drawn as its own parts, and its Animator poses them through its Motor6Ds (DataModel.poseModel), as
+// Roblox draws every character. One with no other part (Players:CreateHumanoidModelFromDescriptionAsync's, the editor's
+// Insert Rig) is drawn as a generated or blocky body (OURS).
+export function ownBody(model) {
+  if (!model || model.ClassName !== 'Model') return false;
+  const walk = i => {
+    for (const c of i.children) {
+      if (isA(c.ClassName, 'Accoutrement') || isA(c.ClassName, 'Tool')) continue;
+      if (isA(c.ClassName, 'BasePart') && !c.isCharacter && !(c.parent === model && c.props.Name === 'HumanoidRootPart')) return true;
+      if (walk(c)) return true;
+    }
+    return false;
+  };
+  return walk(model);
+}
+// How far below its root a rig's own body reaches (its parts' lowest corner, accessories and tools aside): its capsule
+// stands it on its feet there (OURS: for any shape, not HipHeight's R15 rule; at least a stud).
+export function footDepth(model, root) {
+  let low = Infinity;
+  const walk = i => {
+    for (const c of i.children) {
+      if (isA(c.ClassName, 'Accoutrement') || isA(c.ClassName, 'Tool')) continue;
+      if (isA(c.ClassName, 'BasePart') && c.props.CFrame && c.props.Size) {
+        const cf = c.props.CFrame, S = c.props.Size, m = cf.m;
+        const ext = Math.abs(m[6]) * S.x / 2 + Math.abs(m[7]) * S.y / 2 + Math.abs(m[8]) * S.z / 2; // (its box's half height in the world)
+        low = Math.min(low, cf.y - ext);
+      }
+      walk(c);
+    }
+  };
+  walk(model);
+  return Number.isFinite(low) ? Math.max(1, root.props.CFrame.y - low) : 3;
+}
 export function placeAccessory(dm, acc) {
   const W = acc.worn, w = W && W.weld.props;
   if (!w || !w.Part1 || W.weld.destroyed || w.Part0 !== W.handle) return false;
@@ -4912,7 +5037,9 @@ defineClass('AnimationClipProvider', 'Instance', {
     // AnimatedImage content's clips (web/animatedimage.js; loaded by runtime/animatedimages.js through
     // dm.hooks.loadAnimatedImage): their names, a clip's frames ({ FrameName, Duration }), the frame showing at a time, and
     // clips added for this session (AddAnimatedImageClipAsync: "isn't saved or replicated"). OURS: an error when the
-    // content can't be loaded or has no such clip (UNSURE: Roblox's wording); GetAnimatedImageClipsChangedSignal isn't here.
+    // content can't be loaded or has no such clip (UNSURE: Roblox's wording). GetAnimatedImageClipsChangedSignal(content):
+    // fires with the clip names when the content finishes loading and when AddAnimatedImageClipAsync makes or overrides one.
+    GetAnimatedImageClipsChangedSignal(self, content) { return [new SignalRef(self, 'AnimatedImageClipsChanged:' + animatedUri(content))]; },
     GetAnimatedImageClipsAsync(self, content) { return self.dm.async(self, animatedImageOf(self.dm, content).then(r => [[...r.clips.keys()]])); },
     GetAnimatedImageClipFramesAsync(self, content, name) { knownClip(self.dm, content, name); return self.dm.async(self, animatedImageOf(self.dm, content).then(r => [clipOf(r, name).map(f => new LuaTable([['FrameName', f.FrameName], ['Duration', f.Duration]]))])); },
     GetAnimatedImageFrameIndexAtTimeAsync(self, content, name, t) { knownClip(self.dm, content, name); return self.dm.async(self, animatedImageOf(self.dm, content).then(r => { const c = clipOf(r, name); return [frameAt(c, Math.max(0, Math.min(+t || 0, clipLength(c) - 1e-9)))]; })); },
@@ -4921,17 +5048,20 @@ defineClass('AnimationClipProvider', 'Instance', {
       return self.dm.async(self, animatedImageOf(self.dm, content).then(r => {
         for (const f of list) if (!r.frames.some(x => x.name === f.FrameName)) throw new Error(`AddAnimatedImageClipAsync: no frame named ${f.FrameName}`);
         r.clips.set(String(name), list);
+        clipsChanged(self.dm, animatedUri(content), r);
         return [];
       }));
     },
   },
 });
 // AnimatedImage content by its URI, loaded once (a record: { frames, clips }; runtime/animatedimages.js decodes it).
+const animatedUri = content => content instanceof ContentV ? (content.kind === 'Uri' ? content.uri : '') : String(content || '');
+function clipsChanged(dm, uri, r) { const acp = dm.services.AnimationClipProvider; if (acp) dm.fire(acp, 'AnimatedImageClipsChanged:' + uri, [[...r.clips.keys()]]); }
 function animatedImageOf(dm, content) {
-  const uri = content instanceof ContentV ? (content.kind === 'Uri' ? content.uri : '') : String(content || '');
+  const uri = animatedUri(content);
   if (!uri) return Promise.reject(new Error('AnimatedImage: no content'));
   const cache = dm.animatedImages || (dm.animatedImages = new Map());
-  if (!cache.has(uri)) cache.set(uri, dm.hooks.loadAnimatedImage ? Promise.resolve(dm.hooks.loadAnimatedImage(uri)).then(r => { if (!r) throw new Error(`AnimatedImage: couldn't load ${uri}`); cache.set(uri, r); return r; }) : Promise.reject(new Error('AnimatedImage: no loader here')));
+  if (!cache.has(uri)) cache.set(uri, dm.hooks.loadAnimatedImage ? Promise.resolve(dm.hooks.loadAnimatedImage(uri)).then(r => { if (!r) throw new Error(`AnimatedImage: couldn't load ${uri}`); cache.set(uri, r); clipsChanged(dm, uri, r); return r; }) : Promise.reject(new Error('AnimatedImage: no loader here')));
   const v = cache.get(uri);
   return v instanceof Promise ? v : Promise.resolve(v);
 }
@@ -5208,6 +5338,66 @@ defineAudio('AudioPlayer', { inputs: [], effect: false,
   },
   events: ['Ended', 'Looped'] });
 defineAudio('AudioDeviceOutput', { outputs: [], effect: false, props: { Player: ['Instance', null] } });
+// VideoPlayer and VideoDisplay (classes/VideoPlayer.yaml, VideoDisplay.yaml; the video API, joined by Wires as the audio
+// API is). A VideoPlayer plays VideoContent: a URL as VideoFrame.Video takes (a path from the page, https, data: or blob:;
+// a capture's temporary id), loaded by the page (dm.hooks.loadVideo, runtime/videoplayers.js); Roblox's ids aren't
+// fetched (Failure). Its Output wired to a VideoDisplay is seen there; wired to the audio instances, its sound is heard
+// through them (runtime/audiograph.js); not wired, it is neither. Play goes on from TimePosition, loading first when it
+// hasn't (PlayFailed(status) and stopped if the load fails); Pause holds it; LoadAsync loads ahead and returns the
+// AssetFetchStatus; Unload: not loaded and TimePosition 0 (OURS: stopped too). At the end: with Looping back to the
+// start and DidLoop, else stopped and DidEnd (OURS: TimePosition back to 0, so Play plays it again, as AudioPlayer's).
+// A new VideoContent is loaded again. PlaybackSpeed "ranges from 0 to 1", Volume "from 0 to 3" (both clamped when used).
+// DataModel.stepVideo keeps its clock; the page's <video> follows it. IsLoaded, IsPlaying, Resolution and TimeLength are
+// read only. Defaults: the page's ranges (OURS: PlaybackSpeed and Volume 1).
+AUDIO_PINS.VideoPlayer = [[], ['Output']];
+AUDIO_PINS.VideoDisplay = [['Input'], []]; // (OURS: only a VideoPlayer's Output connects to it)
+const videoUri = c => c instanceof ContentV ? (c.kind === 'Uri' ? c.uri : '') : String(c || '');
+function videoLoad(dm, v) { // a Promise of the AssetFetchStatus name
+  const uri = videoUri(v.props.VideoContent);
+  if (v.videoLoad && v.videoLoad.uri === uri) return v.videoLoad.p;
+  dm.videoPlayers.add(v);
+  const go = !uri || /^rbx/.test(uri) || !dm.hooks.loadVideo ? Promise.resolve(null) : Promise.resolve(dm.hooks.loadVideo(v, uri)).catch(() => null);
+  const rec = { uri };
+  rec.p = go.then(meta => {
+    if (v.videoLoad !== rec || v.destroyed) return 'Failure'; // (its content changed, or it was unloaded, meanwhile)
+    if (!meta) { rec.failed = true; return 'Failure'; }
+    const P = v.props;
+    P.TimeLength = +meta.duration || 0; P.Resolution = new V2(meta.width || 0, meta.height || 0); P.IsLoaded = true;
+    for (const k of ['TimeLength', 'Resolution', 'IsLoaded']) dm.fire(v, 'Changed', [k]);
+    return 'Success';
+  });
+  v.videoLoad = rec;
+  return rec.p;
+}
+function videoPlaying(dm, v, on) {
+  const P = v.props;
+  if (P.IsPlaying !== on) { P.IsPlaying = on; dm.fire(v, 'Changed', ['IsPlaying']); }
+  if (!on || P.IsLoaded) return;
+  const rec = videoLoad(dm, v), uri = videoUri(P.VideoContent);
+  rec.then(st => { if (st !== 'Success' && P.IsPlaying && videoUri(P.VideoContent) === uri) { videoPlaying(dm, v, false); dm.fire(v, 'PlayFailed', [enumItem('AssetFetchStatus', st)]); } });
+}
+function videoUnload(dm, v) {
+  const P = v.props;
+  v.videoLoad = null;
+  if (P.IsLoaded) { P.IsLoaded = false; dm.fire(v, 'Changed', ['IsLoaded']); }
+  if (P.TimePosition !== 0) { P.TimePosition = 0; dm.fire(v, 'Changed', ['TimePosition']); }
+}
+defineClass('VideoPlayer', 'Instance', {
+  props: { VideoContent: ['Content', null], IsLoaded: ['bool', false], IsPlaying: ['bool', false], Looping: ['bool', false], PlaybackSpeed: ['number', 1], Resolution: ['Vector2', [0, 0]], TimeLength: ['number', 0], TimePosition: ['number', 0], Volume: ['number', 1] },
+  methods: {
+    ...WIRABLE,
+    Play(self) { videoPlaying(self.dm, self, true); return []; },
+    Pause(self) { videoPlaying(self.dm, self, false); return []; },
+    Unload(self) { videoPlaying(self.dm, self, false); videoUnload(self.dm, self); return []; },
+    LoadAsync(self) { return self.dm.async(self, videoLoad(self.dm, self).then(st => [enumItem('AssetFetchStatus', st)])); },
+  },
+  events: ['DidEnd', 'DidLoop', 'PlayFailed', 'WiringChanged'],
+});
+defineClass('VideoDisplay', 'GuiObject', {
+  props: { ResampleMode: ['Enum.ResamplerMode', 'Default'], ScaleType: ['Enum.ScaleType', 'Stretch'], TileSize: ['UDim2', [1, 0, 1, 0]], VideoColor3: ['Color3', [1, 1, 1]], VideoRectOffset: ['Vector2', [0, 0]], VideoRectSize: ['Vector2', [0, 0]], VideoTransparency: ['number', 0] },
+  methods: { ...WIRABLE },
+  events: ['WiringChanged'],
+});
 // AudioDeviceInput (classes/AudioDeviceInput.yaml): a device's sound (a microphone) on its Output pin, heard only while
 // Active and not Muted, at Volume (0 to 3). Active is set by the engine, not scripts (Roblox's core scripts; here
 // runtime/mic.js: the local player's microphone, once they allow it from the mic button, which shows only while some
@@ -6520,10 +6710,24 @@ defineClass('LocalizationService', 'Instance', {
   },
 });
 // VRService, HapticService, GamepadService: no headset, no motors, no gamepad cursor drawn (OURS).
+// VRService's settings (classes/VRService.yaml; defaults from the page where it gives them: ControllerModels Transparent,
+// FadeOutViewOnCollision true, LaserPointer Pointer; OURS: AutomaticScaling World, AvatarGestures false, GuiInputUserCFrame
+// Head, each touchpad Touch): kept, as no VR device is ever present here (VREnabled false). SetTouchpadMode fires
+// TouchpadModeChanged(pad, mode) when it changes one.
 defineClass('VRService', 'Instance', {
   creatable: false, service: true,
-  props: { VREnabled: ['bool', false] },
-  methods: { GetUserCFrameEnabled() { return [false]; }, GetUserCFrame() { return [new CF()]; }, RecenterUserHeadCFrame() { return []; }, RequestNavigation() { return []; } },
+  props: { VREnabled: ['bool', false], AutomaticScaling: ['Enum.VRScaling', 'World'], AvatarGestures: ['bool', false], ControllerModels: ['Enum.VRControllerModelMode', 'Transparent'], FadeOutViewOnCollision: ['bool', true],
+    GuiInputUserCFrame: ['Enum.UserCFrame', 'Head'], LaserPointer: ['Enum.VRLaserPointerMode', 'Pointer'], ThirdPersonFollowCamEnabled: ['bool', false] },
+  methods: { GetUserCFrameEnabled() { return [false]; }, GetUserCFrame() { return [new CF()]; }, RecenterUserHeadCFrame() { return []; }, RequestNavigation() { return []; },
+    GetTouchpadMode(self, pad) { const p = enumName(pad); if (!(p in ENUMS.VRTouchpad)) throw new Error('Unable to cast value to VRTouchpad'); return [enumItem('VRTouchpadMode', (self.touchpads || {})[p] || 'Touch')]; },
+    SetTouchpadMode(self, pad, mode) {
+      const p = enumName(pad), m = enumName(mode);
+      if (!(p in ENUMS.VRTouchpad)) throw new Error('Unable to cast value to VRTouchpad');
+      if (!(m in ENUMS.VRTouchpadMode)) throw new Error('Unable to cast value to VRTouchpadMode');
+      const t = self.touchpads || (self.touchpads = {});
+      if ((t[p] || 'Touch') !== m) { t[p] = m; self.dm.fire(self, 'TouchpadModeChanged', [enumItem('VRTouchpad', p), enumItem('VRTouchpadMode', m)]); }
+      return [];
+    } },
   events: ['NavigationRequested', 'TouchpadModeChanged', 'UserCFrameChanged', 'UserCFrameEnabled'],
 });
 // HapticService (classes/HapticService.yaml): a gamepad's motors (runtime/gamepad.js, through runtime/input.js); GetMotor
@@ -7019,6 +7223,7 @@ export class DataModel {
     this.motors = new Set(); // Motors (and Motor6Ds) that might turn toward their DesiredAngle (stepMotors)
     this.chatWindows = new Set(); // TextChannelWindows ever parented
     this.animationPlayers = new Set(); // AnimationPlayers ever parented (stepAnimationPlayers)
+    this.videoPlayers = new Set(); // VideoPlayers asked to load or play (stepVideo; runtime/videoplayers.js)
     this.particles2d = new Set(); // ParticleEmitter2Ds ever parented (runtime/particles2d.js finds them here)
     this.engineTouch = new Set(); // parts (or Flags) the engine itself reacts to touching: runtime/touches.js listens to them without a TouchInterest
     this.sequences = new Map(); // registered KeyframeSequences: id -> sequence
@@ -7430,6 +7635,7 @@ export class DataModel {
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
     if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key) && inst.props.CFrame) inst.props[key] = alignViews(inst.props.CFrame)[key];
     if (ACCOUTREMENT_VIEWS.has(key) && isA(inst.ClassName, 'Accoutrement') && inst.props.AttachmentPoint) inst.props[key] = accoutrementViews(inst.props.AttachmentPoint)[key];
+    if ((key === 'CageOriginWorld' || key === 'ImportOriginWorld' || key === 'ReferenceOriginWorld') && isA(inst.ClassName, 'BaseWrap')) { const p = inst.parent, o = inst.props[key.replace('World', '')]; inst.props[key] = p && isA(p.ClassName, 'BasePart') && p.props.CFrame ? p.props.CFrame.mul(o) : o; } // (from the parent part)
     if (isA(inst.ClassName, 'Camera') && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
@@ -7592,6 +7798,22 @@ export class DataModel {
   // An AnimationPlayer's IsPlaying, as the engine writes it (read only to scripts).
   playerState(p, on) { if (p.props.IsPlaying !== on) { p.props.IsPlaying = on; this.notify(p, 'IsPlaying'); this.fire(p, 'Changed', ['IsPlaying']); } }
   // Each frame: every AnimationPlayer in the game with its content loaded moves on (classes/AnimationPlayer.yaml).
+  // The VideoPlayers' clocks: a new VideoContent loads again (while playing) or leaves it unloaded; a playing, loaded one in
+  // the game moves at PlaybackSpeed (0 to 1) and at its end loops (DidLoop) or stops (DidEnd; back to 0).
+  stepVideo(dt) {
+    for (const v of [...this.videoPlayers]) {
+      if (v.destroyed) { this.videoPlayers.delete(v); continue; }
+      const P = v.props;
+      if (v.videoLoad && v.videoLoad.uri !== videoUri(P.VideoContent)) { videoUnload(this, v); if (P.IsPlaying) videoPlaying(this, v, true); }
+      if (!P.IsPlaying || !P.IsLoaded || !this.inGame(v)) continue;
+      const len = P.TimeLength, tp = Math.max(0, P.TimePosition) + dt * Math.min(1, Math.max(0, +P.PlaybackSpeed || 0));
+      if (!(len > 0) || tp < len) { P.TimePosition = tp; continue; }
+      if (P.Looping) { P.TimePosition = tp % len; this.fire(v, 'DidLoop', []); continue; }
+      P.TimePosition = 0; this.fire(v, 'Changed', ['TimePosition']);
+      videoPlaying(this, v, false);
+      this.fire(v, 'DidEnd', []);
+    }
+  }
   stepAnimationPlayers(dt) {
     for (const p of [...this.animationPlayers]) {
       if (p.destroyed) { this.animationPlayers.delete(p); continue; }
@@ -7639,7 +7861,7 @@ export class DataModel {
     for (const a of [...this.animators]) {
       if (a.destroyed || !(a.tracks && a.tracks.length)) { this.animators.delete(a); if (a.posed) this.poseModel(a); continue; }
       this.stepAnimator(a, dt);
-      if (a.parent && a.parent.ClassName === 'AnimationController') this.poseModel(a);
+      if (a.parent && (a.parent.ClassName === 'AnimationController' || (a.parent.ClassName === 'Humanoid' && ownBody(a.parent.parent)))) this.poseModel(a); // (a rig with a body of its own: its Motor6Ds)
     }
   }
   // An AnimationController's Animator moves its model's parts: each Motor6D (or AnimationConstraint: its Attachment1's
@@ -7962,6 +8184,7 @@ export class DataModel {
       if (w.destroyed || !S || !T || S.destroyed || T.destroyed || S === T) return null;
       const ps = AUDIO_PINS[S.ClassName], pt = AUDIO_PINS[T.ClassName];
       if (!ps || !pt || !ps[1].includes(P.SourceName) || !pt[0].includes(P.TargetName)) return null;
+      if (T.ClassName === 'VideoDisplay' && S.ClassName !== 'VideoPlayer') return null; // (a picture comes only from a VideoPlayer)
       return { src: S, sn: P.SourceName, tgt: T, tn: P.TargetName };
     };
     const order = [...W].filter(w => w.linked).sort((a, b) => a.linkedAt - b.linkedAt).concat([...W].filter(w => !w.linked));
@@ -8202,7 +8425,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['AnimationPlayer.IsPlaying', 'TextChannelWindow.IsRendering', 'Bone.TransformedCFrame', 'Bone.TransformedWorldCFrame', 'Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['AnimationPlayer.IsPlaying', 'TeleportAsyncResult.PrivateServerId', 'TeleportAsyncResult.ReservedServerAccessCode', 'VRService.ThirdPersonFollowCamEnabled', 'BaseWrap.CageOriginWorld', 'BaseWrap.ImportOriginWorld', 'WrapLayer.ReferenceOriginWorld', 'VideoPlayer.IsLoaded', 'VideoPlayer.IsPlaying', 'VideoPlayer.Resolution', 'VideoPlayer.TimeLength', 'TextChannelWindow.IsRendering', 'Bone.TransformedCFrame', 'Bone.TransformedWorldCFrame', 'Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.

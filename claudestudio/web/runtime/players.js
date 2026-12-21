@@ -6,7 +6,7 @@
 // Humanoid's properties drive the controller. Health 0 fires Died, plays the
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES, isA } from '../datamodel.js';
+import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES, isA, ownBody, footDepth } from '../datamodel.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
 import { CharacterAssembly } from './charforces.js';
@@ -97,34 +97,49 @@ export class Players {
     this.neck = null; // (the old body going isn't a broken neck)
     const old = player.props.Character;
     if (old && !old.destroyed) { this.dm.fire(player, 'CharacterRemoving', [old]); this.dm.destroy(old); }
-    const model = this.dm.create('Model');
+    // StarterPlayer's StarterCharacter (a Model with a Humanoid, a HumanoidRootPart and a body of its own parts): a copy
+    // of it is the character, drawn as its parts (datamodel.js ownBody), its root carried by the capsule and its parts
+    // hanging off the root through their joints (runtime/accessories.js); else the generated or blocky body.
+    const starter = this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'Model' && c.props.Name === 'StarterCharacter');
+    const custom = starter && starter.children.some(c => c.ClassName === 'Humanoid') && starter.children.some(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')) && ownBody(starter) ? this.dm.clone(starter) : null;
+    this.custom = !!custom;
+    const model = custom || this.dm.create('Model');
     model.props.Name = player.props.Name;
     model.isCharacter = true; // World leaves it alone: the controller moves it
-    const hum = this.dm.create('Humanoid');
-    // StarterPlayer's character settings (OURS: before a place's StarterCharacter or HumanoidDescription changes them).
+    const hum = custom ? custom.children.find(c => c.ClassName === 'Humanoid') : this.dm.create('Humanoid');
+    // StarterPlayer's character settings (OURS: before a place's HumanoidDescription changes them; a StarterCharacter's
+    // Humanoid takes them too, as Roblox's does).
     const SP = this.dm.service('StarterPlayer').props;
     Object.assign(hum.props, { WalkSpeed: SP.CharacterWalkSpeed, JumpPower: SP.CharacterJumpPower, JumpHeight: SP.CharacterJumpHeight, UseJumpPower: SP.CharacterUseJumpPower,
       MaxSlopeAngle: SP.CharacterMaxSlopeAngle, BreakJointsOnDeath: SP.ClassicDeath === false ? false : SP.CharacterBreakJointsOnDeath, /* (ClassicDeath off: "characters spawn with BreakJointsOnDeath = false") */ AutoJumpEnabled: SP.AutoJumpEnabled, HealthDisplayDistance: SP.HealthDisplayDistance, NameDisplayDistance: SP.NameDisplayDistance });
-    const root = this.dm.create('Part');
-    root.props.Name = 'HumanoidRootPart';
-    root.props.Size = new V3(2, 2, 1);
-    root.props.Transparency = 1;
-    root.props.CanCollide = false;
+    let root;
+    if (custom) {
+      root = custom.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart'));
+      if (!hum.children.some(c => c.ClassName === 'Animator')) this.dm.setParent(this.dm.create('Animator'), hum);
+      if (!model.props.PrimaryPart) model.props.PrimaryPart = root;
+    } else {
+      root = this.dm.create('Part');
+      root.props.Name = 'HumanoidRootPart';
+      root.props.Size = new V3(2, 2, 1);
+      root.props.Transparency = 1;
+      root.props.CanCollide = false;
+      this.dm.setParent(hum, model);
+      this.dm.setParent(this.dm.create('Animator'), hum); // as Roblox gives every character's Humanoid
+      this.dm.setParent(root, model);
+      model.props.PrimaryPart = root;
+    }
     root.isCharacter = true;
-    this.dm.setParent(hum, model);
-    this.dm.setParent(this.dm.create('Animator'), hum); // as Roblox gives every character's Humanoid
-    this.dm.setParent(root, model);
-    model.props.PrimaryPart = root;
-    // R6's body parts and Motor6Ds, following the drawn rig (runtime/charbody.js).
-    this.body = new CharacterBody(this.dm, this.char, model, root);
+    // R6's body parts and Motor6Ds, following the drawn rig (runtime/charbody.js); a StarterCharacter keeps its own.
+    this.body = custom ? null : new CharacterBody(this.dm, this.char, model, root);
+    if (custom) this.char.rootHeight = footDepth(model, root); // (stands on its lowest part)
     if (this.asm) this.asm.dispose();
     this.asm = new CharacterAssembly(this.dm, this.world.scene, this.char, model, root); // (what pushes its parts moves it: runtime/charforces.js)
-    hum.props.RigType = this.char.rig ? 'R15' : 'R6';
+    if (!custom) hum.props.RigType = this.char.rig ? 'R15' : 'R6';
     // Its description (Humanoid:GetAppliedDescription): the place's (StarterPlayer's), else none.
     const sd = this.dm.service('StarterPlayer').children.find(c => c.ClassName === 'HumanoidDescription');
-    if (sd) keepDescription(hum, this.dm.clone(sd)); // (under the Humanoid, as Roblox keeps it)
+    if (sd && !custom) keepDescription(hum, this.dm.clone(sd)); // (under the Humanoid, as Roblox keeps it)
     // An R15 character's body scale values, its description's (BODY_SCALES).
-    if (this.char.rig) {
+    if (this.char.rig && !custom) {
       const kept = hum.children.find(c => c.ClassName === 'HumanoidDescription'), D = (kept || new Instance(this.dm, 'HumanoidDescription')).props;
       for (const [name, k] of Object.entries(BODY_SCALES)) { const v = this.dm.create('NumberValue'); v.props.Name = name; v.props.Value = D[k]; this.dm.setParent(v, hum); }
     }
@@ -135,9 +150,16 @@ export class Players {
     this.dead = false; this.respawnAt = null; this.regenAt = null;
     const { foot, yaw, at } = this.spawnPoint(player);
     this.char.respawn(foot, yaw);
-    this.char.setVisible(true);
+    this.char.setVisible(!custom);
+    if (custom) { // (the whole model to the spawn: its root where the capsule stands, its parts with it)
+      const was = root.props.CFrame;
+      this.syncRoot();
+      const d = root.props.CFrame.mul(was.inverse());
+      const walk = i => { for (const c of i.children) { if (c !== root && isA(c.ClassName, 'BasePart') && c.props.CFrame) { const cf = d.mul(c.props.CFrame); c.props.CFrame = cf; c.props.Position = new V3(cf.x, cf.y, cf.z); } walk(c); } };
+      walk(model);
+    }
     this.syncRoot();
-    this.body.update();
+    if (this.body) this.body.update();
     player.props.Character = model;
     this.dm.setParent(model, this.dm.workspace);
     // Spawned on a SpawnLocation with a Duration: a ForceField for that many seconds ("If Duration is zero, the
@@ -229,6 +251,12 @@ export class Players {
   die() {
     this.dead = true;
     this.char.dead = true;
+    // A StarterCharacter with BreakJointsOnDeath: its joints break and its parts fall apart (the drawn death clip is the
+    // generated body's).
+    if (this.custom && this.humanoid.props.BreakJointsOnDeath !== false) {
+      const joints = []; const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'JointInstance')) joints.push(c); walk(c); } }; walk(this.model);
+      for (const j of joints) this.dm.destroy(j);
+    }
     this.clearFall();
     this.dm.fire(this.humanoid, 'Died', []);
     this.onDied && this.onDied();
@@ -312,7 +340,8 @@ export class Players {
     this.syncRoot();
     const dt = this.lastPost === undefined ? 0 : Math.max(0, t - this.lastPost); this.lastPost = t;
     if (this.asm) this.asm.sync(dt); // (its parts' AssemblyLinearVelocity)
-    this.body.update(dt);
+    if (this.body) this.body.update(dt);
+    if (this.custom) this.swingLimbs(dt);
     this.events.step(c, this.humanoid); // MoveDirection, FloorMaterial, Jumping, FreeFalling, Running
     if (!this.dead) this.events.touches(c, this.humanoid, this.root, this.others());
     if (!this.dead) this.regen(t);
@@ -323,6 +352,30 @@ export class Players {
     const grp = this.root.props.CollisionGroup || 'Default', gk = grp + '#' + (this.dm.groups ? this.dm.groups.version : 0);
     if (c.groupKey !== gk && this.dm.groups) { c.groupKey = gk; c.setCapsuleMasks(...this.dm.groups.masks(grp)); }
     if (this.dead && this.respawnAt !== null && t >= this.respawnAt && this.service.props.CharacterAutoLoads) this.spawn(this.player);
+  }
+
+  // A StarterCharacter with R6's joint names and no Animate script of its own swings its limbs through the Motors'
+  // DesiredAngle, as classic R6 animation did (OURS: our own swing, standing in for the Animate script Roblox gives every
+  // player's character; its amplitude and timing are ours): walking, the arms and legs swing opposite, faster as it goes
+  // faster; in the air, arms up; seated, legs forward; else still. Dead, nothing.
+  swingLimbs(dt) {
+    const m = this.model;
+    if (this.dead || m.children.some(c => (c.ClassName === 'LocalScript' || c.ClassName === 'Script') && c.props.Name === 'Animate')) return;
+    if (!this.limbs || this.limbs.model !== m) {
+      const find = n => { const w = i => { for (const c of i.children) { if (isA(c.ClassName, 'Motor') && c.props.Name === n) return c; const r = w(c); if (r) return r; } return null; }; return w(m); };
+      this.limbs = { model: m, RS: find('Right Shoulder'), LS: find('Left Shoulder'), RH: find('Right Hip'), LH: find('Left Hip'), phase: 0 };
+    }
+    const L = this.limbs, c = this.char, speed = Math.hypot(c.velocity.x, c.velocity.z);
+    let rs = 0, ls = 0, rh = 0, lh = 0;
+    if (c.state === 'sit') { rh = Math.PI / 2; lh = -Math.PI / 2; }
+    else if (!c.grounded) { rs = Math.PI; ls = -Math.PI; }
+    else if (speed > 0.5) { L.phase += speed * dt * 0.56; const a = 0.9 * Math.sin(L.phase); rs = a; ls = a; rh = -a; lh = -a; }
+    else L.phase = 0;
+    for (const [j, v] of [[L.RS, rs], [L.LS, ls], [L.RH, rh], [L.LH, lh]]) {
+      if (!j || j.destroyed) continue;
+      if (j.props.MaxVelocity !== 0.15) this.dm.set(j, 'MaxVelocity', 0.15);
+      if (j.props.DesiredAngle !== v) this.dm.set(j, 'DesiredAngle', v);
+    }
   }
 
   // Roblox's default Health script: while hurt, every 1 s regain 1% of MaxHealth per second elapsed.

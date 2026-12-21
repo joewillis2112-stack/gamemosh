@@ -173,6 +173,8 @@ function uvTransform(t, D) {
 // instance whose parts are drawn alone, with no physics or shadows (a ViewportFrame: runtime/viewports.js).
 const NO_SHADOWS = { addShadowCaster() {}, removeShadowCaster() {} };
 const enumName = v => (v && v.name) || v;
+// Whether a part is inside a character's model (the player's or an NPC's: model.isCharacter).
+const inCharacter = p => { for (let m = p.parent; m; m = m.parent) if (m.isCharacter && m.ClassName === 'Model') return true; return false; };
 export class World {
   constructor(scene, dm, shadows, { quality = 'high', root = null } = {}) {
     this.scene = scene;
@@ -1378,7 +1380,7 @@ export class World {
     if (old) { lv = old.body.getLinearVelocity(); av = old.body.getAngularVelocity(); old.body.dispose(); for (const c of old.children) c.dispose(); old.shape.dispose(); old.node.dispose(); this.compounds.delete(root); }
     const a = this.dm.assemblies.assemblyOf(root);
     if (!a || a.root !== root || a.parts.length < 2 || a.anchored || root.destroyed || !this.inWorkspace(root) || !this.scene.getPhysicsEngine()) return;
-    if (root.isCharacter) return; // a character's assembly: its controller moves it; parts joined to it are placed (runtime/accessories.js)
+    if (root.isCharacter || inCharacter(root)) return; // a character's assembly (its root part a character's, or one of a character model's own parts: a rig of its own parts, its biggest part the root): its controller moves it; parts joined to it are placed (runtime/accessories.js). (A car a character sits in isn't one.)
     const rc = root.props.CFrame, [rx, ry, rz, rw] = rc.toQuat(), inv = rc.inverse();
     const node = new TransformNode(root.Name + '/assembly', this.scene);
     node.position.set(rc.x, rc.y, rc.z); node.rotationQuaternion = new Quaternion(rx, ry, rz, rw);

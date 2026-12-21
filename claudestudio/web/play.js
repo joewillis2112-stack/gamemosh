@@ -65,6 +65,7 @@ import { ScreenOrientationSync } from './runtime/orientation.js';
 import { Purchases } from './runtime/purchases.js';
 import { Captures } from './runtime/captures.js';
 import { VideoFrames } from './runtime/videoframes.js';
+import { VideoPlayers } from './runtime/videoplayers.js';
 import { Haptics } from './runtime/haptics.js';
 import { Disconnect } from './runtime/disconnect.js';
 import { LightingController } from './runtime/lighting.js';
@@ -164,7 +165,7 @@ async function main() {
   // Humanoid:ApplyDescriptionAsync on the player's generated body: the description's BodyShape (else the
   // body's own shape), scales and colours. Only colours changed: recoloured in place (through BodyColors).
   dm.hooks.applyDescription = async (hum, desc) => {
-    if (hum !== players.humanoid || !player.bodyParams) return; // (other bodies keep theirs: OURS)
+    if (hum !== players.humanoid || !player.bodyParams || !players.body) return; // (other bodies, and a StarterCharacter, keep theirs: OURS)
     const shape = desc.children.find(c => c.ClassName === 'BodyShape');
     const next = describedBody(desc.props, shape && shape.props, player.bodyParams), { colors, ...form } = next, { colors: was, ...old } = player.bodyParams;
     if (JSON.stringify(form) !== JSON.stringify(old)) await rebody(next);
@@ -270,6 +271,7 @@ async function main() {
   const adornments = new Adornments(scene, dm); // SelectionBox, SelectionSphere, the HandleAdornments
   const handleSet = new HandleSet(scene, dm, canvas); // Handles and ArcHandles (runtime/handles.js)
   const camera = new FollowCamera(scene, player);
+  camera.characterModel = () => players.model && !players.model.destroyed ? players.model : null; // (Poppercam ignores the character's own parts)
   camera.ugs = dm.userGameSettings(); // (UserGameSettings.RotationType: runtime/camera.js)
   // UserGameSettings:InFullScreen and FullscreenChanged: the page's full screen.
   dm.hooks.fullscreen = () => !!document.fullscreenElement;
@@ -351,6 +353,8 @@ async function main() {
   const purchases = new Purchases(dm, gui.root); // MarketplaceService's purchase prompts (runtime/purchases.js)
   const captures = new Captures(dm, { canvas, scene, gui }); // CaptureService's screenshots and video (runtime/captures.js)
   const videoFrames = new VideoFrames(dm, gui); // VideoFrames' <video> elements (runtime/videoframes.js)
+  const videoPlayers = new VideoPlayers(dm, gui, videoFrames); // VideoPlayers' <video> elements, drawn on wired VideoDisplays (runtime/videoplayers.js)
+  audioGraph.videos = videoPlayers; // (a VideoPlayer wired to the audio instances: its sound through them)
   const haptics = new Haptics(dm, input.pads); // HapticEffects on pads and phones (runtime/haptics.js)
   const disconnect = new Disconnect(dm, gui.root); // Player:Kick's notice; the game stops (runtime/disconnect.js)
   // Input marks the player active (Player.Idled, runtime/players.js); the page going away ends the session (BindToClose).
@@ -424,6 +428,7 @@ async function main() {
     dm.stepAnimations(dt); // AnimationTracks advance (their events queue for the scripts)
     dm.stepMotors(dt); // (classic Motors turn toward their DesiredAngle)
     dm.stepAnimationPlayers(dt); // (AnimationPlayers' frames: their ImageLabels redraw)
+    dm.stepVideo(dt); // (VideoPlayers' clocks: runtime/videoplayers.js follows them)
     fire('PreSimulation', [dt]); fire('Stepped', [t, dt]); fire('__Simulation', [dt]); // (BindToSimulation's fixed steps)
     dm.stepClock(dt); // Debris
     dm.stepTweens(dt); vm.flush(); // tweens move parts before physics sees them
@@ -495,6 +500,7 @@ async function main() {
     adornments.update();
     handleSet.update();
     videoFrames.update();
+    videoPlayers.update();
     haptics.update();
     lighting.update();
     clouds.update(dt);
@@ -537,7 +543,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, particles2d, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, messages, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, particles2d, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, messages, purchases, captures, videoFrames, videoPlayers, haptics, disconnect, chat, mic, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames
