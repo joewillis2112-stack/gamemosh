@@ -21,7 +21,7 @@
 
 // ------------------------------------------------------------------ JS side
 // Values cross as (tag, number, string, x, y, z, handle). Tags:
-enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28, T_BUFFER = 29, T_AXES = 30, T_FACES = 31 };
+enum Tag { T_NIL = 0, T_BOOL = 1, T_NUM = 2, T_STR = 3, T_VEC = 4, T_INST = 5, T_METHOD = 6, T_SIGNAL = 7, T_ERR = 8, T_LIST = 9, T_COLOR = 10, T_ENUM = 11, T_CFRAME = 12, T_DICT = 13, T_TWEENINFO = 14, T_UDIM = 15, T_UDIM2 = 16, T_VEC2 = 17, T_NUMRANGE = 18, T_NUMSEQ = 19, T_COLORSEQ = 20, T_BRICKCOLOR = 21, T_FONT = 22, T_FN = 23, T_PHYSPROPS = 24, T_RECT = 25, T_DATETIME = 26, T_RAY = 27, T_CONTENT = 28, T_BUFFER = 29, T_AXES = 30, T_FACES = 31, T_HANDLE = 32 };
 
 EM_JS(int, js_new, (const char* cls), { return Module.studio.newInstance(UTF8ToString(cls)); });
 EM_JS(int, js_index, (int h, const char* key), { return Module.studio.index(h, UTF8ToString(key)); });
@@ -261,7 +261,15 @@ static void send_arg(lua_State* L, int idx, int depth = 0) {
             lua_getfield(L, -1, "__type");
             bool ray = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "Ray");
             bool content = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "Content");
+            bool handle = lua_type(L, -1) == LUA_TSTRING && !strcmp(lua_tostring(L, -1), "InstanceHandle");
             lua_pop(L, 2);
+            if (handle) { // its target's handle, 0 for an empty one (lib_raycast.h InstanceHandle)
+                int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx;
+                lua_getfield(L, t, "__studioTarget");
+                js_arg(T_HANDLE, lua_isnil(L, -1) ? 0 : to_instance(L, -1), nullptr, 0, 0, 0);
+                lua_pop(L, 1);
+                break;
+            }
             if (content) { // its Uri (kind 1) or Object (kind 2), or none (0)
                 int t = idx < 0 ? lua_gettop(L) + idx + 1 : idx;
                 lua_getfield(L, t, "Uri"); lua_getfield(L, t, "Object");
@@ -359,6 +367,12 @@ static int push_ret(lua_State* L, int i, int self, const char* key) {
         lua_remove(L, -2); lua_remove(L, -2);
         break;
     }
+    case T_HANDLE: { // InstanceHandle.new(target or nil) (lib_raycast.h)
+        lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "InstanceHandle"); lua_getfield(L, -1, "new");
+        push_instance(L, (int)js_ret_num(i));
+        lua_call(L, 1, 1); lua_remove(L, -2); lua_remove(L, -2);
+        break;
+    }
     case T_RAY: { // Ray.new(Origin, Direction) (lib_raycast.h)
         lua_getref(L, raycast_lib_ref); lua_getfield(L, -1, "Ray"); lua_getfield(L, -1, "new");
         lua_pushvector(L, (float)js_ret_vec(i, 0), (float)js_ret_vec(i, 1), (float)js_ret_vec(i, 2));
@@ -416,7 +430,7 @@ static int inst_index(lua_State* L) {
     if (!strcmp(key, "WaitForChild")) { lua_getref(L, waitforchild_ref); return 1; }
     if (!strcmp(key, "Raycast")) { lua_getref(L, raycast_ref); return 1; }
     if (!strcmp(key, "ViewportPointToRay")) { lua_getref(L, vp2ray_ref); return 1; }
-    if (!strcmp(key, "UnitRay") || !strcmp(key, "SelectedControlPointData")) { lua_getref(L, unitray_ref); lua_pushvalue(L, 1); lua_pushstring(L, key); lua_call(L, 2, 1); if (!lua_isnil(L, -1)) return 1; lua_pop(L, 1); } // (a Mouse's, a Path2D's; else the name as usual)
+    if (!strcmp(key, "UnitRay") || !strcmp(key, "SelectedControlPointData") || !strcmp(key, "User")) { lua_getref(L, unitray_ref); lua_pushvalue(L, 1); lua_pushstring(L, key); lua_call(L, 2, 1); if (!lua_isnil(L, -1)) return 1; lua_pop(L, 1); } // (a Mouse's, a Path2D's, a Player's; else the name as usual)
     if (!strcmp(key, "ScreenPointToRay")) { lua_getref(L, sp2ray_ref); return 1; }
     if (!strcmp(key, "GetWaypoints")) { lua_getref(L, getwaypoints_ref); return 1; }
     js_index(h, key);
@@ -1413,6 +1427,8 @@ end)";
         lua_getfield(L0, -1, "Ray"); lua_setglobal(L0, "Ray");
         lua_getfield(L0, -1, "RaycastParams"); lua_setglobal(L0, "RaycastParams");
         lua_getfield(L0, -1, "Content"); lua_setglobal(L0, "Content");
+        lua_getfield(L0, -1, "InstanceHandle"); lua_setglobal(L0, "InstanceHandle");
+        lua_getfield(L0, -1, "User"); lua_setglobal(L0, "User");
         lua_getfield(L0, -1, "Path2DControlPoint"); lua_setglobal(L0, "Path2DControlPoint");
         lua_getfield(L0, -1, "FloatCurveKey"); lua_setglobal(L0, "FloatCurveKey");
         lua_getfield(L0, -1, "RotationCurveKey"); lua_setglobal(L0, "RotationCurveKey");

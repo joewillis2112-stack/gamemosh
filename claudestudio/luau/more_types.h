@@ -9,7 +9,8 @@
 // - Region3: new(min, max) (not normalised: a negative volume is allowed); CFrame, Size, ExpandToGrid.
 // - Color3: GetLuminance (WCAG 2.1 relative luminance of the clamped sRGB colour), GetContrastRatio,
 //   GetContrastingColor(...) (black or white by default; the first on a tie).
-// - Vector3.FromNormalId, Vector3.FromAxis.
+// - Vector3.FromNormalId, Vector3.FromAxis; the deprecated lower-case fromNormalId, fromAxis, max and min (Vector3:Max and
+//   Min as functions of any number of vectors), and BrickColor.New and Random (new and random).
 // - CFrame: lookAlong, fromRotationBetweenVectors, fromEulerAngles(rx, ry, rz, order),
 //   :ToEulerAngles(order), :AngleBetween(other).
 // - Font: Roblox's font datatype (see its section below).
@@ -153,6 +154,7 @@ static int color_getContrastingColor(lua_State* L) {
 }
 
 // ------------------------------------------------------------------ Vector3.FromNormalId, FromAxis
+static int vec_max(lua_State* L); static int vec_min(lua_State* L); // (binding.cpp: Vector3:Max and Min)
 // An enum argument: an EnumItem of `type`, its name, or its value (values from the DataModel's ENUMS).
 static std::string enum_arg(lua_State* L, int idx, const char* type) {
     if (EnumItem* e = to_enum(L, idx)) { if (strcmp(e->type, type)) luaL_error(L, "invalid argument #%d (Enum.%s expected, got Enum.%s)", idx, type, e->type); return e->name; }
@@ -379,14 +381,14 @@ static void register_more_types(lua_State* L) {
     meta(FONT_MT, { { "__index", font_index }, { "__newindex", font_newindex }, { "__eq", font_eq }, { "__tostring", font_tostring } });
     meta(PHYSPROPS_MT, { { "__index", physprops_index }, { "__newindex", ro_newindex }, { "__eq", physprops_eq }, { "__tostring", physprops_tostring } });
     lua_newtable(L);
-    fns({ { "new", bc_new }, { "palette", bc_palette }, { "random", bc_random }, { "White", bc_white }, { "Gray", bc_gray }, { "DarkGray", bc_darkgray },
+    fns({ { "new", bc_new }, { "New", bc_new }, { "palette", bc_palette }, { "random", bc_random }, { "Random", bc_random }, { "White", bc_white }, { "Gray", bc_gray }, { "DarkGray", bc_darkgray },
           { "Black", bc_black }, { "Red", bc_red }, { "Yellow", bc_yellow }, { "Green", bc_green }, { "Blue", bc_blue } });
     lua_setglobal(L, "BrickColor");
     lua_newtable(L); fns({ { "new", rect_new } }); lua_setglobal(L, "Rect");
     lua_newtable(L); fns({ { "new", physprops_new } }); lua_setglobal(L, "PhysicalProperties");
     lua_newtable(L); fns({ { "new", region3_new } }); lua_setglobal(L, "Region3");
     lua_newtable(L); fns({ { "new", font_new }, { "fromEnum", font_fromEnum }, { "fromName", font_fromName }, { "fromId", font_fromId } }); lua_setglobal(L, "Font");
-    lua_getglobal(L, "Vector3"); fns({ { "FromNormalId", vec_fromNormalId }, { "FromAxis", vec_fromAxis } }); lua_pop(L, 1);
+    lua_getglobal(L, "Vector3"); fns({ { "FromNormalId", vec_fromNormalId }, { "FromAxis", vec_fromAxis }, { "fromNormalId", vec_fromNormalId }, { "fromAxis", vec_fromAxis }, { "max", vec_max }, { "min", vec_min } }); lua_pop(L, 1);
     lua_getglobal(L, "CFrame"); lua_setreadonly(L, -1, false);
     fns({ { "lookAlong", cf_lookAlong }, { "fromRotationBetweenVectors", cf_fromRotationBetweenVectors }, { "fromEulerAngles", cf_fromEulerAngles } });
     lua_setreadonly(L, -1, true); lua_pop(L, 1);

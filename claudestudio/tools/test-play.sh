@@ -142,6 +142,8 @@ run --scenario test/scenarios/videoplayer.mjs
 run --scenario test/scenarios/ownbody.mjs
 run --place places/startercharacter-lab.luau --scenario test/scenarios/startercharacter.mjs
 run --scenario test/scenarios/uitable.mjs
+run --scenario test/scenarios/plane2d.mjs
+run --scenario test/scenarios/charlinks.mjs
 run --noshots --scenario test/scenarios/pagelayout.mjs
 run --phone --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs
@@ -300,6 +302,8 @@ timeout 300 node test/descriptions.test.mjs | tail -1 | grep -q PASS && echo "Ac
 timeout 300 node test/ownbody.test.mjs | tail -1 | grep -q PASS && echo "rigs with a body of their own test PASS" || { echo "FAILED: rigs with a body of their own test"; fail=1; }
 timeout 300 node test/serialize.test.mjs | tail -1 | grep -q PASS && echo "SerializationService test PASS" || { echo "FAILED: SerializationService test"; fail=1; }
 timeout 300 node test/testservice.test.mjs | tail -1 | grep -q PASS && echo "TestService test runner test PASS" || { echo "FAILED: TestService test runner test"; fail=1; }
+timeout 300 node test/instancehandle.test.mjs | tail -1 | grep -q PASS && echo "InstanceHandle test PASS" || { echo "FAILED: InstanceHandle test"; fail=1; }
+timeout 300 node test/usertype.test.mjs | tail -1 | grep -q PASS && echo "User and datatype aliases test PASS" || { echo "FAILED: User and datatype aliases test"; fail=1; }
 timeout 600 node test/services.test.mjs | tail -1 | grep -q PASS && echo "services (MemoryStore, ScriptContext, ...) test PASS" || { echo "FAILED: services test"; fail=1; }
 timeout 600 node test/materialvariant.test.mjs | tail -1 | grep -q PASS && echo "MaterialVariant test PASS" || { echo "FAILED: MaterialVariant test"; fail=1; }
 timeout 600 node test/scriptlife.test.mjs | tail -1 | grep -q PASS && echo "script lifecycle (Disabled, RunContext, stopping) test PASS" || { echo "FAILED: script lifecycle test"; fail=1; }

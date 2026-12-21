@@ -625,6 +625,9 @@ export class Character {
     const H = this.p;
     // What pushed it since the last step (runtime/charforces.js: a script's AssemblyLinearVelocity, impulses, movers).
     const ext = !this.dead && this.external ? this.external() : null;
+    // What holds it (runtime/charforces.js links): planes ({ n, d: how far off it now }) and distance ranges ({ anchor,
+    // at, min, max }: a rope, a rod, a spring's limits).
+    const links = !this.dead && this.links ? this.links() : null;
     // Free (Humanoid.PlatformStand, or EvaluateStateMachine false): the Humanoid moves nothing. No walking, jumping,
     // climbing or swimming; only gravity, the floor and what pushes it (OURS: it slides to a stop on the floor at
     // friction 0.3, and keeps its speed in the air).
@@ -763,9 +766,30 @@ export class Character {
     }
     if (ext) ({ horiz, outY, grounded } = this.pushed(ext, horiz, outY, grounded, gravity, dt));
     const out = new Vector3(horiz.x, outY, horiz.z);
+    if (links) { // only along a plane; not farther out than a taut rope (or nearer in than a rod's length)
+      const vy0 = out.y;
+      for (const l of links) {
+        if (l.n) { out.subtractInPlace(l.n.scale(Vector3.Dot(out, l.n))); continue; }
+        const r = l.at.subtract(l.anchor), dist = r.length(); if (dist < 1e-6) continue;
+        const u = r.scale(1 / dist), k = Vector3.Dot(out, u);
+        if ((dist >= l.max - 1e-3 && k > 0) || (dist <= l.min + 1e-3 && k < 0)) out.subtractInPlace(u.scale(k));
+      }
+      if (out.y !== vy0) this.vy = out.y;
+    }
+    const linkPos0 = links && this.ctrl.getPosition().clone();
     this.ctrl.setVelocity(out);
     const support = this.ctrl.checkSupport(dt, new Vector3(0, -1, 0));
     this.ctrl.integrate(dt, support, g);
+    if (links) { // back within them: where the held attachment is after this step's move
+      const p = this.ctrl.getPosition().clone(), moved = p.subtract(linkPos0);
+      for (const l of links) {
+        if (l.n) { p.subtractInPlace(l.n.scale(l.d + Vector3.Dot(moved, l.n))); continue; }
+        const r = l.at.add(p.subtract(linkPos0)).subtract(l.anchor), dist = r.length(); if (dist < 1e-6) continue; // (the held attachment, moved with the step and the corrections so far)
+        const want = Math.min(l.max, Math.max(l.min, dist));
+        if (want !== dist) p.addInPlace(r.scale((want - dist) / dist));
+      }
+      this.ctrl.setPosition(p);
+    }
     this.push(dt);
     this.velocity = this.ctrl.getVelocity().clone(); // a copy: getVelocity returns the controller's own vector
     // A ceiling (or a wall's slope) changed the vertical speed: take the solver's.

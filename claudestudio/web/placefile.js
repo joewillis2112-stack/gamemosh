@@ -8,7 +8,7 @@
 // file and come back pointing at the loaded copies; ones pointing outside the
 // saved tree come back nil. Terrain's cells ride on its node as `voxels`. Attributes ride as `attributes` ([name,
 // type, value] each) and tags as `tags` (CollectionService: "serialized when places are saved").
-import { DataModel, Instance, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, AxesV, FacesV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore, scriptValue, TweenInfo } from './datamodel.js';
+import { DataModel, Instance, InstanceHandleV, V3, V2, C3, UDim, UDim2, NumberRange, NumberSequence, ColorSequence, BrickColor, Font, PhysicalProperties, Rect, RayV, AxesV, FacesV, EnumItem, ENUMS, isA, propertiesOf, attributeType, emptyStore, scriptValue, TweenInfo } from './datamodel.js';
 import { fontFromEnum, enumFromFont } from './fonts.js';
 import { CF } from './cframe.js';
 
@@ -66,6 +66,7 @@ function encode(type, v, ids) {
     case 'PhysicalProperties': return [v.density, v.friction, v.elasticity, v.frictionWeight, v.elasticityWeight, v.acousticAbsorption];
     case 'NumberSequence': case 'ColorSequence': return v.toString(); // Roblox's serialised form
     case 'Instance': return ids.has(v) ? { ref: ids.get(v) } : null;
+    case 'InstanceHandle': return { ref: v.target && ids.has(v.target) ? ids.get(v.target) : null }; // (an attribute: its target inside the file, or empty)
     default: return type.startsWith('Enum.') ? (v.name || v) : undefined; // TweenInfo and other runtime-only types aren't saved
   }
 }
@@ -92,9 +93,11 @@ function decode(type, v) {
   }
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// InstanceHandle attributes, pointing at the loaded copies (empty when their target wasn't in the file).
+const setHandles = (dm, handles, byId) => { for (const [inst, k, v] of handles) dm.setAttribute(inst, k, new InstanceHandleV(v && v.ref !== null && byId.has(v.ref) ? byId.get(v.ref) : null)); };
 // An instance's attributes and tags onto its node, and back.
-function extras(inst, n) {
-  if (inst.attributes && inst.attributes.size) n.attributes = [...inst.attributes].map(([k, v]) => { const ty = attributeType(v); return [k, ty, encode(ty, v, new Map())]; });
+function extras(inst, n, ids = new Map()) {
+  if (inst.attributes && inst.attributes.size) n.attributes = [...inst.attributes].map(([k, v]) => { const ty = attributeType(v); return [k, ty, encode(ty, v, ids)]; });
   if (inst.tags && inst.tags.size) n.tags = [...inst.tags];
   if (inst.path2d && inst.path2d.length) n.path2d = inst.path2d.map(cp => cp.map(u => [u.xs, u.xo, u.ys, u.yo])); // (a Path2D's control points)
   // A StyleRule's properties and transitions, a StyleQuery's conditions (web/uistyles.js): [name, type, value], as attributes.
@@ -105,8 +108,9 @@ function extras(inst, n) {
   if (inst.markers && inst.markers.length) n.markers = inst.markers.map(m => [m.t, m.value]);
   return n;
 }
-function loadExtras(dm, inst, n) {
+function loadExtras(dm, inst, n, handles = []) {
   for (const [k, ty, v] of n.attributes || []) {
+    if (ty === 'InstanceHandle') { handles.push([inst, k, v]); continue; } // (set once every instance is made: setHandles)
     try {
       const val = ty.startsWith('Enum.') ? (ENUMS[ty.slice(5)] && v in ENUMS[ty.slice(5)] ? new EnumItem(ty.slice(5), v, ENUMS[ty.slice(5)][v]) : null) : decode(ty, v);
       if (val !== null) dm.setAttribute(inst, k, val);
@@ -149,7 +153,7 @@ export function savePlace(dm) {
     return out;
   };
   const node = (inst, top) => {
-    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props: props(inst) });
+    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props: props(inst) }, ids);
     if (inst.voxels && inst.voxels.chunks.size) n.voxels = inst.voxels.save(); // Terrain's cells (terrain/voxels.js)
     const kids = top && RUNTIME_CHILDREN.has(inst.ClassName) ? [] : inst.children.filter(c => ids.has(c));
     if (kids.length) n.children = kids.map(c => node(c, false));
@@ -195,7 +199,7 @@ export function saveInstance(root) {
       const dv = p.name === 'Name' ? inst.ClassName : encode(p.type, d[p.name], new Map());
       if (!same(v, dv)) props[p.name] = v;
     }
-    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props });
+    const n = extras(inst, { class: inst.ClassName, id: ids.get(inst), props }, ids);
     const kids = inst.children.filter(c => ids.has(c));
     if (kids.length) n.children = kids.map(node);
     return n;
@@ -204,7 +208,7 @@ export function saveInstance(root) {
 }
 /** A node from saveInstance made again in `dm` (unparented), with its descendants. */
 export function loadInstance(dm, n) {
-  const byId = new Map(), refs = [];
+  const byId = new Map(), refs = [], handles = [];
   const build = (n, parent) => {
     const inst = make(dm, n.class);
     if (!inst) throw new Error(`can't create a ${n.class}`);
@@ -217,13 +221,14 @@ export function loadInstance(dm, n) {
     }
     if (inst.props.CFrame && isA(inst.ClassName, 'BasePart')) { const cf = inst.props.CFrame; inst.props.Position = new V3(cf.x, cf.y, cf.z); inst.props.Orientation = new V3(...cf.toOrientation()); inst.props.Rotation = new V3(...cf.toEulerXYZ()); }
     fontsAfterLoad(inst, n.props);
-    loadExtras(dm, inst, n);
+    loadExtras(dm, inst, n, handles);
     if (parent) dm.setParent(inst, parent);
     for (const c of n.children || []) build(c, inst);
     return inst;
   };
   const root = build(n, null);
   for (const [inst, k, v] of refs) inst.props[k] = v && byId.has(v.ref) ? byId.get(v.ref) : null;
+  setHandles(dm, handles, byId);
   return root;
 }
 
@@ -231,7 +236,7 @@ export function loadInstance(dm, n) {
 export function loadPlace(dm, file) {
   if (!file || file.format !== PLACE_FORMAT) throw new Error('not a Claude Studio place file');
   if (file.version > PLACE_VERSION) throw new Error(`place file version ${file.version} is newer than this studio's (${PLACE_VERSION})`);
-  const warnings = [], byId = new Map(), refs = [], claimed = new Set();
+  const warnings = [], byId = new Map(), refs = [], claimed = new Set(), handles = [];
   dm.store = loadStore(file.store);
   const apply = (inst, props) => {
     const types = new Map(propertiesOf(inst.ClassName).map(p => [p.name, p.type]));
@@ -260,7 +265,7 @@ export function loadPlace(dm, file) {
     if (!inst) { warnings.push(`can't create a ${n.class} (skipped with its children)`); return; }
     byId.set(n.id, inst);
     apply(inst, n.props);
-    loadExtras(dm, inst, n);
+    loadExtras(dm, inst, n, handles);
     if (n.voxels && inst.voxels) inst.voxels.load(n.voxels);
     if (inst.parent !== parent) dm.setParent(inst, parent); // parented complete, top-down, so watchers see each one whole
     for (const c of n.children || []) build(c, inst);
@@ -273,5 +278,6 @@ export function loadPlace(dm, file) {
     for (const c of s.children || []) build(c, svc);
   }
   for (const [inst, k, v] of refs) inst.props[k] = v && byId.has(v.ref) ? byId.get(v.ref) : null;
+  setHandles(dm, handles, byId);
   return warnings;
 }

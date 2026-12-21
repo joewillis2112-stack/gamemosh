@@ -335,6 +335,81 @@ ContentMT.__tostring = function(self) local d = ContentData[self] return d[1] ==
 ContentMT.__eq = function(a, b) local x, y = ContentData[a], ContentData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
 lib.Content = Content
 
+-- InstanceHandle (datatypes/InstanceHandle.yaml): a reference to an Instance (or none: new(nil)) to pick up once it's
+-- there. Get(): the target if it's available, else nil (empty, or destroyed: OURS, everything else is always here);
+-- Wait(timeout): returns at once when available or empty; for a target that's gone, nil after the timeout, or never
+-- without one ("a handle that never resolves"); timeout must be a number above zero. Equal when they name the same
+-- target (all empty handles equal); immutable. It crosses to the engine (binding.cpp T_HANDLE): an attribute set to an
+-- Instance or a handle holds one, so GetAttribute gives one back. OURS: it holds its target as any reference does (the
+-- engine's instances aren't collected by Luau here); tostring is "InstanceHandle".
+local HandleData = setmetatable({}, { __mode = "k" })
+local HandleMT = locked({ __type = "InstanceHandle" })
+local InstanceHandle = {}
+local function handleOf(self, name)
+  local d = HandleData[self]
+  if not d then error("Expected ':' not '.' calling member function " .. name, 3) end
+  return d
+end
+local function present(i) return i ~= nil and not i:__studioDestroyed() end
+local function handleGet(self) local i = handleOf(self, "Get")[1] if present(i) then return i end return nil end
+local function handleWait(self, timeout)
+  local i = handleOf(self, "Wait")[1]
+  if timeout ~= nil and (type(timeout) ~= "number" or not (timeout > 0)) then error("InstanceHandle:Wait: timeout must be a number greater than zero", 2) end
+  if i == nil then return nil end
+  if present(i) then return i end
+  if timeout then task.wait(timeout) return nil end
+  while true do task.wait(3600) end
+end
+function InstanceHandle.new(inst)
+  if inst ~= nil and typeof(inst) ~= "Instance" then error("invalid argument #1 to 'new' (Instance or nil expected, got " .. typeof(inst) .. ")", 2) end
+  local h = setmetatable({}, HandleMT)
+  HandleData[h] = { inst }
+  return h
+end
+HandleMT.__index = function(self, k)
+  if k == "Get" then return handleGet elseif k == "Wait" then return handleWait end
+  if k == "__studioTarget" then local d = HandleData[self] return d and d[1] end -- (binding.cpp, sending it to the engine)
+  error(tostring(k) .. " is not a valid member of InstanceHandle", 2)
+end
+HandleMT.__newindex = function(_, k) error(tostring(k) .. " cannot be assigned to", 2) end
+HandleMT.__tostring = function() return "InstanceHandle" end
+HandleMT.__eq = function(a, b) local x, y = HandleData[a], HandleData[b] return x ~= nil and y ~= nil and rawequal(x[1], y[1]) end
+lib.InstanceHandle = InstanceHandle
+
+-- User (datatypes/User.yaml; players/users.md): a user's identity in a domain: Id, DomainType, DomainId; ToString and
+-- fromString round-trip ("stable, URL-safe, and compact"); fromId(id) in this experience's domain. Player.User (below):
+-- users haven't been moved to scoped IDs yet ("a user's effective user ID currently remains their global user ID"), so
+-- its Id is the player's UserId, in the Experience domain of game.GameId. OURS: the string form ("<type>.<domain>.<id>",
+-- the type's EnumItem value); fromId takes any whole number above zero (the page says above the global user ID range,
+-- the guide that it takes a player's effective ID, which is still the global one); tostring is ToString's.
+local UserData = setmetatable({}, { __mode = "k" })
+local UserMT = locked({ __type = "User" })
+local User = {}
+local function newUser(id, dtype, did) local u = setmetatable({}, UserMT) UserData[u] = { id, dtype, did } return u end
+local function wholeId(v) return type(v) == "number" and v == math.floor(v) and v > 0 and v < 2 ^ 53 end
+function User.fromId(id)
+  if not wholeId(id) then error("User.fromId: a domain user ID (a whole number above 0) was expected", 2) end
+  return newUser(id, Enum.DomainType.Experience, game.GameId)
+end
+function User.fromString(str)
+  if type(str) ~= "string" then error("invalid argument #1 to 'fromString' (string expected, got " .. typeof(str) .. ")", 2) end
+  local t, d, i = string.match(str, "^(%d+)%.(%d+)%.(%d+)$")
+  local kind = t and Enum.DomainType:FromValue(tonumber(t))
+  if not kind or not wholeId(tonumber(i)) then error("User.fromString: \"" .. str .. "\" isn't a User's string", 2) end
+  return newUser(tonumber(i), kind, tonumber(d))
+end
+local function userString(u) local d = UserData[u] return string.format("%d.%d.%d", d[2].Value, d[3], d[1]) end
+UserMT.__index = function(self, k)
+  local d = UserData[self]
+  if k == "Id" then return d[1] elseif k == "DomainType" then return d[2] elseif k == "DomainId" then return d[3] end
+  if k == "ToString" then return function(u) if not UserData[u] then error("Expected ':' not '.' calling member function ToString", 2) end return userString(u) end end
+  error(tostring(k) .. " is not a valid member of User", 2)
+end
+UserMT.__newindex = function(_, k) error(tostring(k) .. " cannot be assigned to", 2) end
+UserMT.__tostring = userString
+UserMT.__eq = function(a, b) local x, y = UserData[a], UserData[b] return x ~= nil and y ~= nil and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] end
+lib.User = User
+
 -- Path2DControlPoint (datatypes/Path2DControlPoint.yaml): a Path2D's control point, its Position, LeftTangent and
 -- RightTangent (UDim2s; new() all {0, 0}, {0, 0}); immutable; equal when all three are. It reaches the engine as its
 -- three UDim2s (lib_callbacks.h's Path2D methods).
@@ -479,8 +554,12 @@ lib.isSharedTable = isST
 -- Mouse.UnitRay (classes/Mouse.yaml): "a unit Ray pointing toward the mouse's 3D position", from the camera: its Origin's
 -- position along its LookVector. nil for anything that isn't a Mouse (the binding then looks the name up as usual).
 -- Path2D.SelectedControlPoint's point (classes/Path2D.yaml: "a read-only computed property"; with no points, a
--- default Path2DControlPoint). The binding asks for both names here.
+-- default Path2DControlPoint). Player.User (above). The binding asks for these names here.
 function lib.UnitRay(self, key)
+  if key == "User" then -- (Player.User, above)
+    if not self:IsA("Player") then return nil end
+    return newUser(self.UserId, Enum.DomainType.Experience, game.GameId)
+  end
   if key == "SelectedControlPointData" then
     if not self:IsA("Path2D") then return nil end
     local t = self:__studioPath2DPoints()[self.SelectedControlPoint]

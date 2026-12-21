@@ -1,7 +1,7 @@
 // Library functions tools/global-gaps.mjs found missing (2026-12-01), from creator-docs libraries/*.yaml:
 // - debug.getmemorycategory(): "the name of the current thread's active memory category" (the one setmemorycategory
-//   set; OURS: one for every thread, "" until set). (debug.dumpcodesize is "only available in the Command Bar in
-//   Studio": not here.)
+//   set; OURS: one for every thread, "" until set). debug.dumpcodesize is "only available in the Command Bar in
+//   Studio, and raises an error when called from anywhere else": every script here is a game's, so it errors.
 // - utf8.nfcnormalize(s) / nfdnormalize(s): Normal Form C / D (the page's String.prototype.normalize).
 // - utf8.graphemes(s, i?, j?): "an iterator function that returns the start and end byte positions of each grapheme
 //   cluster" in bytes i..j ("Negative values count from the end"), from the page's Intl.Segmenter (code points where
@@ -25,6 +25,7 @@ EM_JS(char*, js_grapheme_starts, (const char* s), {
 });
 
 static int l_getmemorycategory(lua_State* L) { lua_pushstring(L, g_memcat.c_str()); return 1; }
+static int l_dumpcodesize(lua_State* L) { luaL_error(L, "debug.dumpcodesize is only available in the Command Bar"); return 0; }
 static int l_nfc(lua_State* L) { char* r = js_normalize(luaL_checkstring(L, 1), 0); lua_pushstring(L, r); free(r); return 1; }
 static int l_nfd(lua_State* L) { char* r = js_normalize(luaL_checkstring(L, 1), 1); lua_pushstring(L, r); free(r); return 1; }
 
@@ -83,6 +84,7 @@ template <int N> static int l_writevector(lua_State* L) {
 static void register_more_globals(lua_State* L) {
     lua_getglobal(L, "debug");
     lua_pushcfunction(L, l_getmemorycategory, "getmemorycategory"); lua_setfield(L, -2, "getmemorycategory");
+    lua_pushcfunction(L, l_dumpcodesize, "dumpcodesize"); lua_setfield(L, -2, "dumpcodesize");
     lua_pop(L, 1);
     lua_getglobal(L, "utf8");
     lua_pushcfunction(L, l_nfc, "nfcnormalize"); lua_setfield(L, -2, "nfcnormalize");

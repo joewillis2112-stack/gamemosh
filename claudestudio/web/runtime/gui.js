@@ -828,7 +828,8 @@ export class Gui {
 
   // UITableLayout (classes/UITableLayout.yaml): the siblings are rows (MajorAxis ColumnMajor: columns) in SortOrder, their
   // visible GuiObject children the cells, in SortOrder too. A cell's room is the content box's size ("the cell
-  // dimensions will be that of the parent", so a table of several cells reaches outside it), or with
+  // dimensions will be that of the parent", so a table of several cells reaches outside it; UNSURE: ui/grid-table-layouts.md
+  // says instead that without fill a cell's own Size, against the container, sets it: the class page is followed), or with
   // FillEmptySpaceColumns / FillEmptySpaceRows the box shared among the columns / rows; through its constraints (a
   // UISizeConstraint's MinSize in a header cell widens its column). Each column is as wide as its widest cell, each row
   // as tall as its tallest; a cell then takes its column's width and row's height through its constraints again (one

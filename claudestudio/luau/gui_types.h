@@ -149,5 +149,7 @@ static void register_gui_types(lua_State* L) {
     push_vec2(L, 1, 1); lua_setfield(L, -2, "one");
     push_vec2(L, 1, 0); lua_setfield(L, -2, "xAxis");
     push_vec2(L, 0, 1); lua_setfield(L, -2, "yAxis");
+    lua_pushcfunction(L, vec2_max, "max"); lua_setfield(L, -2, "max"); // (deprecated: Vector2:Max and Min as functions)
+    lua_pushcfunction(L, vec2_min, "min"); lua_setfield(L, -2, "min");
     lua_setglobal(L, "Vector2");
 }

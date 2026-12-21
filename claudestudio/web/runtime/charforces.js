@@ -7,9 +7,14 @@
 // - the movers on its parts (VectorForce, LinearVelocity, AlignPosition, AlignOrientation, LineForce, the legacy
 //   BodyVelocity, BodyPosition, BodyGyro and the rest: runtime/constraints.js) act on it through `proxy()`, a body
 //   with the calls they make on a Havok one.
+// - links (runtime/constraints.js characterLink): a PlaneConstraint whose Attachment1 is on one of its parts holds that
+//   attachment on the plane through Attachment0, perpendicular to its Axis (physics/2d-physics.md); a rope, rod or
+//   spring's limits keep its attachment within a distance range of the other's. The controller moves only as they let
+//   it and is put back within them after its step.
 // The controller takes what was pushed at its next step. OURS: about the vertical only for turning (the Humanoid keeps
 // it upright), the centre of mass at the root part, and the inertia of a 2 x 5 x 1 box of its mass. Not yet: the
-// joints (HingeConstraint, RopeConstraint and the rest are Havok joints, which need a body of their own).
+// other joints (HingeConstraint, RopeConstraint and the rest are Havok joints, which need a body of their own); a plane
+// whose Attachment0 is the character's.
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { V3, isA, partMass } from '../datamodel.js';
@@ -27,6 +32,8 @@ export class CharacterAssembly {
     this.yaw = char.yaw; this.w = 0;
     model.charAsm = this;
     char.external = () => this.take();
+    this.links = new Map(); // constraint -> { plane: [a0, a1] } or { within: [mine, other, min, max] }, since the last step
+    char.links = () => this.takeLinks();
     // Gravity as a Havok body feels it, a substep at a time (the controller takes a frame's at once): in the air, each
     // physics substep lowers the velocity the movers see by g dt, so one that holds a speed (LinearVelocity) holds it as
     // it would a part's, rather than sagging by a frame's worth.
@@ -88,6 +95,31 @@ export class CharacterAssembly {
     return this.dynamic() ? out : null;
   }
 
+  // A link (runtime/constraints.js, each physics substep). takeLinks, for the controller's step, in world space as
+  // Babylon vectors: a plane's { n, d } (its normal, and how far off it the held attachment is now); a range's
+  // { anchor, at, min, max } (the other attachment, the character's).
+  link(c, l) { this.links.set(c, l); }
+  takeLinks() {
+    if (!this.links.size) return null;
+    const out = [], world = a => { const w = this.dm.attachmentWorld(a).WorldCFrame; return w; };
+    for (const l of this.links.values()) {
+      const atts = l.plane || l.within.slice(0, 2);
+      if (atts.some(a => !a || a.destroyed)) continue;
+      if (l.plane) {
+        const P = world(l.plane[0]), Q = world(l.plane[1]), m = P.m;
+        const n = new Vector3(m[3], m[6], m[9]); // (its Axis: the attachment's X)
+        if (n.lengthSquared() < 1e-9) continue;
+        n.normalize();
+        out.push({ n, d: (Q.x - P.x) * n.x + (Q.y - P.y) * n.y + (Q.z - P.z) * n.z });
+      } else {
+        const [mine, other, min, max] = l.within, M = world(mine), O = world(other);
+        out.push({ at: new Vector3(M.x, M.y, M.z), anchor: new Vector3(O.x, O.y, O.z), min, max });
+      }
+    }
+    this.links.clear();
+    return out.length ? out : null;
+  }
+
   // For runtime/constraints.js: the body a mover on one of its parts acts on ({ body, cf, dynamic, node }).
   proxy() {
     const cf = this.root.props.CFrame;
@@ -118,6 +150,7 @@ export class CharacterAssembly {
     this.gone = true;
     if (this.model.charAsm === this) this.model.charAsm = null;
     if (this.char.external) this.char.external = null;
+    if (this.char.links) this.char.links = null;
     if (this.node) { this.node.dispose(); this.node = null; }
     if (this.obs) { this.scene.onAfterPhysicsObservable.remove(this.obs); this.obs = null; }
   }

@@ -43,6 +43,7 @@ const partMassVolume = p => partMass(p) / physicalOf(p)[0];
 
 const DEG = Math.PI / 180;
 const en = v => v && v.name || v;
+const CHARACTER_LINKS = new Set(['PlaneConstraint', 'Plane', 'RopeConstraint', 'RodConstraint', 'SpringConstraint']);
 const MECHANICAL = new Set(['HingeConstraint', 'BallSocketConstraint', 'RopeConstraint', 'RodConstraint', 'PrismaticConstraint', 'CylindricalConstraint', 'SpringConstraint', 'UniversalConstraint', 'PlaneConstraint', 'Plane']); // (Plane: PlaneConstraint's old name, deprecated)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -62,6 +63,7 @@ export class Constraints {
   constructor(world, dm, scene) {
     Object.assign(this, { world, dm, scene });
     this.live = new Map(); // constraint -> { joint, sig, A, B, state }
+    this.charLinks = new Map(); // a rope's to a character -> { len } (the winch: characterLink)
     this.anchors = new Map(); // part -> { node, body, key }: a static body for an anchored part that has none
     this.list = null;
     this.queue = []; // this substep's impulses: [body, linear impulse at the centre of mass, angular impulse]
@@ -83,7 +85,7 @@ export class Constraints {
   // (runtime/charforces.js). { body, cf (the body's frame now), dynamic, node, character } or null.
   bodyOf(part) {
     const W = this.world, e = W.parts.get(part), ch = characterOf(part);
-    if (ch) return { ...ch.proxy(), character: true };
+    if (ch) return { ...ch.proxy(), character: true, asm: ch };
     if (!e || part.isCharacter) return null;
     if (e.asm && !e.fixed) { const c = W.compounds.get(e.asm.root); return c ? { body: c.body, cf: e.asm.root.props.CFrame, dynamic: true, node: c.node } : null; }
     if (e.agg) return { body: e.agg.body, cf: part.props.CFrame, dynamic: !e.fixed, node: e.mesh };
@@ -259,6 +261,9 @@ export class Constraints {
     const q1 = part(a1), A = this.bodyOf(p0), B = two ? this.bodyOf(p1) : q1 ? this.bodyOf(q1) : null; // (a one-attachment mover's Attachment1: its RelativeTo frame, and a reaction)
     if (!A || (two && !B)) { this.drop(c); return false; }
     if (two && A.body === B.body) { this.drop(c); return false; } // one rigid body: nothing to do
+    // A plane, rope, rod or spring between a character and something else: the character's controller keeps to it
+    // (characterLink; runtime/charforces.js), as Havok joints need a body of their own.
+    if (CHARACTER_LINKS.has(c.ClassName) && B && !A.character !== !B.character) { this.drop(c); return this.characterLink(c, P, A, B, a0, a1, dt); }
     if (MECHANICAL.has(c.ClassName) && (A.character || B.character)) { this.drop(c); return false; } // (a joint needs a Havok body: not yet on a character)
     const w0 = this.dm.attachmentWorld(a0).WorldCFrame, w1 = q1 ? this.dm.attachmentWorld(a1).WorldCFrame : null;
     if (MECHANICAL.has(c.ClassName)) {
@@ -425,6 +430,32 @@ export class Constraints {
       }
       if (!b.reached && d <= P.TargetRadius) { b.reached = true; this.dm.fire(b, 'ReachedTarget', []); }
     }
+  }
+
+  // ---- a character's links (physics/2d-physics.md's avatar on a plane; a rope from the character, as a grappling hook)
+  // The character's controller (runtime/character.js) keeps them: a PlaneConstraint holds the character's Attachment1
+  // on Attachment0's plane (OURS: not the other way round); a RopeConstraint keeps it within Length (the winch as for
+  // parts), a RodConstraint at Length, a SpringConstraint pulls it as it pulls parts, within MinLength..MaxLength when
+  // LimitsEnabled. OURS: the other side doesn't feel a rope's or a rod's pull (a spring's it does).
+  characterLink(c, P, A, B, a0, a1, dt) {
+    const cls = c.ClassName === 'Plane' ? 'PlaneConstraint' : c.ClassName, ch = A.character ? A.asm : B.asm;
+    if (!ch) return false;
+    if (cls === 'PlaneConstraint') { if (A.character) return false; ch.link(c, { plane: [a0, a1] }); return true; }
+    const w0 = this.dm.attachmentWorld(a0).WorldCFrame, w1 = this.dm.attachmentWorld(a1).WorldCFrame, X = axes(w0), Y = axes(w1);
+    const d = sub(Y.p, X.p), dist = len(d), mine = A.character ? a0 : a1, other = A.character ? a1 : a0;
+    if (cls === 'SpringConstraint') {
+      c.props.CurrentLength = dist;
+      this.spring(P, A, B, X.p, Y.p, d, dist, dt);
+      if (P.LimitsEnabled) ch.link(c, { within: [mine, other, Math.max(0, Math.min(P.MinLength, P.MaxLength)), Math.max(0, P.MinLength, P.MaxLength)] });
+      return true;
+    }
+    c.props.CurrentDistance = dist;
+    if (cls === 'RodConstraint') { ch.link(c, { within: [mine, other, Math.max(0, P.Length), Math.max(0, P.Length)] }); return true; }
+    const s = this.charLinks.get(c) || {}; this.charLinks.set(c, s); // (the winch, as mechanical() runs it)
+    if (s.len === undefined || !P.WinchEnabled) s.len = P.WinchEnabled ? Math.min(P.Length, Math.max(dist, 0)) : P.Length;
+    if (P.WinchEnabled) { const step = Math.max(0, P.WinchSpeed) * dt, goal = Math.max(0, P.WinchTarget); s.len += Math.max(-step, Math.min(step, goal - s.len)); }
+    ch.link(c, { within: [mine, other, 0, Math.max(0, s.len)] });
+    return true;
   }
 
   // ---- mechanical constraints
