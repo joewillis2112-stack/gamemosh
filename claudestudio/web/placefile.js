@@ -33,6 +33,10 @@ function fontsAfterLoad(inst, props) {
   else if ('Font' in props) inst.props.FontFace = fontFromEnum(inst.props.Font) || inst.props.FontFace;
 }
 const RUNTIME_CHILDREN = new Set(['Players']); // its children are joined players, not place content
+// Classes Instance.new refuses but a file may carry: the engine made them (connecting Touched makes a
+// TouchInterest) and Clone copies them, so loading makes them too (Roblox's loader makes any class).
+const ENGINE_MADE = new Set(['TouchTransmitter']);
+const make = (dm, cls) => dm.create(cls) || (ENGINE_MADE.has(cls) ? new Instance(dm, cls) : null);
 
 let defaultsDm = null;
 const defaults = new Map();
@@ -202,7 +206,7 @@ export function saveInstance(root) {
 export function loadInstance(dm, n) {
   const byId = new Map(), refs = [];
   const build = (n, parent) => {
-    const inst = dm.create(n.class);
+    const inst = make(dm, n.class);
     if (!inst) throw new Error(`can't create a ${n.class}`);
     byId.set(n.id, inst);
     const types = new Map(propertiesOf(inst.ClassName).map(p => [p.name, p.type]));
@@ -239,19 +243,19 @@ export function loadPlace(dm, file) {
     }
     fontsAfterLoad(inst, props);
     // A part's or an attachment's derived properties follow its CFrame (an attachment's axes are its X and Y).
-    if (inst.props.CFrame && (isA(inst.ClassName, 'BasePart') || inst.ClassName === 'Attachment')) {
+    if (inst.props.CFrame && (isA(inst.ClassName, 'BasePart') || isA(inst.ClassName, 'Attachment'))) {
       const cf = inst.props.CFrame, R = cf.m;
       if (types.has('Position')) inst.props.Position = new V3(cf.x, cf.y, cf.z);
       if (types.has('Orientation')) inst.props.Orientation = new V3(...cf.toOrientation());
       if (types.has('Rotation')) inst.props.Rotation = new V3(...cf.toEulerXYZ());
-      if (inst.ClassName === 'Attachment') { inst.props.Axis = new V3(R[3], R[6], R[9]); inst.props.SecondaryAxis = new V3(R[4], R[7], R[10]); }
+      if (isA(inst.ClassName, 'Attachment')) { inst.props.Axis = new V3(R[3], R[6], R[9]); inst.props.SecondaryAxis = new V3(R[4], R[7], R[10]); }
     }
   };
   const build = (n, parent) => {
     // A new DataModel already has some children (the Workspace's Camera, StarterPlayer's
     // script folders): load onto the matching one rather than add a second.
     const name = (n.props && n.props.Name) || n.class;
-    let inst = parent.children.find(c => !claimed.has(c) && c.ClassName === n.class && c.props.Name === name) || dm.create(n.class);
+    let inst = parent.children.find(c => !claimed.has(c) && c.ClassName === n.class && c.props.Name === name) || make(dm, n.class);
     if (inst) claimed.add(inst);
     if (!inst) { warnings.push(`can't create a ${n.class} (skipped with its children)`); return; }
     byId.set(n.id, inst);

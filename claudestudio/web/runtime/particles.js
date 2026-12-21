@@ -240,7 +240,7 @@ export class Particles {
   // Emitters that draw: under a BasePart in the Workspace (Attachments come with that class).
   collect() {
     const out = [];
-    const walk = inst => { for (const c of inst.children) { if (c.ClassName === 'ParticleEmitter' && (isA(inst.ClassName, 'BasePart') || inst.ClassName === 'Attachment')) out.push(c); walk(c); } };
+    const walk = inst => { for (const c of inst.children) { if (c.ClassName === 'ParticleEmitter' && (isA(inst.ClassName, 'BasePart') || isA(inst.ClassName, 'Attachment'))) out.push(c); walk(c); } };
     walk(this.dm.workspace);
     for (const o of this.owned) out.push(o);
     return out;
@@ -312,11 +312,11 @@ export class Particles {
   // An Attachment is a point with its own axes (Roblox: particles spawn from the attachment's
   // position; its orientation turns EmissionDirection), so every shape collapses to that point.
   frame(part) {
-    const att = part.ClassName === 'Attachment', cf = att ? this.dm.attachmentWorld(part).WorldCFrame : part.props.CFrame, m = cf.m, s = att ? null : part.props.Size;
+    const att = isA(part.ClassName, 'Attachment'), cf = att ? this.dm.attachmentWorld(part).WorldCFrame : part.props.CFrame, m = cf.m, s = att ? null : part.props.Size;
     return { o: [cf.x, cf.y, cf.z], ax: [0, 1, 2].map(k => [m[3 + k], m[6 + k], m[9 + k]]), h: s ? [s.x / 2, s.y / 2, s.z / 2] : [0, 0, 0] };
   }
   // The part an emitter belongs to (its parent, or its attachment's part): velocity and collisions.
-  bodyOf(host) { return host.ClassName === 'Attachment' ? (host.parent && isA(host.parent.ClassName, 'BasePart') ? host.parent : null) : host; }
+  bodyOf(host) { return isA(host.ClassName, 'Attachment') ? (host.parent && isA(host.parent.ClassName, 'BasePart') ? host.parent : null) : host; }
 
   // One new particle, `age` seconds old already (spreads a frame's particles over the frame).
   spawn(e, age) {

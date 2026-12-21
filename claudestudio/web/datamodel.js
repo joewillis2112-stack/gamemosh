@@ -1574,6 +1574,9 @@ export function path2dCurve(inst, what, t) {
 }
 // Modifiers: children of a GuiObject that change how it's drawn or laid out.
 defineClass('UIComponent', 'UIBase', { creatable: false });
+// UIBlur (classes/UIBlur.yaml): blurs what is behind its parent GuiObject (not its children), the blur multiplied by Color
+// at 1 - Transparency (runtime/gui.js: a backdrop filter). Strength: Light, Medium or Heavy (OURS: 6, 12 and 24 pixels).
+defineClass('UIBlur', 'UIComponent', { props: { Color: ['Color3', [1, 1, 1]], Enabled: ['bool', true], Strength: ['Enum.UIBlurStrength', 'Heavy'], Transparency: ['number', 0] } });
 defineClass('UIConstraint', 'UIComponent', { creatable: false });
 // UICorner (classes/UICorner.yaml): each corner's radius; CornerRadius "sets all four ... and reads from TopLeftRadius"
 // (DataModel.set, readout; not saved: placefile.js).
@@ -1809,7 +1812,7 @@ defineClass('Model', 'PVInstance', {
       for (const [p, t] of targets) { const S = p.props.Size; dm.set(p, 'Size', new V3(S.x * f, S.y * f, S.z * f)); }
       for (const [p, t] of targets) dm.set(p, 'CFrame', t);
       const walk = i => { for (const c of i.children) {
-        if (c.ClassName === 'Attachment') dm.set(c, 'CFrame', sc(c.props.CFrame));
+        if (isA(c.ClassName, 'Attachment')) dm.set(c, 'CFrame', sc(c.props.CFrame));
         else if (isA(c.ClassName, 'JointInstance')) { dm.set(c, 'C0', sc(c.props.C0)); dm.set(c, 'C1', sc(c.props.C1)); }
         else if (c.ClassName === 'SpecialMesh') { const S = c.props.Scale, O = c.props.Offset; dm.set(c, 'Scale', new V3(S.x * f, S.y * f, S.z * f)); dm.set(c, 'Offset', new V3(O.x * f, O.y * f, O.z * f)); }
         else if (c.ClassName === 'Humanoid') dm.set(c, 'HipHeight', c.props.HipHeight * f);
@@ -2083,7 +2086,7 @@ defineClass('BasePart', 'PVInstance', {
     // touching"); with CanCollide false, none unless something listens to its Touched (Roblox's TouchInterest).
     // OURS: the other parts need CanTouch.
     GetTouchingParts(self) {
-      const touchy = self.props.CanCollide !== false || !!self.dm.connsOf.get(self)?.get('Touched')?.size;
+      const touchy = self.props.CanCollide !== false || self.children.some(c => c.ClassName === 'TouchTransmitter');
       return [touchy ? self.dm.overlap('part', self, null, { touching: true }) : []];
     },
     // CanCollideWith: both CanCollide, and their collision groups collide (PhysicsService).
@@ -2872,6 +2875,9 @@ defineClass('SelectionSphere', 'PVAdornment', { props: { SurfaceColor3: ['Color3
 // look and fires the mouse events: a face or an axis, MouseDrag's distance in studs or its angle in radians).
 defineClass('PartAdornment', 'GuiBase3d', { creatable: false, props: { Adornee: ['Instance', null] } });
 defineClass('HandlesBase', 'PartAdornment', { creatable: false });
+// SurfaceSelection (classes/SurfaceSelection.yaml): "highlights a particular face (TargetSurface) of its Adornee" in Color3
+// (runtime/adornments.js: a panel over that face; OURS: its look).
+defineClass('SurfaceSelection', 'PartAdornment', { props: { TargetSurface: ['Enum.NormalId', 'Right'] } });
 defineClass('Handles', 'HandlesBase', { props: { Faces: ['Faces', 63], Style: ['Enum.HandlesStyle', 'Resize'] }, events: ['MouseButton1Down', 'MouseButton1Up', 'MouseDrag', 'MouseEnter', 'MouseLeave'] });
 defineClass('ArcHandles', 'HandlesBase', { props: { Axes: ['Axes', 7] }, events: ['MouseButton1Down', 'MouseButton1Up', 'MouseDrag', 'MouseEnter', 'MouseLeave'] });
 defineClass('HandleAdornment', 'PVAdornment', { creatable: false, props: { AdornCullingMode: ['Enum.AdornCullingMode', 'Automatic'], AlwaysOnTop: ['bool', false], CFrame: ['CFrame'], SizeRelativeOffset: ['Vector3', [0, 0, 0]], ZIndex: ['number', -1] },
@@ -2924,6 +2930,12 @@ defineClass('Attachment', 'Instance', {
     GetConstraints(self) { return [self.dm.byHandle.filter(i => i && !i.destroyed && isA(i.ClassName, 'Constraint') && (i.props.Attachment0 === self || i.props.Attachment1 === self))]; },
   },
 });
+// Bone (classes/Bone.yaml): an Attachment that skinned meshes follow. Transform is "the current animated offset of the bone
+// relative to its CFrame" (set by animations, as Motor6D.Transform; scripts can set it); TransformedCFrame is CFrame *
+// Transform, TransformedWorldCFrame the same in the world. Under another Bone "the child bone's world position will be
+// relative to the parent bone's position" (attachmentParentCF); WorldCFrame and the other world properties "return the
+// initial un-transformed position". (OURS, not yet: skinned meshes drawn by them.)
+defineClass('Bone', 'Attachment', { props: { Transform: ['CFrame'], TransformedCFrame: ['CFrame'], TransformedWorldCFrame: ['CFrame'] } });
 // Bodies. HumanoidDescription (Roblox): a character's look, here its body scales and six body colours
 // (defaults from the API dump: the colours start black, as Roblox's do). BodyColors (Roblox): a
 // character's six colours as worn. BodyShape (Claude Studio's own): the shape of a generated R15 body
@@ -3065,7 +3077,7 @@ defineClass('RigidConstraint', 'Constraint');
 function posedPart(j) {
   if (j.ClassName === 'Motor6D') return j.props.Part1 || null;
   if (j.ClassName !== 'AnimationConstraint') return null;
-  const a = j.props.Attachment1, p = a && !a.destroyed && a.ClassName === 'Attachment' ? a.parent : null;
+  const a = j.props.Attachment1, p = a && !a.destroyed && isA(a.ClassName, 'Attachment') ? a.parent : null;
   return p && isA(p.ClassName, 'BasePart') ? p : null;
 }
 defineClass('AnimationConstraint', 'Constraint', { props: { AngularDamping: ['number', 1], AngularStrength: ['number', 1], IsKinematic: ['bool', false], LinearDamping: ['number', 1], LinearStrength: ['number', 1], MaxForce: ['number', 10000], MaxTorque: ['number', 10000], Transform: ['CFrame'], C0: ['CFrame'], C1: ['CFrame'], Part0: ['Instance', null], Part1: ['Instance', null] } });
@@ -3303,6 +3315,9 @@ defineClass('Camera', 'PVInstance', {
   },
   events: ['InterpolationFinished'],
 });
+// ViewportCamera (classes/ViewportCamera.yaml): "a Camera that replicates and is saved as authored content, for use with
+// ViewportFrames or as a ThumbnailCamera": a Camera in every other way.
+defineClass('ViewportCamera', 'Camera', {});
 // A CFrame at `at` looking at `to` (Roblox's CFrame.lookAt, up +Y).
 function lookAtCF(at, to) {
   let lx = to[0] - at[0], ly = to[1] - at[1], lz = to[2] - at[2];
@@ -3611,7 +3626,7 @@ defineClass('DragDetector', 'ClickDetector', {
 export function dragReference(d) {
   const R = d.props.ReferenceInstance, dm = d.dm;
   if (R && !R.destroyed) {
-    if (R.ClassName === 'Attachment') return dm.attachmentWorld(R).WorldCFrame;
+    if (isA(R.ClassName, 'Attachment')) return dm.attachmentWorld(R).WorldCFrame;
     if (isA(R.ClassName, 'PVInstance')) { const g = lookup(R.ClassName, 'methods', 'GetPivot'); if (g) return g(R)[0]; }
   }
   const P = d.parent, g = P && lookup(P.ClassName, 'methods', 'GetPivot'), pv = g ? g(P)[0] : null;
@@ -3877,13 +3892,13 @@ defineClass('Humanoid', 'Instance', {
       const ch = self.parent, root = ch && ch.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart'));
       if (!root) return [];
       const parts = ch.children.filter(c => isA(c.ClassName, 'BasePart')), seen = new Set([root]), queue = [root];
-      const atts = p => p.children.filter(c => c.ClassName === 'Attachment' && c.props.Name.endsWith('RigAttachment'));
+      const atts = p => p.children.filter(c => isA(c.ClassName, 'Attachment') && c.props.Name.endsWith('RigAttachment'));
       while (queue.length) {
         const p = queue.shift();
         for (const a of atts(p)) {
-          const other = parts.find(q => !seen.has(q) && q.children.some(c => c.ClassName === 'Attachment' && c.props.Name === a.props.Name));
+          const other = parts.find(q => !seen.has(q) && q.children.some(c => isA(c.ClassName, 'Attachment') && c.props.Name === a.props.Name));
           if (!other) continue;
-          const b = other.children.find(c => c.ClassName === 'Attachment' && c.props.Name === a.props.Name), name = a.props.Name.slice(0, -'RigAttachment'.length);
+          const b = other.children.find(c => isA(c.ClassName, 'Attachment') && c.props.Name === a.props.Name), name = a.props.Name.slice(0, -'RigAttachment'.length);
           for (const old of other.children.slice()) if (old.ClassName === 'Motor6D' && old.props.Name === name) self.dm.destroy(old);
           const m = self.dm.create('Motor6D');
           self.dm.set(m, 'Name', name); self.dm.set(m, 'C0', a.props.CFrame); self.dm.set(m, 'C1', b.props.CFrame);
@@ -3909,9 +3924,9 @@ defineClass('Humanoid', 'Instance', {
       if (bp === 'Unknown' || !ch) return [false];
       const name = bp === 'RootPart' ? 'HumanoidRootPart' : bp, old = ch.children.find(c => c.props.Name === name && isA(c.ClassName, 'BasePart') && c !== part);
       if (!old) return [false];
-      const has = (p, n) => p.children.find(c => c.ClassName === 'Attachment' && c.props.Name === n);
+      const has = (p, n) => p.children.find(c => isA(c.ClassName, 'Attachment') && c.props.Name === n);
       for (const c of old.children.slice()) {
-        if (c.ClassName === 'Motor6D' || (c.ClassName === 'Attachment' && !has(part, c.props.Name))) dm.setParent(c, part);
+        if (c.ClassName === 'Motor6D' || (isA(c.ClassName, 'Attachment') && !has(part, c.props.Name))) dm.setParent(c, part);
       }
       dm.set(part, 'CFrame', old.props.CFrame);
       dm.setParent(part, ch);
@@ -4166,7 +4181,7 @@ function limitAccessories(dm, ch, root, list, A) {
     if (!h || !h.props.CFrame) continue;
     const corners = boxCorners(inv.mul(h.props.CFrame), h.props.Size);
     if (corners.every(inside)) continue;
-    const att = h.children.find(c => c.ClassName === 'Attachment');
+    const att = h.children.find(c => isA(c.ClassName, 'Attachment'));
     if (A.LimitMethod !== 'Scale' || !att) { dm.destroy(a); continue; }
     const w = inv.mul(h.props.CFrame.mul(att.props.CFrame)), p = [w.x, w.y, w.z];
     if (!inside(p)) { dm.destroy(a); continue; }
@@ -4177,7 +4192,7 @@ function limitAccessories(dm, ch, root, list, A) {
     // Shrunk about the attachment: the Handle's size, its attachments' offsets and its mesh's scale, by s.
     dm.set(h, 'Size', new V3(S.x * s, S.y * s, S.z * s));
     for (const c of h.children) {
-      if (c.ClassName === 'Attachment') { const cf = c.props.CFrame; dm.set(c, 'CFrame', new CF([cf.x * s, cf.y * s, cf.z * s, ...cf.m.slice(3)])); }
+      if (isA(c.ClassName, 'Attachment')) { const cf = c.props.CFrame; dm.set(c, 'CFrame', new CF([cf.x * s, cf.y * s, cf.z * s, ...cf.m.slice(3)])); }
       else if (c.ClassName === 'SpecialMesh' || isA(c.ClassName, 'DataModelMesh')) { const k = c.props.Scale; if (k) dm.set(c, 'Scale', new V3(k.x * s, k.y * s, k.z * s)); }
     }
   }
@@ -4364,13 +4379,13 @@ export function attachAccessory(dm, model, acc) {
   const find = (inst, name) => {
     for (const c of inst.children) {
       if (isA(c.ClassName, 'Accoutrement') || c.ClassName === 'Tool') continue;
-      if (c.ClassName === 'Attachment' && c.props.Name === name && c.parent !== model && isA(c.parent.ClassName, 'BasePart')) return c;
+      if (isA(c.ClassName, 'Attachment') && c.props.Name === name && c.parent !== model && isA(c.parent.ClassName, 'BasePart')) return c;
       const r = find(c, name); if (r) return r;
     }
     return null;
   };
   for (const ha of handle.children) {
-    if (ha.ClassName !== 'Attachment') continue;
+    if (!isA(ha.ClassName, 'Attachment')) continue;
     const ca = find(model, ha.props.Name);
     if (!ca) continue;
     const w = dm.create('Weld'), limb = ca.parent;
@@ -4387,8 +4402,8 @@ export function attachAccessory(dm, model, acc) {
   // Head's HatAttachment, else the top of the Head (UNSURE: the old behaviour, from classic hat givers: AttachmentPos
   // (0, -0.25, 0) raises the hat a quarter stud).
   const head = model.children.find(c => c.props.Name === 'Head' && isA(c.ClassName, 'BasePart'));
-  if (!head || handle.children.some(c => c.ClassName === 'Attachment')) return null;
-  const hat = head.children.find(c => c.ClassName === 'Attachment' && c.props.Name === 'HatAttachment');
+  if (!head || handle.children.some(c => isA(c.ClassName, 'Attachment'))) return null;
+  const hat = head.children.find(c => isA(c.ClassName, 'Attachment') && c.props.Name === 'HatAttachment');
   const w = dm.create('Weld');
   dm.set(w, 'Name', 'AccessoryWeld'); dm.set(w, 'C0', acc.props.AttachmentPoint || new CF()); dm.set(w, 'C1', hat ? hat.props.CFrame : new CF([0, head.props.Size.y / 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]));
   dm.set(w, 'Part0', handle); dm.set(w, 'Part1', head);
@@ -4488,6 +4503,10 @@ defineClass('Keyframe', 'Instance', {
 });
 defineClass('KeyframeMarker', 'Instance', { props: { Value: ['string', ''] } });
 defineClass('PoseBase', 'Instance', { creatable: false, props: { EasingStyle: ['Enum.PoseEasingStyle', 'Linear'], EasingDirection: ['Enum.PoseEasingDirection', 'In'], Weight: ['number', 1] } });
+defineClass('TouchTransmitter', 'Instance', { creatable: false }); // (made by connecting Touched or TouchEnded: DataModel.connect)
+// NumberPose (classes/NumberPose.yaml): a FACS control's value in a Keyframe, by its name. (Played: OURS, not yet:
+// FaceControls isn't modelled.)
+defineClass('NumberPose', 'PoseBase', { props: { Value: ['number', 0] } });
 defineClass('Pose', 'PoseBase', {
   props: { CFrame: ['CFrame', null] },
   methods: {
@@ -6777,6 +6796,13 @@ export class DataModel {
     if (!byEv.has(ev)) byEv.set(ev, new Set());
     byEv.get(ev).add(id);
     this.listening.set(ev, (this.listening.get(ev) || 0) + 1);
+    // TouchTransmitter (classes/TouchTransmitter.yaml): "The TouchTransmitter object named 'TouchInterest' is created and
+    // parented to a BasePart when the BasePart.Touched or BasePart.TouchEnded events are listened (connected) to.
+    // Removing the TouchTransmitter will prevent the touched events from working" (runtime/touches.js looks for it).
+    // A later connection makes another (UNSURE: Roblox's docs don't say).
+    if ((ev === 'Touched' || ev === 'TouchEnded') && isA(inst.ClassName, 'BasePart') && !inst.children.some(c => c.ClassName === 'TouchTransmitter')) {
+      const t = new Instance(this, 'TouchTransmitter'); t.props.Name = 'TouchInterest'; this.setParent(t, inst);
+    }
     // A RemoteEvent's messages kept while nothing listened: delivered in order now (one each to a Wait()).
     const q = inst.queued && inst.queued[ev];
     while (q && q.length && byEv.get(ev).size) this.fire(inst, ev, q.shift());
@@ -6817,11 +6843,12 @@ export class DataModel {
     const isIn = this.inGame(inst);
     if (isIn !== wasIn) {
       if (this.tagged.size > 0) this.taggedMoved(inst, isIn);
+      if (this.anyHear(isIn ? 'ItemAdded' : 'ItemRemoved')) this.collectionMoved(inst, isIn);
       if (!isIn) this.soundsLeft(inst);
       else this.audioEntered(inst);
     }
     if (inst.ClassName === 'Explosion' && !inst.went && p && isDescendant(inst, this.workspace)) (this.explosions || (this.explosions = [])).push(inst);
-    if (inst.ClassName === 'Attachment') this.attachmentWorld(inst);
+    if (isA(inst.ClassName, 'Attachment')) this.attachmentWorld(inst);
     if (inst.ClassName === 'Tool' && this.services.ContextActionService) {
       const lp = this.services.Players && this.services.Players.props.LocalPlayer, ch = lp && lp.props.Character;
       if (ch && old === ch) this.fire(this.services.ContextActionService, 'LocalToolUnequipped', [inst]);
@@ -6905,7 +6932,7 @@ export class DataModel {
       for (const [k, v] of Object.entries(all)) if (k !== key) { inst.props[k] = v; this.notify(inst, k); this.fire(inst, 'Changed', [k]); }
       if (key !== 'Orientation') value = all[key];
     }
-    if (inst.ClassName === 'Attachment' && (key === 'WorldCFrame' || key === 'WorldPosition' || key === 'WorldOrientation')) {
+    if (isA(inst.ClassName, 'Attachment') && (key === 'WorldCFrame' || key === 'WorldPosition' || key === 'WorldOrientation')) {
       // A world placement becomes the local one under the part.
       const w = this.attachmentWorld(inst).WorldCFrame;
       const world = key === 'WorldCFrame' ? value : key === 'WorldPosition' ? w.withPosition(value.x, value.y, value.z) : CF.fromOrientation(w.x, w.y, w.z, value.x, value.y, value.z);
@@ -6916,8 +6943,8 @@ export class DataModel {
     if ((key === 'CFrame' || key === 'Position' || key === 'Orientation' || key === 'Rotation') && inst.props.CFrame) return this.place(inst, key, value);
     if (inst.ClassName === 'Tool' && GRIP_VIEWS.has(key)) return this.setGrip(inst, key, value);
     if (key === 'FontSize' && 'TextSize' in inst.props) { const n = +String(enumName(value)).replace('Size', ''); if (n > 0) this.set(inst, 'TextSize', n); }
-    if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView') && typeof value === 'number') { const V = inst.props.ViewportSize; return this.set(inst, 'FieldOfView', fovFrom(key, value, V.x, V.y)); }
-    if (inst.ClassName === 'Camera' && key === 'CameraType' && enumName(value) !== 'Scriptable' && inst.roll) { inst.roll = 0; this.notify(inst, 'Roll'); }
+    if (isA(inst.ClassName, 'Camera') && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView') && typeof value === 'number') { const V = inst.props.ViewportSize; return this.set(inst, 'FieldOfView', fovFrom(key, value, V.x, V.y)); }
+    if (isA(inst.ClassName, 'Camera') && key === 'CameraType' && enumName(value) !== 'Scriptable' && inst.roll) { inst.roll = 0; this.notify(inst, 'Roll'); }
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') for (const k of ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius']) this.set(inst, k, value);
     if (key === 'OpenTypeFeatures' && 'OpenTypeFeaturesError' in inst.props) { const e = openType(value).error; if (inst.props.OpenTypeFeaturesError !== e) { inst.props.OpenTypeFeaturesError = e; this.notify(inst, 'OpenTypeFeaturesError'); this.fire(inst, 'Changed', ['OpenTypeFeaturesError']); } }
     if (inst.ClassName === 'BuoyancySensor' && (key === 'FullySubmerged' || key === 'TouchingSurface') && inst.props[key] !== !!value) this.fire(inst, 'OnSensorOutputChanged', []); // (handlers run after this change: events are deferred)
@@ -6977,7 +7004,7 @@ export class DataModel {
       this.fire(inst, 'Changed', ['Enabled']); this.fire(inst, 'Changed', ['Disabled']);
       return;
     }
-    if (inst.ClassName === 'Camera' && key === 'FieldOfView') value = Math.min(Math.max(+value || 0, 1), 120);
+    if (isA(inst.ClassName, 'Camera') && key === 'FieldOfView') value = Math.min(Math.max(+value || 0, 1), 120);
     if (isA(inst.ClassName, 'Light')) {
       if (key === 'Range') value = Math.min(Math.max(+value || 0, 0), LIGHT_RANGE_MAX);
       if (key === 'Angle') value = Math.min(Math.max(+value || 0, 0), 180);
@@ -7018,8 +7045,8 @@ export class DataModel {
     const part = isA(inst.ClassName, 'BasePart');
     if (part && key === 'CFrame') this.assemblies.moveWith(inst, cf); // its assembly moves with it
     Object.assign(P, next);
-    if (inst.ClassName === 'Attachment') { const R = cf.m; Object.assign(P, { Axis: new V3(R[3], R[6], R[9]), SecondaryAxis: new V3(R[4], R[7], R[10]) }); this.attachmentWorld(inst); }
-    else for (const c of inst.children) if (c.ClassName === 'Attachment') this.attachmentWorld(c);
+    if (isA(inst.ClassName, 'Attachment')) { const R = cf.m; Object.assign(P, { Axis: new V3(R[3], R[6], R[9]), SecondaryAxis: new V3(R[4], R[7], R[10]) }); this.attachmentWorld(inst); }
+    else for (const c of inst.children) if (isA(c.ClassName, 'Attachment')) this.attachmentWorld(c);
     this.notify(inst, 'CFrame');
     if (part && key !== 'CFrame') this.assemblies.reweld(inst); // Position, Orientation, Rotation: it moves alone; its WeldConstraints re-take their offsets
     for (const k of changed) this.fire(inst, 'Changed', [k]);
@@ -7043,10 +7070,11 @@ export class DataModel {
       inst.props.ResolvedText = R.mode === 'text' ? R.text : ''; inst.props.ResolvedImageContent = R.mode === 'image' ? R.content : new ContentV();
     }
     if (inst.ClassName === 'AnimationConstraint' && /^(C0|C1|Part0|Part1)$/.test(key)) { // (read-only aliases)
-      const a = inst.props['Attachment' + key[key.length - 1]], ok = a && !a.destroyed && a.ClassName === 'Attachment';
+      const a = inst.props['Attachment' + key[key.length - 1]], ok = a && !a.destroyed && isA(a.ClassName, 'Attachment');
       inst.props[key] = key[0] === 'C' ? (ok ? a.props.CFrame : new CF()) : ok && a.parent && isA(a.parent.ClassName, 'BasePart') ? a.parent : null;
     }
-    if (inst.ClassName === 'Attachment' && key.startsWith('World')) this.attachmentWorld(inst);
+    if (isA(inst.ClassName, 'Attachment') && key.startsWith('World')) this.attachmentWorld(inst);
+    if (inst.ClassName === 'Bone' && (key === 'TransformedCFrame' || key === 'TransformedWorldCFrame')) { inst.props.TransformedCFrame = inst.props.CFrame.mul(inst.props.Transform); inst.props.TransformedWorldCFrame = this.boneWorld(inst); }
     if (isA(inst.ClassName, 'BasePart')) {
       if (key === 'Rotation' && inst.props.CFrame) { const [rx, ry, rz] = inst.props.CFrame.toEulerXYZ(); inst.props.Rotation = new V3(Math.fround(rx), Math.fround(ry), Math.fround(rz)); } // (a moving part's, as now)
       else if (key === 'Mass') inst.props.Mass = partMass(inst);
@@ -7065,13 +7093,13 @@ export class DataModel {
     if (key === 'CornerRadius' && inst.ClassName === 'UICorner') inst.props.CornerRadius = inst.props.TopLeftRadius;
     if (inst.ClassName === 'AlignOrientation' && ALIGN_VIEWS.has(key) && inst.props.CFrame) inst.props[key] = alignViews(inst.props.CFrame)[key];
     if (ACCOUTREMENT_VIEWS.has(key) && isA(inst.ClassName, 'Accoutrement') && inst.props.AttachmentPoint) inst.props[key] = accoutrementViews(inst.props.AttachmentPoint)[key];
-    if (inst.ClassName === 'Camera' && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
+    if (isA(inst.ClassName, 'Camera') && (key === 'DiagonalFieldOfView' || key === 'MaxAxisFieldOfView')) { const V = inst.props.ViewportSize, f = fovs(inst.props.FieldOfView, V.x, V.y); inst.props[key] = key === 'DiagonalFieldOfView' ? f.diagonal : f.maxAxis; }
     if (key === 'FontSize' && 'TextSize' in inst.props) { const t = inst.props.TextSize; inst.props.FontSize = Object.keys(ENUMS.FontSize).reduce((best, k) => Math.abs(+k.slice(4) - t) < Math.abs(+best.slice(4) - t) ? k : best); }
     if (inst.ClassName === 'Humanoid' && key === 'RootPart') { const m = inst.parent, r = m && m.children.find(c => c.props.Name === 'HumanoidRootPart' && isA(c.ClassName, 'BasePart')); inst.props.RootPart = r || null; }
     if (inst.ClassName === 'Workspace' && key === 'DistributedGameTime') inst.props.DistributedGameTime = this.clock || 0;
     if (key === 'WorldRotationAxis' && inst.ClassName === 'CylindricalConstraint') {
       const a0 = inst.props.Attachment0, t = (+inst.props.InclinationAngle || 0) * Math.PI / 180, l = [Math.cos(t), Math.sin(t), 0];
-      if (a0 && a0.ClassName === 'Attachment') { const m = this.attachmentWorld(a0).WorldCFrame.m; inst.props.WorldRotationAxis = new V3(...[0, 1, 2].map(r => m[3 + r * 3] * l[0] + m[4 + r * 3] * l[1] + m[5 + r * 3] * l[2])); }
+      if (a0 && isA(a0.ClassName, 'Attachment')) { const m = this.attachmentWorld(a0).WorldCFrame.m; inst.props.WorldRotationAxis = new V3(...[0, 1, 2].map(r => m[3 + r * 3] * l[0] + m[4 + r * 3] * l[1] + m[5 + r * 3] * l[2])); }
       else inst.props.WorldRotationAxis = new V3(...l);
     }
     if (key === 'ResizeIncrement' && isA(inst.ClassName, 'BasePart')) inst.props.ResizeIncrement = inst.ClassName === 'TrussPart' ? 2 : 1;
@@ -7089,7 +7117,12 @@ export class DataModel {
     if (key === 'AssemblyMass' && isA(inst.ClassName, 'BasePart')) { const a = this.assemblies.of.get(inst); inst.props.AssemblyMass = a ? a.parts.reduce((m, q) => m + (massless(q, a) ? 0 : partMass(q)), 0) : partMass(inst); }
   }
   // An attachment's frame in the world: its part's CFrame times its own (refreshed on every read).
-  attachmentParentCF(a) { const p = a.parent; return p && isA(p.ClassName, 'BasePart') && p.props.CFrame ? p.props.CFrame : new CF(); }
+  attachmentParentCF(a) { const p = a.parent; return p && isA(p.ClassName, 'BasePart') && p.props.CFrame ? p.props.CFrame : a.ClassName === 'Bone' && p && isA(p.ClassName, 'Attachment') ? this.attachmentWorld(p).WorldCFrame : new CF(); }
+  // A Bone's TransformedWorldCFrame: its parent bone's (or its part's frame, or its parent attachment's) times CFrame * Transform.
+  boneWorld(b) {
+    const p = b.parent, base = p && p.ClassName === 'Bone' ? this.boneWorld(p) : p && isA(p.ClassName, 'Attachment') ? this.attachmentWorld(p).WorldCFrame : p && isA(p.ClassName, 'BasePart') && p.props.CFrame ? p.props.CFrame : new CF();
+    return base.mul(b.props.CFrame).mul(b.props.Transform);
+  }
   attachmentWorld(a) {
     const P = a.props, w = this.attachmentParentCF(a).mul(P.CFrame), [ox, oy, oz] = w.toOrientation(), R = w.m;
     return Object.assign(P, {
@@ -7197,12 +7230,12 @@ export class DataModel {
     }
   }
   // An AnimationController's Animator moves its model's parts: each Motor6D (or AnimationConstraint: its Attachment1's
-  // part, as its Part1) whose Part1 is named by a pose of the playing
+  // part, as its Part1; or a Bone, by its own name) whose Part1 is named by a pose of the playing
   // tracks gets that pose as its Transform (blended toward none by the tracks' weight); one no longer posed goes back to
   // none. The assemblies holding them are placed again from their roots (Part1 = Part0 * C0 * Transform * C1:Inverse()).
   poseModel(a) {
     const model = a.parent && a.parent.parent, joints = a.destroyed ? new Map() : animatedJoints(a), now = new Set();
-    const walk = i => { for (const c of i.children) { const p1 = posedPart(c); if (p1) { const s = joints.get(p1.props.Name); if (s) { c.props.Transform = s.w >= 1 ? s.cf : new CF().lerp(s.cf, s.w); now.add(c); } } walk(c); } };
+    const walk = i => { for (const c of i.children) { const p1 = posedPart(c), key = p1 ? p1.props.Name : c.ClassName === 'Bone' ? c.props.Name : null; if (key) { const s = joints.get(key); if (s) { c.props.Transform = s.w >= 1 ? s.cf : new CF().lerp(s.cf, s.w); now.add(c); } } walk(c); } }; // (a Bone by its own name)
     if (model && joints.size) walk(model);
     const all = new Set([...(a.posed || []), ...now]);
     for (const j of a.posed || []) if (!now.has(j)) j.props.Transform = new CF();
@@ -7333,7 +7366,7 @@ export class DataModel {
   selectorEnv() {
     return this._selEnv || (this._selEnv = {
       isA,
-      positionOf: i => isA(i.ClassName, 'BasePart') ? i.props.CFrame : isA(i.ClassName, 'Model') ? modelPivot(i) : i.ClassName === 'Attachment' ? this.attachmentWorld(i).WorldCFrame : null,
+      positionOf: i => isA(i.ClassName, 'BasePart') ? i.props.CFrame : isA(i.ClassName, 'Model') ? modelPivot(i) : isA(i.ClassName, 'Attachment') ? this.attachmentWorld(i).WorldCFrame : null,
       prop: (i, key) => { const k = realKey(i, key); return typeof k === 'string' && k in i.props ? scriptValue(i, k) : undefined; },
     });
   }
@@ -7543,8 +7576,8 @@ export class DataModel {
   audioCFrame(i) {
     const at = enumName(i.props.PositionType) === 'Instance' ? i.props.PositionInstance : i.parent;
     if (!at || at.destroyed) return null;
-    if (at.ClassName === 'Attachment') return at.parent ? this.attachmentWorld(at).WorldCFrame : null;
-    if (at.ClassName === 'Camera' || isA(at.ClassName, 'BasePart')) return at.props.CFrame || null;
+    if (isA(at.ClassName, 'Attachment')) return at.parent ? this.attachmentWorld(at).WorldCFrame : null;
+    if (isA(at.ClassName, 'Camera') || isA(at.ClassName, 'BasePart')) return at.props.CFrame || null;
     if (isA(at.ClassName, 'Model')) return modelPivot(at);
     return null;
   }
@@ -7593,6 +7626,12 @@ export class DataModel {
     this.notify(inst, 'Attributes');
   }
   inGame(inst) { for (let i = inst; i; i = i.parent) if (i === this.game) return true; return false; }
+  // CollectionService.ItemAdded / ItemRemoved (deprecated): one of COLLECTED's classes entering or leaving the DataModel.
+  collectionMoved(inst, isIn) {
+    const cs = this.services.CollectionService; if (!cs) return;
+    const walk = i => { if (COLLECTED.has(i.ClassName)) this.fire(cs, isIn ? 'ItemAdded' : 'ItemRemoved', [i]); i.children.forEach(walk); };
+    walk(inst);
+  }
   // How many instances in the DataModel carry the tag.
   tagCount(tag) { let n = 0; for (const i of this.tagged.get(tag) || []) if (this.inGame(i)) n++; return n; }
   cs() { return this.services.CollectionService || null; }
@@ -7750,7 +7789,7 @@ export function partMass(p) {
   return density * volume;
 }
 const SENSOR_OUT = new Set(['SensedPart', 'HitFrame', 'HitNormal', 'SensedMaterial']);
-const READ_ONLY = new Set(['Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
+const READ_ONLY = new Set(['Bone.TransformedCFrame', 'Bone.TransformedWorldCFrame', 'Players.NumPlayers', 'Debris.MaxItems', 'GuiService.IsModalDialog', 'GuiService.IsWindows', 'UserGameSettings.VignetteEnabled', 'UserGameSettings.VRSmoothRotationEnabled', 'StarterPlayer.AllowCustomAnimations', 'InputActionLabel.ResolvedText', 'InputActionLabel.ResolvedImageContent', 'AnimationConstraint.C0', 'AnimationConstraint.C1', 'AnimationConstraint.Part0', 'AnimationConstraint.Part1', 'AudioDeviceInput.Active', 'AudioDeviceInput.IsReady', 'ControllerBase.Active', 'AtmosphereSensor.AirDensity', 'AtmosphereSensor.RelativeWindVelocity', 'BasePart.ResizeableFaces', 'InputAction.PreferredBinding', 'ParticleEmitter.FlipbookIncompatible', 'StarterGear.Loaded', 'ContentProvider.BaseUrl', 'StyleRule.SelectorError', 'StyleQuery.IsActive', 'GuiService.ReducedMotionEnabled', 'BasePart.ResizeIncrement', 'CylindricalConstraint.WorldRotationAxis', 'CoreGui.Version', 'AnimationClip.Length', 'Dialog.InUse', 'UIPageLayout.CurrentPage', 'TestService.Enabled', 'TestService.ErrorCount', 'TestService.TestCount', 'TestService.WarnCount', 'GuiService.TopbarInset', 'GuiService.PreferredTextSize', 'GuiService.ViewportDisplaySize', ...['ContactsCount', 'DataReceiveKbps', 'DataSendKbps', 'FrameTime', 'HeartbeatTime', 'HeartbeatTimeMs', 'InstanceCount', 'MovingPrimitivesCount', 'PhysicsReceiveKbps', 'PhysicsSendKbps', 'PhysicsStepTime', 'PhysicsStepTimeMs', 'PrimitivesCount', 'RenderCPUFrameTime', 'RenderGPUFrameTime', 'SceneDrawcallCount', 'SceneTriangleCount', 'ShadowsDrawcallCount', 'ShadowsTriangleCount', 'UI2DDrawcallCount', 'UI2DTriangleCount', 'UI3DDrawcallCount', 'UI3DTriangleCount', 'MemoryTrackingEnabled'].map(k => 'Stats.' + k), 'TextChatService.ChatVersion', 'Chat.LoadDefaultChat', 'TextChannel.DirectChatRequester', 'TextSource.UserId', 'ChatWindowConfiguration.AbsolutePosition', 'ChatWindowConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.AbsolutePosition', 'ChatInputBarConfiguration.AbsoluteSize', 'ChatInputBarConfiguration.IsFocused', 'ChannelTabsConfiguration.AbsolutePosition', 'ChannelTabsConfiguration.AbsoluteSize', 'Player.HasVerifiedBadge', 'DataModel.PlaceId', 'DataModel.GameId', 'DataModel.JobId', 'DataModel.PlaceVersion', 'DataModel.CreatorId', 'DataModel.CreatorType', 'DataModel.PrivateServerId', 'DataModel.PrivateServerOwnerId', 'LocalizationService.RobloxLocaleId', 'LocalizationService.SystemLocaleId', 'VRService.VREnabled', 'GamepadService.GamepadCursorEnabled', 'Player.LocaleId', 'Player.FollowUserId', 'Pages.IsFinished', 'DataStoreKeyInfo.CreatedTime', 'DataStoreKeyInfo.UpdatedTime', 'DataStoreKeyInfo.Version', 'Humanoid.SeatPart', 'TextLabel.TextBounds', 'TextButton.TextBounds', 'TextBox.TextBounds', 'TextLabel.ContentText', 'TextButton.ContentText', 'TextBox.ContentText', 'TextLabel.TextFits', 'TextButton.TextFits', 'TextBox.TextFits', 'TextLabel.OpenTypeFeaturesError', 'TextButton.OpenTypeFeaturesError', 'TextBox.OpenTypeFeaturesError', 'GuiObject.GuiState', 'ImageLabel.IsLoaded', 'ImageButton.IsLoaded', 'Seat.Occupant', 'VehicleSeat.Occupant', 'VehicleSeat.AreHingesDetected', 'GuiService.MenuIsOpen', 'ContentProvider.RequestQueueSize', 'Sound.TimeLength', 'Sound.IsLoaded', 'Sound.IsPlaying', 'Sound.IsPaused', 'Sound.PlaybackLoudness', 'UserInputService.AccelerometerEnabled', 'UserInputService.GamepadEnabled', 'UserInputService.GyroscopeEnabled', 'UserInputService.KeyboardEnabled', 'UserInputService.MouseEnabled', 'UserInputService.TouchEnabled', 'UserInputService.VREnabled', 'UserInputService.OnScreenKeyboardPosition', 'UserInputService.OnScreenKeyboardSize', 'UserInputService.OnScreenKeyboardVisible', 'UserInputService.PreferredInput', 'Mouse.Hit', 'Mouse.Origin', 'Mouse.Target', 'Mouse.TargetSurface', 'Mouse.ViewSizeX', 'Mouse.ViewSizeY', 'Mouse.X', 'Mouse.Y', 'BasePart.AssemblyRootPart', 'BasePart.AssemblyMass', 'BasePart.Mass', 'BasePart.CenterOfMass', 'BasePart.AssemblyCenterOfMass', 'BasePart.ExtentsCFrame', 'BasePart.ExtentsSize', 'BasePart.CurrentPhysicalProperties', 'Humanoid.RootPart', 'Player.MembershipType', 'Player.AccountAge', 'Workspace.DistributedGameTime', 'RunService.FrameNumber', 'JointInstance.Active', 'WeldConstraint.Active', 'Constraint.Active', 'HingeConstraint.CurrentAngle', 'CylindricalConstraint.CurrentAngle', 'RopeConstraint.CurrentDistance', 'RodConstraint.CurrentDistance', 'SpringConstraint.CurrentLength', 'SlidingBallConstraint.CurrentPosition', 'Motor6D.ChildName', 'Attachment.Axis', 'Attachment.SecondaryAxis', 'Attachment.WorldAxis', 'Attachment.WorldSecondaryAxis', // (OURS: Roblox lets scripts set the axes; here they follow CFrame)
 'TriangleMeshPart.MeshSize', 'PartOperation.TriangleCount', 'Path.Status', 'BillboardGui.CurrentDistance', 'GuiBase2d.AbsolutePosition', 'GuiBase2d.AbsoluteSize', 'GuiBase2d.AbsoluteRotation', 'ScrollingFrame.AbsoluteCanvasSize', 'ScrollingFrame.AbsoluteWindowSize', 'UIGridStyleLayout.AbsoluteContentSize', 'UIGridLayout.AbsoluteCellCount', 'UIGridLayout.AbsoluteCellSize', 'TweenBase.PlaybackState', 'Tween.Instance', 'Tween.TweenInfo', 'Humanoid.MoveDirection', 'Humanoid.FloorMaterial', 'Players.LocalPlayer', 'Player.UserId', 'Instance.ClassName', 'Camera.ViewportSize', 'Camera.NearPlaneZ', 'AnimationTrack.Animation', 'AnimationTrack.IsPlaying', 'AnimationTrack.Length', 'AnimationTrack.Speed', 'AnimationTrack.WeightCurrent', 'AnimationTrack.WeightTarget']);
 // The editor's view of a class: every property, the class's own first (as Studio lists them
 // by class), with its type and whether scripts may write it.
@@ -7973,12 +8012,40 @@ deprecated('PathfindingService', {
   },
 });
 // Teams:RebalanceTeams "does not work correctly and should not be used": OURS, it does nothing.
+// CollectionService's first API (classes/CollectionService.yaml, deprecated): GetCollection(class) "returns all instances
+// of a given class which are in the DataModel. Only works for Configuration, CustomEvent, CustomEventReceiver, Dialog,
+// and VehicleSeat" (others: none); ItemAdded / ItemRemoved fire when one of them enters or leaves it.
+const COLLECTED = new Set(['Configuration', 'CustomEvent', 'CustomEventReceiver', 'Dialog', 'VehicleSeat']);
+deprecated('CollectionService', {
+  methods: { GetCollection(self, cls) { const c = String(cls), out = []; if (!COLLECTED.has(c)) return [out]; const walk = i => { if (i.ClassName === c) out.push(i); i.children.forEach(walk); }; walk(self.dm.game); return [out]; } },
+  events: ['ItemAdded', 'ItemRemoved'],
+});
 deprecated('Teams', { methods: { RebalanceTeams() { return []; } } });
 // UIGridStyleLayout:ApplyLayout "forces sibling UI elements to be re-laid out": the layout is marked changed.
 deprecated('UIGridStyleLayout', { methods: { ApplyLayout(self) { self.dm.notify(self, 'SortOrder'); return []; } } });
 // GuiObject.Draggable: "whether a GuiObject (and its descendants) can be dragged around the screen"; DragBegin(initialPosition) and DragStopped(x, y) (runtime/uidragdetectors.js).
 deprecated('GuiObject', { props: { Draggable: ['bool', false] }, events: ['DragBegin', 'DragStopped'] });
-deprecated('Camera', { aliases: { focus: 'Focus' } });
+// Camera:PanUnits / TiltUnits (deprecated legacy camera controls): CFrame turned about Focus, 45 degrees per unit about
+// the world's Y (PanUnits; no need for Scriptable), or 10 degrees per unit about the camera's own X (TiltUnits), the
+// pitch kept within 81.05 degrees either way; TiltUnits says whether it had to stop there. (UNSURE: the signs; here a
+// positive unit turns counterclockwise seen from above, and tilts the view up.)
+const orbit = (cf, F, ax, ay, az, angle) => {
+  const s = Math.sin(angle / 2), T = (x, y, z) => new CF([x, y, z, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  return T(F.x, F.y, F.z).mul(CF.fromQuat(0, 0, 0, ax * s, ay * s, az * s, Math.cos(angle / 2))).mul(T(-F.x, -F.y, -F.z)).mul(cf);
+};
+deprecated('Camera', {
+  aliases: { focus: 'Focus' },
+  methods: {
+    PanUnits(self, units) { const n = Math.trunc(+units || 0); if (n) self.dm.set(self, 'CFrame', orbit(self.props.CFrame, self.props.Focus || new CF(), 0, 1, 0, n * Math.PI / 4)); return []; },
+    TiltUnits(self, units) {
+      const cf = self.props.CFrame, m = cf.m, lim = 81.05 * Math.PI / 180, pitch = Math.asin(Math.max(-1, Math.min(1, -m[8]))); // (LookVector.Y: -R12)
+      const want = pitch + Math.trunc(+units || 0) * Math.PI / 18, got = Math.max(-lim, Math.min(lim, want));
+      const r = [m[3], m[6], m[9]], L = Math.hypot(...r) || 1;
+      if (got !== pitch) self.dm.set(self, 'CFrame', orbit(cf, self.props.Focus || new CF(), r[0] / L, r[1] / L, r[2] / L, got - pitch));
+      return [Math.abs(got - want) > 1e-9];
+    },
+  },
+});
 deprecated('Attachment', { methods: { GetAxis(self) { return [self.props.Axis]; }, GetSecondaryAxis(self) { return [self.props.SecondaryAxis]; } } });
 // ContentProvider:Preload "queues an asset to be downloaded": OURS, content loads when it's first used, so nothing to do.
 deprecated('ContentProvider', { methods: { Preload() { return []; } } });

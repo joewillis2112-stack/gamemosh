@@ -19,11 +19,12 @@
 // The graph is rebuilt lazily: marked stale by any change that matters, rebuilt on the next read of a
 // placement (the Luau binding flushes) or frame (World.step).
 import { CF } from './cframe.js';
+const ATTACHMENT_CLASSES = new Set(['Attachment', 'Bone']); // (a Bone is an Attachment)
 
 const RIGID = new Set(['Weld', 'Snap', 'Motor', 'Motor6D', 'WeldConstraint', 'ManualWeld', 'Glue', 'RigidConstraint', 'AnimationConstraint']);
 export const isJoint = cls => RIGID.has(cls);
 // The two parts a joint joins: Part0 and Part1, or a RigidConstraint's or AnimationConstraint's attachments' parts.
-const attachedPart = a => a && a.ClassName === 'Attachment' && a.parent && a.parent.props.CFrame ? a.parent : null;
+const attachedPart = a => a && ATTACHMENT_CLASSES.has(a.ClassName) && a.parent && a.parent.props.CFrame && a.parent.props.Size ? a.parent : null; // (a part: not a Bone's parent Bone)
 export const jointEnds = j => j.ClassName === 'RigidConstraint' || j.ClassName === 'AnimationConstraint' ? [attachedPart(j.props.Attachment0), attachedPart(j.props.Attachment1)] : [j.props.Part0, j.props.Part1];
 const ROOT_BOOST = { Seat: 20, VehicleSeat: 20 };
 

@@ -18,6 +18,7 @@
 // about SmoothTime); Rotation turning only the end effector; LookAt sharing the turn equally.
 import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.js';
 import { CF } from '../cframe.js';
+import { isA } from '../datamodel.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -57,7 +58,7 @@ export class IKSolver {
   // An instance's world frame (a part, an attachment, a Motor6D's Part1, an AnimationConstraint's Attachment1's part), or null.
   frameOf(i) {
     if (!i || i.destroyed) return null;
-    if (i.ClassName === 'Attachment') return i.props.WorldCFrame || null;
+    if (isA(i.ClassName, 'Attachment')) return i.props.WorldCFrame || null;
     if (i.ClassName === 'Motor6D') return this.frameOf(i.props.Part1);
     if (i.ClassName === 'AnimationConstraint') { const a = i.props.Attachment1; return a && a.parent ? this.frameOf(a.parent) : null; }
     return i.props.CFrame || null;
@@ -68,7 +69,7 @@ export class IKSolver {
     const P = c.props;
     let end = P.EndEffector, offset = new CF();
     if (!end || !P.ChainRoot || !P.Target) return null;
-    if (end.ClassName === 'Attachment') { offset = end.props.CFrame; end = end.parent; }
+    if (isA(end.ClassName, 'Attachment')) { offset = end.props.CFrame; end = end.parent; }
     else if (end.ClassName === 'Motor6D') end = end.props.Part1;
     else if (end.ClassName === 'AnimationConstraint') end = end.props.Attachment1 && end.props.Attachment1.parent;
     const byPart1 = new Map(body.joints.map(J => [J.part1, J]));

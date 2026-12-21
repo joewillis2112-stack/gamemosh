@@ -68,7 +68,7 @@ export class Tools {
       const hc = handle.props.CFrame.inverse();
       for (const p of this.parts(tool)) h.offsets.set(p, hc.mul(p.props.CFrame));
       this.setHeld(tool, true);
-      const att = hand.children.find(c => c.ClassName === 'Attachment' && c.props.Name === 'RightGripAttachment');
+      const att = hand.children.find(c => isA(c.ClassName, 'Attachment') && c.props.Name === 'RightGripAttachment');
       const c0 = att ? new CF([att.props.CFrame.x, att.props.CFrame.y, att.props.CFrame.z, 1, 0, 0, 0, 1, 0, 0, 0, 1]).mul(TURN) : new CF([0, -hand.props.Size.y / 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]).mul(TURN);
       const w = this.dm.create('Weld');
       this.dm.set(w, 'Name', 'RightGrip'); this.dm.set(w, 'Part0', hand); this.dm.set(w, 'Part1', handle); this.dm.set(w, 'C0', c0); this.dm.set(w, 'C1', tool.props.Grip);

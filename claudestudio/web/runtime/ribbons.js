@@ -26,6 +26,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js';
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { effectMaterial, effectFrame, bindEffect, seqAt, colorAt, isBuiltinTexture, builtinTexture } from './particles.js';
+import { isA } from '../datamodel.js';
 
 const en = v => (v && v.name) || v;
 const lin = c => Math.pow(Math.max(0, c), 2.2);
@@ -72,7 +73,7 @@ export class Ribbons {
   // Its two attachments' world frames, or null when it can't draw.
   ends(inst) {
     const P = inst.props, a = P.Attachment0, b = P.Attachment1;
-    if (!a || !b || a === b || a.destroyed || b.destroyed || a.ClassName !== 'Attachment' || b.ClassName !== 'Attachment' || !this.inWorkspace(a) || !this.inWorkspace(b) || !a.parent || !b.parent) return null;
+    if (!a || !b || a === b || a.destroyed || b.destroyed || !isA(a.ClassName, 'Attachment') || !isA(b.ClassName, 'Attachment') || !this.inWorkspace(a) || !this.inWorkspace(b) || !a.parent || !b.parent) return null;
     const fa = this.dm.attachmentWorld(a).WorldCFrame, fb = this.dm.attachmentWorld(b).WorldCFrame;
     const fr = cf => ({ p: [cf.x, cf.y, cf.z], x: [cf.m[3], cf.m[6], cf.m[9]], z: [cf.m[5], cf.m[8], cf.m[11]] });
     return [fr(fa), fr(fb)];

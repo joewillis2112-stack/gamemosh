@@ -44,6 +44,24 @@ const FONTS = Object.values(FAMILIES).flatMap(f => f.files.map(x => [f.family, x
 // (web/fonts.js: Roblox's own families where open, labelled stand-ins elsewhere; unknown ones in Arimo).
 // FONT_MAP: the same for each Enum.Font (RichText's face=, the fonts the CoreGui uses).
 const FONT_MAP = Object.fromEntries(Object.keys(ENUM_FONTS).map(n => [n, cssFont(fontFromEnum(n))]));
+const BLUR_PX = { Light: 6, Medium: 12, Heavy: 24 }; // (UIBlurStrength; OURS)
+// A UIBlur's tint: the backdrop times (1 - a + a * Color) per channel, as an SVG feColorMatrix the backdrop filter points
+// at (made once per tint, in a hidden <svg> on the page). White, or a = 0, needs none.
+const tints = new Map();
+function blurTint(c, a) {
+  const k = [c.r, c.g, c.b].map(v => +(1 - a + a * v).toFixed(4));
+  if (k.every(v => v >= 0.9999) || typeof document === 'undefined') return '';
+  const id = 'uiblur-' + k.join('-').replace(/\./g, '_');
+  if (!tints.has(id)) {
+    let svg = document.getElementById('uiblur-tints');
+    if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.id = 'uiblur-tints'; svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute'; document.body.appendChild(svg); }
+    const f = document.createElementNS('http://www.w3.org/2000/svg', 'filter'); f.id = id; f.setAttribute('color-interpolation-filters', 'sRGB');
+    const m = document.createElementNS('http://www.w3.org/2000/svg', 'feColorMatrix'); m.setAttribute('type', 'matrix');
+    m.setAttribute('values', `${k[0]} 0 0 0 0  0 ${k[1]} 0 0 0  0 0 ${k[2]} 0 0  0 0 0 1 0`);
+    f.appendChild(m); svg.appendChild(f); tints.set(id, true);
+  }
+  return ` url(#${id})`;
+}
 const css = (c, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
 // A GUI object's UI components: its children, then the phantoms its styles made (web/uistyles.js: "Frame::UICorner").
 const comps = inst => inst.phantoms && inst.phantoms.length ? [...inst.children, ...inst.phantoms] : inst.children;
@@ -250,7 +268,7 @@ export class Gui {
     // primary part, or its first part: OURS).
     let frame = null, half = [0, 0, 0];
     if (isA(ad.ClassName, 'BasePart')) { frame = ad.props.CFrame; half = [ad.props.Size.x / 2, ad.props.Size.y / 2, ad.props.Size.z / 2]; }
-    else if (ad.ClassName === 'Attachment') { const pp = ad.parent; frame = pp && pp.props && pp.props.CFrame ? pp.props.CFrame.mul(ad.props.CFrame) : ad.props.CFrame; }
+    else if (isA(ad.ClassName, 'Attachment')) frame = this.dm.attachmentWorld(ad).WorldCFrame; // (its part's frame times its own; a Bone's through its parent bones)
     else if (ad.ClassName === 'Model') { const pp = ad.props.PrimaryPart || ad.children.find(c => isA(c.ClassName, 'BasePart')); if (pp) { frame = pp.props.CFrame; half = [pp.props.Size.x / 2, pp.props.Size.y / 2, pp.props.Size.z / 2]; } }
     if (!frame) return null;
     const m = C.m, right = [m[3], m[6], m[9]], up = [m[4], m[7], m[10]], back = [m[5], m[8], m[11]], f = frame.m;
@@ -1041,6 +1059,9 @@ export class Gui {
     }
     e.textShadows = isText ? shadowsOf('Text').map(sh => { const S = sh.props; return `${S.Offset.xs * r.w + S.Offset.xo}px ${S.Offset.ys * r.h + S.Offset.yo}px ${Math.max(0, S.BlurRadius.s * m + S.BlurRadius.o)}px ${css(S.Color, 1 - S.Transparency)}`; }) : [];
     set('boxShadow', shadows.join(','));
+    // UIBlur: what is behind the box blurred, times Color at 1 - Transparency (an SVG colour matrix, one per tint).
+    const blur = comps(inst).find(c => c.ClassName === 'UIBlur' && c.props.Enabled);
+    set('backdropFilter', blur ? `blur(${BLUR_PX[en(blur.props.Strength)] || 24}px)${blurTint(blur.props.Color, 1 - Math.min(1, Math.max(0, blur.props.Transparency)))}` : '');
     set('outline', outline); set('outlineOffset', outlineOffset);
     if ('Image' in P) bgImage = this.drawImage(inst, P, e, set, r, bgImage);
     if (inst.ClassName === 'InputActionLabel') bgImage = this.drawActionLabel(inst, P, e, set, r, bgImage);

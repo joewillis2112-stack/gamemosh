@@ -251,7 +251,7 @@ export class Constraints {
     if (c.ClassName === 'NoCollisionConstraint') return this.noCollision(c);
     if (c.ClassName === 'RigidConstraint' || (c.ClassName === 'AnimationConstraint' && c.props.IsKinematic)) return !!c.props.Active; // (web/assembly.js: its parts are one assembly; it says whether it's Active)
     const P = c.props, a0 = P.Attachment0, a1 = P.Attachment1, two = !['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName) && !((c.ClassName === 'AlignPosition' || c.ClassName === 'AlignOrientation') && en(P.Mode) === 'OneAttachment');
-    const part = a => a && !a.destroyed && a.ClassName === 'Attachment' && a.parent && isA(a.parent.ClassName, 'BasePart') && (this.world.parts.has(a.parent) || characterOf(a.parent)) ? a.parent : null;
+    const part = a => a && !a.destroyed && isA(a.ClassName, 'Attachment') && a.parent && isA(a.parent.ClassName, 'BasePart') && (this.world.parts.has(a.parent) || characterOf(a.parent)) ? a.parent : null;
     const p0 = part(a0), p1 = two ? part(a1) : null;
     const relTo = en(P.RelativeTo);
     const needs1 = two || (relTo === 'Attachment1' && ['VectorForce', 'Torque', 'LinearVelocity', 'AngularVelocity'].includes(c.ClassName));

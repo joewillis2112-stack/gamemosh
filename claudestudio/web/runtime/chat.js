@@ -18,7 +18,7 @@
 // the button marks news while it's closed.
 import { UI, injectKit } from './uikit.js';
 import { richText } from './gui.js';
-import { V2 } from '../datamodel.js';
+import { V2, isA } from '../datamodel.js';
 import { cssFont } from '../fonts.js';
 
 const MAX_LINES = 100, FADE_AFTER = 20;
@@ -213,7 +213,7 @@ export class ChatUI {
       const kids = target.children.filter(c => c.props.CFrame && c.props.Size);
       part = kids.find(c => c.props.Name === 'Head') || kids.find(c => c.props.Name === B.adornee) || (target.props.PrimaryPart && target.props.PrimaryPart.props.CFrame ? target.props.PrimaryPart : null) || kids[0];
     } else if (target.props.CFrame && target.props.Size) part = target;
-    else if (target.ClassName === 'Attachment' && target.parent && target.parent.props.CFrame) part = target.parent;
+    else if (isA(target.ClassName, 'Attachment') && target.parent && target.parent.props.CFrame) part = target.parent;
     if (!part) return null;
     const cf = part.props.CFrame, up = part.props.Size.y / 2 + 0.6 + (B.offset || 0) + (target === this.players.model && B.local ? B.local.y : 0);
     return [cf.x, cf.y + up, cf.z];

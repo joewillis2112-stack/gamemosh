@@ -63,8 +63,8 @@ export class LegacyEffects {
   }
   // Effects that draw: in the Workspace under a BasePart, or an Attachment of one (a visible ForceField: a Model too).
   collect() {
-    const out = [], ok = p => p && (isA(p.ClassName, 'BasePart') && p.ClassName !== 'Terrain' || (p.ClassName === 'Attachment' && p.parent && isA(p.parent.ClassName, 'BasePart')));
-    const take = c => c.ClassName === 'ForceField' ? c.props.Visible && (ok(c.parent) && c.parent.ClassName !== 'Attachment' || c.parent.ClassName === 'Model') : ok(c.parent);
+    const out = [], ok = p => p && (isA(p.ClassName, 'BasePart') && p.ClassName !== 'Terrain' || (isA(p.ClassName, 'Attachment') && p.parent && isA(p.parent.ClassName, 'BasePart')));
+    const take = c => c.ClassName === 'ForceField' ? c.props.Visible && (ok(c.parent) && !isA(c.parent.ClassName, 'Attachment') || c.parent.ClassName === 'Model') : ok(c.parent);
     const walk = i => { for (const c of i.children) { if (KINDS.has(c.ClassName) && take(c)) out.push(c); walk(c); } };
     walk(this.dm.workspace);
     return out;
@@ -90,7 +90,7 @@ export class LegacyEffects {
   }
   place(inst, it) {
     const p = this.source(inst);
-    it.host.props.CFrame = !p ? it.host.props.CFrame : p.ClassName === 'Attachment' ? this.dm.attachmentWorld(p).WorldCFrame : p.props.CFrame || new CF();
+    it.host.props.CFrame = !p ? it.host.props.CFrame : isA(p.ClassName, 'Attachment') ? this.dm.attachmentWorld(p).WorldCFrame : p.props.CFrame || new CF();
   }
   // Where an effect comes from: its parent, or a ForceField's Model's torso.
   source(inst) {

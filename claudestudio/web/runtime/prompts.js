@@ -40,7 +40,7 @@ export class Prompts {
   where(p) {
     const a = p.parent;
     if (!a) return null;
-    if (a.ClassName === 'Attachment') { const w = this.dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; }
+    if (isA(a.ClassName, 'Attachment')) { const w = this.dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; }
     if (isA(a.ClassName, 'BasePart') && a.props.CFrame) { const c = a.props.CFrame; return [c.x, c.y, c.z]; }
     if (a.ClassName === 'Model' && a.props.PrimaryPart && a.props.PrimaryPart.props.CFrame) { const c = a.props.PrimaryPart.props.CFrame; return [c.x, c.y, c.z]; }
     return null;
@@ -61,7 +61,7 @@ export class Prompts {
         const d = Math.hypot(at[0] - rc.x, at[1] - rc.y, at[2] - rc.z), P = p.props;
         if (d <= P.MaxActivationDistance) {
           if (P.RequiresLineOfSight && eye) {
-            const own = p.parent.ClassName === 'Attachment' ? p.parent.parent : p.parent;
+            const own = isA(p.parent.ClassName, 'Attachment') ? p.parent.parent : p.parent;
             const hit = this.dm.raycast({ x: eye.x, y: eye.y, z: eye.z }, { x: at[0] - eye.x, y: at[1] - eye.y, z: at[2] - eye.z }, { filter: [own, ch], group: P.CollisionGroup || 'Default' }); // (UNSURE: the prompt's CollisionGroup)
             if (hit.length && hit[4] < Math.hypot(at[0] - eye.x, at[1] - eye.y, at[2] - eye.z) - 1e-3) continue;
           }

@@ -9,6 +9,7 @@
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Vector3, Color3 } from '@babylonjs/core/Maths/math.js';
+import { isA } from '../datamodel.js';
 
 const KINDS = new Set(['RopeConstraint', 'RodConstraint', 'SpringConstraint']);
 const ROPE_POINTS = 25, COIL_POINTS = 24; // (points along a rope; per turn of a spring)
@@ -47,7 +48,7 @@ export class ConstraintDrawing {
   pathOf(c) {
     const P = c.props;
     if (!P.Visible || !KINDS.has(c.ClassName)) return null;
-    const at = q => q && q.ClassName === 'Attachment' && q.parent ? this.dm.attachmentWorld(q).WorldPosition : null;
+    const at = q => q && isA(q.ClassName, 'Attachment') && q.parent ? this.dm.attachmentWorld(q).WorldPosition : null;
     const p0 = at(P.Attachment0), p1 = at(P.Attachment1);
     if (!p0 || !p1) return null;
     const a = [p0.x, p0.y, p0.z], b = [p1.x, p1.y, p1.z];

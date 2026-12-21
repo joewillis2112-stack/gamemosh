@@ -11,6 +11,7 @@
 //   (Radius at the CFrame's origin, its tip Height along the LookVector; OURS: the axis), a pyramid (Sides, base Size,
 //   tip along the LookVector), a line (Length along the LookVector, Thickness pixels), an image (Size studs, facing the
 //   camera), a wireframe (its lines as rods Thickness pixels wide, the points times Scale; OURS: texts not drawn yet).
+// - SurfaceSelection: a panel over its Adornee's TargetSurface face (a part's box), a hair off it, in Color3.
 // - Shading: Default and XRay unlit, Shaded and XRayShaded lit; XRay ones, AlwaysOnTop ones (unless ZIndex is -1) and
 //   AdornShading.AlwaysOnTop draw over the world, higher ZIndex over lower.
 // - OURS: not culled by distance (AdornCullingMode); handles don't take input yet (MouseButton1Down and the rest).
@@ -24,6 +25,7 @@ import { CF } from '../cframe.js';
 import { viewHalfHeight } from './camera.js';
 
 const en = v => v && v.name || v;
+const SURFACE_FACES = { Right: [0, 1], Left: [0, -1], Top: [1, 1], Bottom: [1, -1], Back: [2, 1], Front: [2, -1] }; // NormalId: [axis, sign]
 const quat = cf => new Quaternion(...cf.toQuat());
 
 export class Adornments {
@@ -98,6 +100,9 @@ export class Adornments {
       parts.lineMat = this.material(name + ':line', false); parts.faceMat = this.material(name + ':face', false);
       parts.edges = Array.from({ length: 12 }, (_, i) => mesh(MeshBuilder.CreateBox(name + ':e' + i, { size: 1 }, s), parts.lineMat));
       parts.faces = mesh(MeshBuilder.CreateBox(name + ':f', { size: 1 }, s), parts.faceMat);
+    } else if (c === 'SurfaceSelection') {
+      parts.mat = this.material(name, false);
+      parts.shape = mesh(MeshBuilder.CreatePlane(name, { size: 1 }, s), parts.mat);
     } else if (c === 'SelectionSphere') {
       parts.lineMat = this.material(name + ':line', false); parts.faceMat = this.material(name + ':face', false);
       parts.sphere = mesh(MeshBuilder.CreateSphere(name + ':s', { diameter: 2, segments: 24 }, s), parts.faceMat);
@@ -158,6 +163,17 @@ export class Adornments {
           ring.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), dl.normalize(), new Quaternion());
         }
       }
+      return;
+    }
+    if (c === 'SurfaceSelection') {
+      // The face's centre, a hair outside it, the plane (Babylon's faces -Z) turned to face out along the face's normal.
+      const face = en(P.TargetSurface) || 'Right', F = SURFACE_FACES[face] || SURFACE_FACES.Right, [ax, sg] = F, n = [0, 0, 0]; n[ax] = sg;
+      const at = f.cf.mul(new CF([n[0] * (half[0] + 0.01), n[1] * (half[1] + 0.01), n[2] * (half[2] + 0.01), 1, 0, 0, 0, 1, 0, 0, 0, 1]));
+      e.root.position.set(at.x, at.y, at.z);
+      e.root.rotationQuaternion = quat(f.cf).multiply(Quaternion.FromUnitVectorsToRef(new Vector3(0, 0, -1), new Vector3(...n), new Quaternion()));
+      // The face's two sides, as the plane's X and Y after the turn: a side face is Z by Y, the top or bottom X by Z.
+      const w = ax === 0 ? f.size[2] : f.size[0], h = ax === 1 ? f.size[2] : f.size[1];
+      e.root.scaling.set(w, h, 1);
       return;
     }
     const off = P.SizeRelativeOffset, at = f.cf.mul(new CF([off.x * half[0], off.y * half[1], off.z * half[2], 1, 0, 0, 0, 1, 0, 0, 0, 1])).mul(P.CFrame || new CF());

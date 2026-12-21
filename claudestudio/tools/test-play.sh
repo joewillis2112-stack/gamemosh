@@ -133,6 +133,7 @@ run --place places/obby.luau --scenario test/scenarios/obby-look.mjs
 run --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --scenario test/scenarios/canvasgroup.mjs
 run --scenario test/scenarios/viewportframe.mjs
+run --scenario test/scenarios/classes30.mjs
 run --noshots --scenario test/scenarios/pagelayout.mjs
 run --phone --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs
@@ -159,6 +160,7 @@ run --phone --place places/scale-lab.luau --scenario test/scenarios/gui-scale.mj
 run --scenario test/scenarios/gui-fontface.mjs
 run --phone --scenario test/scenarios/gui-fontface.mjs
 run --place places/mesh-lab.luau --scenario test/scenarios/meshes-gltf.mjs
+run --scenario test/scenarios/bones.mjs
 run --scenario test/scenarios/surfaceappearance.mjs
 run --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
 run --phone --place places/leaderstats-lab.luau --scenario test/scenarios/leaderstats.mjs
@@ -276,6 +278,7 @@ timeout 600 node test/yields.test.mjs | tail -1 | grep -q PASS && echo "Yields t
 timeout 600 node test/schedule.test.mjs | tail -1 | grep -q PASS && echo "Schedule test PASS" || { echo "FAILED: Schedule test"; fail=1; }
 timeout 600 node test/deprecated.test.mjs | tail -1 | grep -q PASS && echo "Deprecated test PASS" || { echo "FAILED: Deprecated test"; fail=1; }
 timeout 600 node test/rojo.test.mjs | tail -1 | grep -q PASS && echo "Rojo loader test PASS" || { echo "FAILED: Rojo loader test"; fail=1; }
+timeout 300 node test/bones.test.mjs | tail -1 | grep -q PASS && echo "Bone, TouchTransmitter and the rest test PASS" || { echo "FAILED: Bone, TouchTransmitter and the rest test"; fail=1; }
 timeout 600 node test/services27.test.mjs | tail -1 | grep -q PASS && echo "batch 27 services test PASS" || { echo "FAILED: batch 27 services test"; fail=1; }
 timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Random and DateTime test PASS" || { echo "FAILED: Random and DateTime test"; fail=1; }
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }

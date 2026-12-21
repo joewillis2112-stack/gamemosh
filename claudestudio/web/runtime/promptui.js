@@ -4,6 +4,7 @@
 // tap on the card holds it (ClickablePrompt). Indicators (MaxIndicatorDistance): a small coral dot at the prompt.
 // It fades in and out over 0.15 s. runtime/prompts.js decides which are shown and runs the holds.
 import { UI, injectKit, esc } from './uikit.js';
+import { isA } from '../datamodel.js';
 
 const en = v => (v && v.name) || v;
 // A gamepad button's label (OURS: the button's own letter or a short name, in our badge; no console artwork).
@@ -42,7 +43,7 @@ export class PromptUI {
   place(p, el = null) {
     let at = this.prompts.where(p);
     const a = p.parent, V = this.gui.view;
-    if (at && a && a.props && a.props.Size && a.props.CFrame && a.ClassName !== 'Attachment') at = [at[0], at[1] + a.props.Size.y / 2, at[2]];
+    if (at && a && a.props && a.props.Size && a.props.CFrame && !isA(a.ClassName, 'Attachment')) at = [at[0], at[1] + a.props.Size.y / 2, at[2]];
     const s = at && V && V.project(at);
     if (!s) return null;
     const o = p.props.UIOffset, hw = el ? el.offsetWidth / 2 : 0, hh = el ? el.offsetHeight / 2 : 0;
@@ -86,7 +87,7 @@ export class PromptUI {
   /** What's drawn (tests): each card's prompt, texts, key, box; the indicator count. */
   state() {
     const prompts = [...this.cards].filter(([, c]) => !c.out).map(([p, c]) => {
-      const r = c.el.getBoundingClientRect(), a = p.parent && (p.parent.ClassName === 'Attachment' ? p.parent.parent : p.parent);
+      const r = c.el.getBoundingClientRect(), a = p.parent && (isA(p.parent.ClassName, 'Attachment') ? p.parent.parent : p.parent);
       return { adornee: a && a.props.Name, action: c.action.textContent, object: c.object.textContent, key: c.keyShown, w: Math.round(r.width), h: Math.round(r.height), progress: parseFloat(c.bar.style.width) / 100 };
     });
     return { prompts, indicators: this.dots.size };

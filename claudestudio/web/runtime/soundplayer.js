@@ -18,7 +18,7 @@
 //   effect's settings reaches its nodes at once; adding, removing, enabling or reordering effects restarts the sound
 //   where it is.
 // - PlayOnRemove and SoundService:PlayLocalSound play a copy once (OURS: without effects).
-import { soundGain } from '../datamodel.js';
+import { soundGain, isA } from '../datamodel.js';
 import { isEffect, effectsOf, buildChain, ambientPreset, ambientReverb } from './soundfx.js';
 
 const BUILTIN = { // Roblox's built-in character sounds -> our CC0 stand-ins (assets/sounds/README.md)
@@ -89,7 +89,7 @@ export class SoundPlayer {
   // Where a Sound's parent is in the world (a part's centre, an attachment's WorldPosition), or null.
   where(i) {
     if (!i) return null;
-    if (i.ClassName === 'Attachment' && i.parent) { const w = this.dm.attachmentWorld(i).WorldPosition; return [w.x, w.y, w.z]; }
+    if (isA(i.ClassName, 'Attachment') && i.parent) { const w = this.dm.attachmentWorld(i).WorldPosition; return [w.x, w.y, w.z]; }
     const cf = i.props && i.props.CFrame; if (cf && i.props.Size) return [cf.x, cf.y, cf.z];
     return null;
   }
@@ -109,7 +109,7 @@ export class SoundPlayer {
   doppler(s, L) {
     const svc = this.dm.services.SoundService, k = svc ? Math.max(0, svc.props.DopplerScale) : 1, at = this.where(s.parent);
     if (!k || !at || !L.v) return 1;
-    const part = s.parent.ClassName === 'Attachment' ? s.parent.parent : s.parent, V = part && part.props && !part.props.Anchored ? part.props.AssemblyLinearVelocity : null; // (OURS: an anchored part, a conveyor's velocity and all, doesn't move)
+    const part = isA(s.parent.ClassName, 'Attachment') ? s.parent.parent : s.parent, V = part && part.props && !part.props.Anchored ? part.props.AssemblyLinearVelocity : null; // (OURS: an anchored part, a conveyor's velocity and all, doesn't move)
     const d = [L.p[0] - at[0], L.p[1] - at[1], L.p[2] - at[2]], dist = Math.hypot(...d);
     if (dist < 1e-3) return 1;
     const u = d.map(x => x / dist), per = Math.max(1e-3, svc ? svc.props.DistanceFactor : 3.33), c = 340;

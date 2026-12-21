@@ -29,6 +29,7 @@ import { rayPart, rayTriangles } from './raycast.js';
 import { meshSolid, overlapAny, insideMesh, capsuleSolid } from './overlap.js';
 import { partShape, capsuleHits, sphereHits } from './runtime/shapes.js';
 import { TERRAIN_MATERIALS } from './terrain/voxels.js';
+const ATTACHMENT_CLASSES = new Set(['Attachment', 'Bone']); // (a Bone is an Attachment)
 
 // A part's shape: Wedge (a WedgePart, or a Part shaped so), CornerWedge, Ball, Cylinder, or Block.
 const shapeOfPart = c => { const s = c.ClassName === 'WedgePart' ? 'Wedge' : c.ClassName === 'CornerWedgePart' ? 'CornerWedge' : c.props.Shape && c.props.Shape.name || c.props.Shape; return ['Wedge', 'CornerWedge', 'Ball', 'Cylinder'].includes(s) ? s : 'Block'; };
@@ -79,7 +80,7 @@ export function collectWorld(dm, isA) {
         if (m) regions.push({ cf: c.props.CFrame, size: c.props.Size, shape: shapeOfPart(c), label: m.props.Label });
       }
       if (c.ClassName === 'PathfindingLink') {
-        const at = a => { if (!a || a.ClassName !== 'Attachment' || !a.parent) return null; const w = dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; };
+        const at = a => { if (!a || !ATTACHMENT_CLASSES.has(a.ClassName) || !a.parent) return null; const w = dm.attachmentWorld(a).WorldPosition; return [w.x, w.y, w.z]; };
         const a = at(c.props.Attachment0), b = at(c.props.Attachment1);
         if (a && b) links.push({ a, b, bi: c.props.IsBidirectional, label: c.props.Label || '' });
       }

@@ -18,7 +18,7 @@ import { Camera } from '@babylonjs/core/Cameras/camera.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
 import { Ray } from '@babylonjs/core/Culling/ray.js';
 import { CF } from '../cframe.js';
-import { V2, renderCFrame, cameraLens } from '../datamodel.js';
+import { V2, renderCFrame, cameraLens, isA } from '../datamodel.js';
 
 const DEG = Math.PI / 180;
 /** Half the drawn view's height in studs at `d` studs out (orthographic: the same at any distance). */
@@ -169,7 +169,7 @@ export class FollowCamera {
 // workspace.CurrentCamera <-> the drawn camera.
 export class CameraSync {
   constructor(dm, follow, canvas, world) { this.dm = dm; this.follow = follow; this.canvas = canvas; this.world = world; this.written = null; }
-  current() { const c = this.dm.workspace.props.CurrentCamera; return c && !c.destroyed && c.ClassName === 'Camera' ? c : null; }
+  current() { const c = this.dm.workspace.props.CurrentCamera; return c && !c.destroyed && isA(c.ClassName, 'Camera') ? c : null; }
   scriptable() { const c = this.current(); const k = c && c.props.CameraType; return (k && k.name || k) === 'Scriptable'; } // enum props hold an EnumItem or its name
 
   // Before the follow camera updates: what it follows (CameraSubject: a part, or the character).

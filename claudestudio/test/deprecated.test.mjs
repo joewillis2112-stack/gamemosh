@@ -95,6 +95,27 @@ m:MakeJoints() local n = 0 for _, x in m:GetDescendants() do if x:IsA("JointInst
 local loose = Instance.new("Part") loose.TopSurface = "Weld" loose:MakeJoints()
 print("joints2", n, #loose:GetChildren(), b.Position, s.Position)
 `);
+vm.run('g', `
+local CS = game:GetService("CollectionService")
+local seen = {}
+CS.ItemAdded:Connect(function(i) table.insert(seen, "+" .. i.ClassName) end)
+CS.ItemRemoved:Connect(function(i) table.insert(seen, "-" .. i.ClassName) end)
+local car = Instance.new("Model")
+Instance.new("VehicleSeat").Parent = car Instance.new("Configuration").Parent = car Instance.new("Part").Parent = car
+car.Parent = workspace
+local n = { #CS:GetCollection("VehicleSeat"), #CS:GetCollection("Configuration"), #CS:GetCollection("Part") }
+car.Parent = nil
+local cam = Instance.new("Camera") cam.Parent = workspace
+cam.CFrame = CFrame.lookAt(Vector3.new(0, 0, 10), Vector3.zero) cam.Focus = CFrame.new()
+local function r(v) return string.format("%.2f,%.2f,%.2f", v.X, v.Y, v.Z) end
+cam:PanUnits(2)
+local pan = r(cam.CFrame.Position) .. " " .. r(cam.CFrame.LookVector)
+cam.CFrame = CFrame.lookAt(Vector3.new(0, 0, 10), Vector3.zero)
+local t1 = cam:TiltUnits(3) local p1 = string.format("%.2f", math.deg(math.asin(cam.CFrame.LookVector.Y)))
+local t2 = cam:TiltUnits(10) local p2 = string.format("%.2f", math.deg(math.asin(cam.CFrame.LookVector.Y)))
+print("panunits", pan, t1, p1, t2, p2)
+task.defer(function() print("collection", table.concat(n, " "), #CS:GetCollection("VehicleSeat"), table.concat(seen, ",")) end)
+`);
 frame(10);
 const v = said;
 check(v('names') === 'true 2 2 true true Part A RBXScriptSignal', `the lower-case Instance names: findFirstChild, getChildren, children, isDescendantOf, isA, className, clone, childAdded (${v('names')})`);
@@ -131,6 +152,8 @@ check(v('constrained') === '10 5 0 0.7 1' && out.filter(l => l.startsWith('cchan
 check(v('legacy') === 'true,true,true,true,true,true,true true true Enum.BodyPart.Head', `Message, Hint, Glue, ManualWeld, ManualGlue, Backpack and CharacterMesh can be made (${v('legacy')})`);
 check(v('joints') === 'Glue:g-a Snap:a-b Weld:s-a', `MakeJoints: Studs on Inlet a Snap, Weld with anything a Weld, Glue a Glue (a turned part's face too); studs on studs and a gap none (${v('joints')})`);
 check(v('joints2') === '3 0 0, 101.5, 0 3, 100.5, 0', `again it adds none; a part outside the Workspace makes none; nothing moves (${v('joints2')})`);
+check(v('panunits') === '10.00,0.00,0.00 -1.00,-0.00,-0.00 false 30.00 true 81.05', `Camera:PanUnits turns the camera about Focus 45 degrees a unit; TiltUnits 10 degrees a unit about its X, stopping at 81.05 (and saying so) (${v('panunits')})`);
+check(v('collection') === '1 1 0 0 +VehicleSeat,+Configuration,-VehicleSeat,-Configuration', `CollectionService:GetCollection finds a VehicleSeat and a Configuration in the game (not a Part), and ItemAdded / ItemRemoved fire as they enter and leave (${v('collection')})`);
 check(!out.some(l => l.startsWith('ERR')), `no uncaught errors (${out.filter(l => l.startsWith('ERR')).map(l => l.split('\n')[0]).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');
 process.exit(fails ? 1 : 0);

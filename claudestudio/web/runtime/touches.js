@@ -17,6 +17,7 @@
 import { isA, boxCFrame, shapeName } from '../datamodel.js';
 import { overlapAny } from '../overlap.js';
 import { characterOf } from './charforces.js';
+const hasInterest = p => p.children.some(c => c.ClassName === 'TouchTransmitter'); // (DataModel.connect makes it)
 
 const SKIN = 0.05;
 const shapeOf = shapeName;
@@ -75,6 +76,7 @@ export class PartTouches {
     for (const [inst, evs] of this.dm.connsOf) {
       if (inst.destroyed || !inst.props || !isA(inst.ClassName, 'BasePart') || inst.ClassName === 'Terrain' || inst.props.CanTouch === false) continue;
       if ((evs.get('Touched')?.size || 0) + (evs.get('TouchEnded')?.size || 0) === 0) continue;
+      if (!hasInterest(inst)) continue; // its TouchInterest removed: no touches (classes/TouchTransmitter.yaml)
       if (this.inWorld(inst)) out.push(inst);
     }
     return out;
@@ -91,7 +93,7 @@ export class PartTouches {
 
   // The Workspace's Terrain, when it can be touched; does a script listen on it?
   terrain() { const T = this.dm.workspace.children.find(c => c.ClassName === 'Terrain'); return T && T.voxels && T.props.CanTouch !== false ? T : null; }
-  listens(i) { const evs = this.dm.connsOf.get(i); return !!evs && (evs.get('Touched')?.size || 0) + (evs.get('TouchEnded')?.size || 0) > 0; }
+  listens(i) { const evs = this.dm.connsOf.get(i); return !!evs && (evs.get('Touched')?.size || 0) + (evs.get('TouchEnded')?.size || 0) > 0 && hasInterest(i); }
 
   update() {
     const L = this.listeners(), hits = this.hits, ends = this.ends, T = this.terrain(), tl = !!T && this.listens(T);

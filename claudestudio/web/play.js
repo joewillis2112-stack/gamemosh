@@ -468,6 +468,7 @@ async function main() {
     fire('__RenderStep', [dt]); fire('PreRender', [dt]); fire('RenderStepped', [dt]); // (BindToRenderStep's functions run on __RenderStep, luau/lib_callbacks.h)
     camSync.apply();
     rigs.update(dt);
+    world.updateSkins(); // (skinned meshes follow their Bones' Transforms: runtime/world.js)
     imageFrame(); // (one EditableImage's picture may be made again this frame: runtime/editableimages.js)
     dm.styles.restyle(); dm.styles.step(dt); // UI styles and their transitions (web/uistyles.js), before the layout
     gui.update(dt);

@@ -16,7 +16,7 @@ import { PhysicsShapeContainer, PhysicsShapeBox, PhysicsShapeSphere, PhysicsShap
 import { PhysicsShapeType, PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin.js';
 import { partShape, capsuleHits } from './shapes.js';
 import { PhysicsMaterialCombineMode } from '@babylonjs/core/Physics/v2/physicsMaterial.js';
-import { isA, CF, V3, physicalOf, variantOf, meshOffset, boxCFrame, shapeName } from '../datamodel.js';
+import { isA, CF, V3, Instance, physicalOf, variantOf, meshOffset, boxCFrame, shapeName } from '../datamodel.js';
 import { loadGltfContainer } from './gltf.js';
 import { loadMesh, renderArrays, extent, smoothNormals } from '../modeling/editable.js';
 import { TerrainView } from './terrain.js';
@@ -876,6 +876,61 @@ export class World {
     this.visibility(inst, e);
     if (first && !inst.userSized) this.dm.set(inst, 'Size', size);
     else this.body(inst, e);
+    this.skinBones(inst, e); // (at the part's Size: the Bones are placed in studs)
+  }
+  // A skinned mesh (a glTF skin): a Bone for each joint (classes/Bone.yaml: "Bones are part of a Model or MeshPart
+  // object's skeletal rig"), made as the import would (under the MeshPart, each under its parent joint's Bone, CFrame its
+  // rest frame relative to its parent's) unless the part already holds one of that name; updateSkins draws the joints
+  // where the Bones' Transforms put them. (OURS: made when the mesh loads; a Bone whose CFrame a script changes doesn't
+  // move the mesh, only its Transform does.)
+  skinBones(inst, e) {
+    const mp = e.meshPart, sk = mp.inst && (mp.inst.skeletons || [])[0];
+    mp.joints = null;
+    if (!sk || !sk.bones.length) return;
+    const holderInv = e.mesh.computeWorldMatrix(true).clone().invert(), pre = inst.Name + '/';
+    const depth = b => { let d = 0; for (let p = b.getParent(); p; p = p.getParent()) d++; return d; };
+    const had = new Map(), walk = i => i.children.forEach(c => { if (c.ClassName === 'Bone' && !had.has(c.props.Name)) had.set(c.props.Name, c); walk(c); });
+    walk(inst);
+    const joints = [], byBone = new Map();
+    for (const b of sk.bones.slice().sort((x, y) => depth(x) - depth(y))) {
+      const node = b.getTransformNode(); if (!node) continue;
+      const W = node.computeWorldMatrix(true), sc = new Vector3(), q = new Quaternion(), t = new Vector3();
+      W.decompose(sc, q, t);
+      const worldCF = CF.fromQuat(t.x, t.y, t.z, q.x, q.y, q.z, q.w), name = String(node.name || b.name).startsWith(pre) ? String(node.name || b.name).slice(pre.length) : String(node.name || b.name);
+      const up = b.getParent() && byBone.get(b.getParent());
+      let bone = had.get(name);
+      if (!bone) {
+        bone = new Instance(this.dm, 'Bone'); bone.props.Name = name;
+        bone.props.CFrame = (up ? up.worldCF : inst.props.CFrame).inverse().mul(worldCF);
+        this.dm.setParent(bone, up ? up.bone : inst);
+      }
+      const j = { node, bone, worldCF, restRel: W.multiply(holderInv), rest: [node.position.clone(), (node.rotationQuaternion || Quaternion.FromEulerVector(node.rotation)).clone(), node.scaling.clone()], posed: false };
+      joints.push(j); byBone.set(b, j);
+    }
+    mp.joints = joints;
+  }
+  // Each frame: every joint whose Bone is moved by its Transform (TransformedWorldCFrame away from WorldCFrame, its parent
+  // bones' Transforms included) is drawn moved by that much in the world, from where it rests on the part now.
+  updateSkins() {
+    for (const [inst, e] of this.parts) {
+      const J = e.meshPart && e.meshPart.joints;
+      if (!J) continue;
+      const holderW = e.mesh.computeWorldMatrix(true);
+      for (const j of J) {
+        const B = j.bone, live = B && !B.destroyed && this.dm.inGame(B);
+        const D = live ? this.dm.boneWorld(B).mul(this.dm.attachmentWorld(B).WorldCFrame.inverse()) : null;
+        const moved = D && (Math.abs(D.x) + Math.abs(D.y) + Math.abs(D.z) > 1e-6 || [3, 7, 11].some(k => Math.abs(D.m[k] - 1) > 1e-6));
+        const n = j.node;
+        if (!moved) {
+          if (j.posed) { n.position.copyFrom(j.rest[0]); n.rotationQuaternion = j.rest[1].clone(); n.scaling.copyFrom(j.rest[2]); n.computeWorldMatrix(true); j.posed = false; }
+          continue;
+        }
+        const desired = j.restRel.multiply(holderW).multiply(Matrix.Compose(Vector3.One(), new Quaternion(...D.toQuat()), new Vector3(D.x, D.y, D.z)));
+        const pw = n.parent ? n.parent.computeWorldMatrix(true) : Matrix.Identity();
+        desired.multiply(pw.clone().invert()).decompose(n.scaling, n.rotationQuaternion || (n.rotationQuaternion = new Quaternion()), n.position);
+        n.computeWorldMatrix(true); j.posed = true;
+      }
+    }
   }
   // The file's triangles in the holder's unit space become the collider's
   // geometry; their enclosed volume (divergence theorem) gives the mass.

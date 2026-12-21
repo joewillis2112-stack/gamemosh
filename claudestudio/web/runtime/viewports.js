@@ -21,7 +21,7 @@ import { World } from './world.js';
 import { applyLens } from './camera.js';
 import { cameraLens, isA } from '../datamodel.js';
 
-const SETTLE = 45; // frames drawn after a change, while textures arrive
+const SETTLE = 45; // frames drawn after a change, while textures arrive (and after that, until the scene is ready)
 const lin = c => new Color3(c.r, c.g, c.b).toLinearSpace();
 
 export class Viewports {
@@ -36,7 +36,7 @@ export class Viewports {
     if (!this.frames.size) return;
     if (key === 'Parent') { for (const f of this.frames.values()) f.dirty = true; return; }
     for (let p = inst; p; p = p.parent) { const f = this.frames.get(p); if (f) { f.dirty = true; return; } }
-    if (inst.ClassName === 'Camera') for (const [vf, f] of this.frames) if (vf.props.CurrentCamera === inst) f.dirty = true;
+    if (isA(inst.ClassName, 'Camera')) for (const [vf, f] of this.frames) if (vf.props.CurrentCamera === inst) f.dirty = true;
   }
   ensureEngine() {
     if (this.engine) return this.engine;
@@ -108,6 +108,9 @@ export class Viewports {
       f.cam.viewport = new Viewport(0, 0, w / ec.width, h / ec.height);
       f.scene.render();
       ctx.drawImage(ec, 0, ec.height - h, w, h, 0, 0, w, h);
+      // Shaders compile and textures arrive in their own time, not in frames: draw again until they have (a slow phone,
+      // or the test clock's frames all in one task, would use up SETTLE first and leave the frame empty).
+      if (f.settle <= 1 && !f.scene.isReady(false)) f.settle = 2;
     }
   }
 }
