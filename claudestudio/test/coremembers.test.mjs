@@ -110,11 +110,11 @@ print("model", m.ClassName, m:FindFirstChildOfClass("Humanoid").RigType)
 local info = P:GetCharacterAppearanceInfoAsync(987654)
 print("info", info.playerAvatarType, info.scales.height, info.bodyColors.torsoColorId, #info.assets, typeof(info.bodyColor3s.headColor))
 local fr = P:GetFriendsAsync(P.LocalPlayer.UserId)
-print("friends", #fr:GetCurrentPage(), fr.IsFinished, P.BanningEnabled, pcall(P.BanAsync, P, {}))`, 8);
+print("friends", #fr:GetCurrentPage(), fr.IsFinished, fr.ClassName, P.BanningEnabled, pcall(P.BanAsync, P, {}))`, 8);
 check(/^HumanoidDescription 1 true false .*outfit 5 not found/.test(said('hd')[0] || ''), `GetHumanoidDescriptionFromUserIdAsync: a description (default colours for someone not here); no outfits (${said('hd')[0]})`);
 check(said('model')[0] === 'Model Enum.HumanoidRigType.R15', `CreateHumanoidModelFromUserIdAsync: an R15 rig (${said('model')[0]})`);
 check(said('info')[0] === 'R15 1 28 0 string', `GetCharacterAppearanceInfoAsync: the documented dictionary (${said('info')[0]})`);
-check(/^0 true true false .*not here/.test(said('friends')[0] || ''), `GetFriendsAsync: an empty page; bans only on Roblox servers (${said('friends')[0]})`);
+check(/^0 true FriendPages true false .*not here/.test(said('friends')[0] || ''), `GetFriendsAsync: an empty page (FriendPages); bans only on Roblox servers (${said('friends')[0]})`);
 run(`local d = Instance.new("HumanoidDescription")
 d.HatAccessory = "111,222" d.Shirt = 333 d.WalkAnimation = 444
 d:SetAccessories({ { AssetId = 5, AccessoryType = Enum.AccessoryType.Jacket, Order = 1 }, { AssetId = 6, AccessoryType = Enum.AccessoryType.Back } }, true)

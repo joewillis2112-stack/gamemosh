@@ -6,7 +6,7 @@
 // Humanoid's properties drive the controller. Health 0 fires Died, plays the
 // death clip, and the player respawns after Players.RespawnTime.
 import { Vector3 } from '@babylonjs/core/Maths/math.js';
-import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES } from '../datamodel.js';
+import { V3, CF, Instance, keepDescription, endWalk, partMass, BODY_SCALES, isA } from '../datamodel.js';
 import { HumanoidEvents } from './humevents.js';
 import { CharacterBody } from './charbody.js';
 import { CharacterAssembly } from './charforces.js';
@@ -32,7 +32,9 @@ export class Players {
     dm.watch((inst, key) => this.changed(inst, key));
     // A SpawnLocation with AllowTeamChangeOnTouch (and Enabled) puts the player who touches it on its team.
     dm.onEvent((inst, ev, args) => {
-      if (ev !== 'Touched' || inst.ClassName !== 'SpawnLocation' || !this.player || args[0] !== this.root) return;
+      if (ev !== 'Touched' || !this.player) return;
+      if (inst.ClassName === 'FlagStand' || (inst.props.Name === 'Handle' && inst.parent && isA(inst.parent.ClassName, 'Flag'))) return this.flagTouch(inst, args[0]);
+      if (inst.ClassName !== 'SpawnLocation' || args[0] !== this.root) return;
       const S = inst.props; if (!S.AllowTeamChangeOnTouch || S.Enabled === false) return;
       this.dm.set(this.player, 'TeamColor', S.TeamColor); this.dm.set(this.player, 'Neutral', S.Neutral);
     });
@@ -188,6 +190,35 @@ export class Players {
     if (key === 'ForceDead' && !this.dead) { inst.forceDead = false; this.die(); } // ChangeState(Dead)
   }
 
+  // Capture the flag (classes/Flag.yaml, FlagStand.yaml; DataModel's Flag and FlagStand): the local character touching a
+  // Flag's Handle takes the flag (not its own team's, and not while carrying one); carrying another team's flag onto a
+  // FlagStand of its own TeamColor, the stand fires FlagCaptured(player) and the flag goes back where it started.
+  flagTouch(part, hit) {
+    const m = this.model, mine = i => { for (let a = i; a; a = a.parent) if (a === m) return true; return false; };
+    if (!m || this.dead || !hit || !mine(hit)) return;
+    const same = (a, b) => a && b && a.number === b.number, P = this.player.props;
+    const carried = m.children.find(c => isA(c.ClassName, 'Flag'));
+    if (part.ClassName === 'FlagStand') {
+      if (!carried || same(carried.props.TeamColor, part.props.TeamColor) || P.Neutral || !same(P.TeamColor, part.props.TeamColor)) return;
+      this.dm.fire(part, 'FlagCaptured', [this.player]);
+      this.flagHome(carried);
+      return;
+    }
+    const flag = part.parent;
+    if (flag.parent === m || carried || (!P.Neutral && same(P.TeamColor, flag.props.TeamColor))) return;
+    if (!flag.home) flag.home = part.props.CFrame;
+    this.dm.setParent(flag, m); // (into the hand: runtime/tools.js equips a tool put in the character)
+  }
+  // A captured flag back where it was first taken from (its Handle's place then: by its own stand).
+  flagHome(flag) {
+    const h = flag.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart'));
+    // Let go of it first: the hand's RightGrip (runtime/tools.js lets go only next frame) would carry the character
+    // along to the flag's home, where it would take the flag again.
+    const grip = h && this.model && this.model.children.flatMap(p => p.children).find(w => w.props.Name === 'RightGrip' && w.props.Part1 === h);
+    if (grip) this.dm.destroy(grip);
+    this.dm.setParent(flag, this.dm.workspace);
+    if (h && flag.home) { this.dm.set(h, 'CFrame', flag.home); this.dm.set(h, 'AssemblyLinearVelocity', new V3(0, 0, 0)); }
+  }
   // The Neck still joining two parts of the character (Part0, Part1 and the joint itself inside it).
   checkNeck() {
     const n = this.neck, h = this.humanoid, m = this.model, inside = i => { for (let p = i; p; p = p.parent) if (p === m) return true; return false; };

@@ -285,7 +285,7 @@ export class Input {
   modalShown() {
     const pl = this.dm.service('Players').props.LocalPlayer, pg = pl && pl.children.find(c => c.ClassName === 'PlayerGui');
     if (!pg) return false;
-    const shown = i => { for (let p = i; p; p = p.parent) { if (p === pg) return true; if (p.props.Visible === false || (p.ClassName === 'ScreenGui' && p.props.Enabled === false)) return false; } return false; };
+    const shown = i => { for (let p = i; p; p = p.parent) { if (p === pg) return true; if (p.props.Visible === false || ((p.ClassName === 'ScreenGui' || p.ClassName === 'GuiMain') && p.props.Enabled === false)) return false; } return false; };
     const walk = i => { for (const c of i.children) { if (c.props.Modal === true && 'AutoButtonColor' in c.props && shown(c)) return true; if (walk(c)) return true; } return false; };
     return walk(pg);
   }

@@ -55,7 +55,7 @@ export class Tools {
   scan() {
     this.dirty = false;
     for (const [tool, h] of this.held) if (tool.parent !== h.model || tool.destroyed) this.unequip(tool);
-    const walk = i => { for (const c of i.children) { if (c.ClassName === 'Tool' && this.isCharacter(i) && !this.held.has(c)) this.equip(c, i); else if (c.ClassName === 'Model' || c.ClassName === 'Folder') walk(c); } };
+    const walk = i => { for (const c of i.children) { if (isA(c.ClassName, 'Tool') && this.isCharacter(i) && !this.held.has(c)) this.equip(c, i); else if (c.ClassName === 'Model' || c.ClassName === 'Folder') walk(c); } };
     walk(this.dm.workspace);
   }
   equip(tool, model) {
@@ -148,7 +148,7 @@ export class Tools {
     const now = new Set();
     const walk = i => {
       for (const t of i.children) {
-        if (t.ClassName === 'Tool') {
+        if (isA(t.ClassName, 'Tool')) {
           const hd = this.handleOf(t);
           if (!hd) continue;
           const m = hd.props.CFrame.m, s = hd.props.Size, h = [s.x / 2, s.y / 2, s.z / 2];

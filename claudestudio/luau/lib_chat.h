@@ -377,6 +377,13 @@ function lib.methods.__ChatStart(self)
   chat.started = true
   self:__Configs()
   self.__Submit:Connect(function(text) submit(self, text) end)
+  -- A TextChannelWindow's input bar (runtime/gui.js): Player.Chatted, as from the chat bar, then to the window's channel.
+  self.__WindowSubmit:Connect(function(channel, text)
+    local lp = players().LocalPlayer
+    if not lp or type(text) ~= "string" or text == "" then return end
+    fire(lp, "Chatted", text)
+    if typeof(channel) == "Instance" and channel:IsA("TextChannel") and channel:IsDescendantOf(game) then channel:SendAsync(text) end
+  end)
   if self.ChatVersion ~= Enum.ChatVersion.TextChatService then return end
   local folder
   if self.CreateDefaultTextChannels then

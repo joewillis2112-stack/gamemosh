@@ -12,6 +12,11 @@
 //   tip along the LookVector), a line (Length along the LookVector, Thickness pixels), an image (Size studs, facing the
 //   camera), a wireframe (its lines as rods Thickness pixels wide, the points times Scale; OURS: texts not drawn yet).
 // - SurfaceSelection: a panel over its Adornee's TargetSurface face (a part's box), a hair off it, in Color3.
+// - SelectionPartLasso and SelectionPointLasso (deprecated): a cord from the Humanoid's torso (Torso, UpperTorso or its
+//   root) to the part's centre or the point, with a loop at that end, in Color3. FloorWire (deprecated): a wire
+//   WireRadius thick from From's centre to To's, beads StudsBetweenTextures apart flowing along it at Velocity studs a
+//   second (CycleOffset shifting them). OURS: the shapes, the straight route, and the beads standing for its Texture
+//   (not drawn).
 // - Shading: Default and XRay unlit, Shaded and XRayShaded lit; XRay ones, AlwaysOnTop ones (unless ZIndex is -1) and
 //   AdornShading.AlwaysOnTop draw over the world, higher ZIndex over lower.
 // - OURS: not culled by distance (AdornCullingMode); handles don't take input yet (MouseButton1Down and the rest).
@@ -53,6 +58,17 @@ export class Adornments {
     if (a.ClassName === 'Model' || a.ClassName === 'Workspace') { try { const [cf, s] = methodOf('Model', 'GetBoundingBox')(a); return { cf, size: [s.x, s.y, s.z] }; } catch { return null; } }
     return null;
   }
+  // A lasso's or a FloorWire's two ends (world points), or null when either is missing.
+  ends(ad) {
+    const P = ad.props, c = ad.ClassName, at = i => { const f = this.frameOf(i); return f && [f.cf.x, f.cf.y, f.cf.z]; };
+    if (c === 'FloorWire') { const a = at(P.From), b = at(P.To); return a && b ? [a, b] : null; }
+    const h = P.Humanoid, m = h && !h.destroyed && h.ClassName === 'Humanoid' ? h.parent : null;
+    const torso = m && (['Torso', 'UpperTorso', 'HumanoidRootPart'].map(n => m.children.find(x => x.props.Name === n && isA(x.ClassName, 'BasePart'))).find(Boolean));
+    const a = torso && at(torso);
+    if (!a) return null;
+    if (c === 'SelectionPartLasso') { const b = at(P.Part); return b ? [a, b] : null; }
+    const q = P.Point; return [a, [q.x, q.y, q.z]];
+  }
   // (PBR, as the rest of the scene: unlit draws the colour flat; lit, a matte surface under the scene's light.)
   material(name, lit) {
     const m = new PBRMaterial(name, this.scene);
@@ -68,7 +84,7 @@ export class Adornments {
     const seen = new Set();
     for (const ad of this.adornments()) {
       if (ad.destroyed) continue;
-      const P = ad.props, f = P.Visible ? this.frameOf(P.Adornee) : null;
+      const P = ad.props, f = !P.Visible ? null : isLine(ad) ? this.ends(ad) : this.frameOf(P.Adornee);
       let e = this.items.get(ad);
       if (!f) { if (e) e.root.setEnabled(false); continue; }
       seen.add(ad);
@@ -96,7 +112,12 @@ export class Adornments {
     const lit = ['Shaded', 'XRayShaded'].includes(en(ad.props.Shading));
     const mesh = (m, mat) => { m.parent = root; m.isPickable = false; m.material = mat; m.metadata = { adornment: ad }; return m; };
     const zAxis = m => { m.bakeTransformIntoVertices(Matrix.RotationX(Math.PI / 2)); return m; }; // (Babylon's shapes stand on Y; these run along Z)
-    if (c === 'SelectionBox') {
+    if (isLine(ad)) {
+      parts.mat = this.material(name, false);
+      parts.cord = mesh(MeshBuilder.CreateCylinder(name + ':c', { diameter: 1, height: 1, tessellation: 10 }, s), parts.mat);
+      if (c === 'FloorWire') parts.beads = Array.from({ length: BEADS }, (_, i) => mesh(MeshBuilder.CreateSphere(name + ':b' + i, { diameter: 1, segments: 8 }, s), parts.mat));
+      else parts.loop = mesh(MeshBuilder.CreateTorus(name + ':l', { diameter: 1, thickness: 0.12, tessellation: 24 }, s), parts.mat);
+    } else if (c === 'SelectionBox') {
       parts.lineMat = this.material(name + ':line', false); parts.faceMat = this.material(name + ':face', false);
       parts.edges = Array.from({ length: 12 }, (_, i) => mesh(MeshBuilder.CreateBox(name + ':e' + i, { size: 1 }, s), parts.lineMat));
       parts.faces = mesh(MeshBuilder.CreateBox(name + ':f', { size: 1 }, s), parts.faceMat);
@@ -139,6 +160,7 @@ export class Adornments {
   }
   // Where it is now, and its size.
   place(ad, e, f) {
+    if (isLine(ad)) return this.placeLine(ad, e, f);
     const P = ad.props, c = ad.ClassName, half = f.size.map(v => v / 2);
     if (c === 'SelectionBox' || c === 'SelectionSphere') {
       e.root.position.set(f.cf.x, f.cf.y, f.cf.z); e.root.rotationQuaternion = quat(f.cf); e.root.scaling.set(1, 1, 1);
@@ -201,6 +223,19 @@ export class Adornments {
     }
     if (sh) sh.setEnabled(true);
   }
+  // A lasso's cord and loop, or a FloorWire's wire and beads, between its two ends.
+  placeLine(ad, e, [a, b]) {
+    const P = ad.props, X = e.parts, A = new Vector3(...a), B = new Vector3(...b), d = B.subtract(A), len = d.length(), u = len > 1e-6 ? d.scale(1 / len) : new Vector3(0, 1, 0);
+    e.root.position.set(0, 0, 0); e.root.rotationQuaternion = null; e.root.scaling.set(1, 1, 1);
+    const r = ad.ClassName === 'FloorWire' ? Math.max(0.005, +P.WireRadius || 0) : 0.06;
+    X.cord.position = A.add(B).scale(0.5); X.cord.scaling.set(2 * r, len, 2 * r);
+    X.cord.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), u, X.cord.rotationQuaternion || new Quaternion());
+    if (X.loop) { X.loop.position = B; X.loop.scaling.setAll(1.2); X.loop.rotationQuaternion = Quaternion.FromUnitVectorsToRef(new Vector3(0, 1, 0), u, X.loop.rotationQuaternion || new Quaternion()); }
+    if (X.beads) {
+      const gap = Math.max(0.25, +P.StudsBetweenTextures || 4), t = this.dm.clock || 0, shift = (((+P.CycleOffset || 0) * gap + t * (+P.Velocity || 0)) % gap + gap) % gap;
+      X.beads.forEach((m, i) => { const at = shift + i * gap, on = at <= len; m.setEnabled(on); if (on) { m.position = A.add(u.scale(at)); m.scaling.setAll(5 * r); } });
+    }
+  }
   // Studs a screen pixel covers at a point (Thickness in pixels: the width there that covers that many).
   pixel(at) {
     const cam = this.scene.activeCamera, eng = this.scene.getEngine();
@@ -232,4 +267,6 @@ export class Adornments {
   }
 }
 
+const BEADS = 64; // (a FloorWire's beads at most)
+function isLine(ad) { return ad.ClassName === 'FloorWire' || isA(ad.ClassName, 'SelectionLasso'); }
 function inWorkspace(i, ws) { for (let a = i; a; a = a.parent) if (a === ws) return true; return false; }

@@ -26,10 +26,13 @@ import { ease } from '../tween.js';
 import { PlayerList } from './playerlist.js';
 import { objectImageUrl, imageUrls, captureUrl } from './editableimages.js';
 import { BackpackHotbar } from './backpackgui.js';
+import { UI, injectKit } from './uikit.js';
+import { animatedFrameUrl } from './animatedimages.js';
 import { faceFrame, toWorld, canvasPoint, surfaceMatrix, measure, raster } from './surfacegui.js';
 import { ENUM_FONTS, fontFromEnum, cssFont } from '../fonts.js';
 
 export const GUI_INSET = 58;
+const MAX_CHAT = 100; // (a TextChannelWindow's lines kept: OURS, as the default window's)
 // Whether a cached occlusion ray ({ t, eye, at, hid }) must be cast again: ten times a second, and at once when the
 // camera or the point jumped (a cut, a teleport: 2 studs, more than walking moves in 0.1 s), so a cut never shows
 // the last view's answer. Used by BillboardGuis here and the overhead names (runtime/overhead.js).
@@ -89,6 +92,8 @@ export class Gui {
   constructor(dm, players, base = '../assets/fonts/') {
     this.dm = dm; this.players = players;
     this.viewports = new Map(); // (update fills it)
+    // A TextChannel's messages into the TextChannelWindows showing it (DataModel.chatWindows).
+    dm.onEvent((inst, ev, args) => { if (ev === 'MessageReceived' && inst.ClassName === 'TextChannel') for (const w of dm.chatWindows) { if (w.destroyed) dm.chatWindows.delete(w); else if (w.props.Target === inst) this.chatWindowAdd(w, args[0]); } });
     this.root = document.createElement('div');
     Object.assign(this.root.style, { position: 'fixed', left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'hidden', zIndex: '5' });
     document.body.appendChild(this.root);
@@ -218,7 +223,7 @@ export class Gui {
     this.viewports = new Map(); // ViewportFrames laid out and shown: inst -> its element (runtime/viewports.js draws them)
     if (pg || cg) {
       // The player's ScreenGuis by DisplayOrder, then CoreGui's over them (Roblox's own UI).
-      const order = list => list.filter(g => g.ClassName === 'ScreenGui').sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder);
+      const order = list => list.filter(g => isA(g.ClassName, 'ScreenGui')).sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder);
       const guis = [...(pg ? order(pg.children) : []), ...(cg ? order(cg.children) : [])];
       guis.forEach((g, i) => {
         const top = g.props.IgnoreGuiInset ? 0 : GUI_INSET;
@@ -238,7 +243,7 @@ export class Gui {
     // A focused TextBox that left the screen (destroyed, hidden, its ScreenGui off) lets go of the keyboard.
     const fb = this.dm.focusedTextBox;
     if (fb && (!seen.has(fb) || !this.shown(fb))) this.dm.releaseTextBox(fb, false);
-    for (const [inst, e] of this.els) if (!seen.has(inst)) { e.el.remove(); this.els.delete(inst); }
+    for (const [inst, e] of this.els) if (!seen.has(inst)) { e.el.remove(); this.els.delete(inst); if (inst.ClassName === 'TextChannelWindow') this.rendering(inst, false); }
     for (const [inst, e] of this.paths) if (!seen.has(inst)) { e.el.remove(); this.paths.delete(inst); }
     if (this.dm.focusedTextBox) this.syncFocus(); // focused before it was first drawn (CaptureFocus on a new box)
     this.playerList.update(W, H, this.small, this.dm.coreGui.PlayerList);
@@ -250,7 +255,7 @@ export class Gui {
   // (in a ScreenGui or a Folder too, as Roblox's own ProximityPrompt UI puts them; OURS: not under a disabled ScreenGui).
   billboards() {
     if (this.bbList) return this.bbList;
-    const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'BillboardGui') out.push(c); else if (!(c.ClassName === 'ScreenGui' && !c.props.Enabled)) walk(c); } };
+    const out = [], walk = i => { for (const c of i.children) { if (c.ClassName === 'BillboardGui') out.push(c); else if (!(isA(c.ClassName, 'ScreenGui') && !c.props.Enabled)) walk(c); } };
     walk(this.dm.workspace);
     const pg = this.players.player && child(this.players.player, 'PlayerGui');
     if (pg) walk(pg);
@@ -305,7 +310,7 @@ export class Gui {
     for (const inst of this.els.keys()) {
       if (inst.destroyed || !isA(inst.ClassName, 'GuiObject')) continue;
       let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent;
-      if (!lc || lc.ClassName !== 'ScreenGui' || !this.shown(inst)) continue;
+      if (!lc || !isA(lc.ClassName, 'ScreenGui') || !this.shown(inst)) continue;
       const p = inst.props.AbsolutePosition, s = inst.props.AbsoluteSize;
       if (p && s && x >= p.x && x < p.x + s.x && Y >= p.y && Y < p.y + s.y) out.push(inst);
     }
@@ -412,7 +417,7 @@ export class Gui {
   async screenImages(k = 1) {
     const pg = this.players.player && child(this.players.player, 'PlayerGui'), out = [];
     if (!pg) return out;
-    for (const g of pg.children.filter(c => c.ClassName === 'ScreenGui' && c.props.Enabled).sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder)) {
+    for (const g of pg.children.filter(c => isA(c.ClassName, 'ScreenGui') && c.props.Enabled).sort((a, b) => a.props.DisplayOrder - b.props.DisplayOrder)) {
       const e = this.els.get(g);
       if (!e || !e.el.isConnected) continue;
       const r = e.el.getBoundingClientRect();
@@ -450,11 +455,62 @@ export class Gui {
       if (isA(inst.ClassName, 'GuiButton')) this.wireButton(inst, e);
       if (inst.ClassName === 'TextBox') this.wireTextBox(inst, e);
       if (inst.ClassName === 'ScrollingFrame') this.makeScroll(inst, e);
+      if (inst.ClassName === 'TextChannelWindow') this.makeChatWindow(inst, e);
       this.els.set(inst, e);
     }
     if (e.el.parentNode !== parentEl) parentEl.appendChild(e.el);
     return e;
   }
+
+  // TextChannelWindow (DataModel; classes/TextChannelWindow.yaml), in our look (runtime/uikit.js): its channel's last
+  // MAX_CHAT lines over a pill input bar with a coral send button, on the object's own background. Enter or the button
+  // sends to Target (TextChatService.__WindowSubmit: luau/lib_chat.h). A new Target starts it empty (UNSURE).
+  makeChatWindow(inst, e) {
+    injectKit();
+    const box = document.createElement('div'), list = document.createElement('div'), bar = document.createElement('form'), input = document.createElement('input'), send = document.createElement('button');
+    box.className = 'cs-ui'; list.className = 'cs-chatwin-list'; bar.className = 'cs-chatwin-bar';
+    Object.assign(box.style, { position: 'absolute', inset: '0', display: 'flex', flexDirection: 'column', pointerEvents: 'auto', fontFamily: UI.font, color: UI.ink, zIndex: '0' });
+    Object.assign(list.style, { flex: '1 1 auto', minHeight: '0', overflowY: 'auto', overflowX: 'hidden', padding: '8px 10px 4px', display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '14px', lineHeight: '1.38' });
+    Object.assign(bar.style, { flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: '6px', margin: '4px 8px 8px', padding: '4px 4px 4px 12px', borderRadius: '999px', background: UI.paperSolid, boxShadow: `0 0 0 1px ${UI.line}` });
+    input.placeholder = 'Say something'; input.maxLength = 200;
+    Object.assign(input.style, { flex: '1', minWidth: '0', border: 'none', outline: 'none', background: 'transparent', font: 'inherit', fontSize: '14px', fontWeight: '500', color: UI.ink, padding: '4px 0' });
+    send.type = 'submit'; send.setAttribute('aria-label', 'Send');
+    send.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M3.8 7.4 8 3.2l4.2 4.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    Object.assign(send.style, { flex: '0 0 auto', width: '26px', height: '26px', borderRadius: '50%', border: 'none', background: UI.accent, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: '0' });
+    bar.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const text = input.value.trim(), svc = this.dm.services.TextChatService;
+      input.value = '';
+      if (text && svc) this.dm.fire(svc, '__WindowSubmit', [inst.props.Target, text]);
+    });
+    for (const t of ['pointerdown', 'touchstart', 'wheel', 'keydown']) box.addEventListener(t, ev => ev.stopPropagation(), { passive: true });
+    bar.append(input, send); box.append(list, bar); e.el.appendChild(box);
+    e.chat = { box, list, input, shown: 0 };
+    this.chatWindowFill(inst, e);
+  }
+  // One message (its prefix, as a name, and its text, both rich text) into a window's lines (and onto its list if drawn).
+  chatWindowAdd(win, msg) {
+    if (win.chatTarget !== win.props.Target) { win.chatTarget = win.props.Target; win.chatLines = []; }
+    const P = msg.props, lines = win.chatLines || (win.chatLines = []);
+    lines.push({ prefix: P.PrefixText || '', text: P.Text || '' });
+    while (lines.length > MAX_CHAT) lines.shift();
+    const e = this.els.get(win);
+    if (e && e.chat) this.chatWindowFill(win, e);
+  }
+  chatWindowFill(win, e) {
+    if (win.chatTarget !== win.props.Target) { win.chatTarget = win.props.Target; win.chatLines = []; }
+    const lines = win.chatLines || [], L = e.chat.list;
+    L.innerHTML = lines.map(l => `<div class="cs-chatwin-line" style="white-space:pre-wrap;overflow-wrap:anywhere">${l.prefix ? `<span style="font-weight:600">${richText(l.prefix)}:</span> ` : ''}<span>${richText(l.text)}</span></div>`).join('');
+    L.scrollTop = L.scrollHeight;
+  }
+  // Its font (our UI font, or FontFace when UseDefaultFont is off), and a Target changed while drawn.
+  chatWindowStyle(win, e) {
+    const P = win.props, f = !P.UseDefaultFont && P.FontFace ? cssFont(P.FontFace) : null, ff = f ? `'${f[0]}', ${UI.font}` : UI.font;
+    if (e.chat.box.style.fontFamily !== ff) e.chat.box.style.fontFamily = ff;
+    if (f) { e.chat.box.style.fontWeight = f[1]; e.chat.box.style.fontStyle = f[2]; } else { e.chat.box.style.fontWeight = ''; e.chat.box.style.fontStyle = ''; }
+    if (win.chatTarget !== P.Target) this.chatWindowFill(win, e);
+  }
+  rendering(win, on) { if (win.props.IsRendering !== on) { win.props.IsRendering = on; this.dm.fire(win, 'Changed', ['IsRendering']); } }
 
   setAbs(inst, x, y, w, h) { this.setV2(inst, 'AbsolutePosition', x, y); this.setV2(inst, 'AbsoluteSize', w, h); }
   // An engine-written Vector2 property; Changed fires only when it really changes.
@@ -571,6 +627,7 @@ export class Gui {
       const x = r.x + A.x * r.w * (1 - s), y = r.y + A.y * r.h * (1 - s);
       this.draw(c, e, r);
       this.setAbs(c, ax + x * k, ay + y * k, r.w * s * k, r.h * s * k);
+      if (c.ClassName === 'TextChannelWindow') { this.rendering(c, !!c.props.Visible); if (c.props.Visible) this.chatWindowStyle(c, e); }
       if (!c.props.Visible) continue;
       if (c.ClassName === 'ScrollingFrame') this.scrollLayout(c, e, r, ax + x * k, ay + y * k, seen, k * s);
       else if (c.ClassName === 'ViewportFrame') this.viewportImage(c, e); // (its GuiObjects aren't drawn)
@@ -1091,7 +1148,7 @@ export class Gui {
     const ok = u => { const t = captureUrl(this.dm, u); return t !== null ? t : u && !/^rbxasset/.test(u) ? u : ''; };
     // (an EditableImage in a Content property: its pixels' URL, runtime/editableimages.js)
     const pick = (key, cv) => ok(P[key]) || objectImageUrl(inst, cv);
-    let url = pick('Image', 'ImageContent');
+    let url = animatedFrameUrl(inst) || pick('Image', 'ImageContent'); // (an AnimationPlayer child: its frame, runtime/animatedimages.js)
     if (inst.ClassName === 'ImageButton') { if (e.down && pick('PressedImage', 'PressedImageContent')) url = pick('PressedImage', 'PressedImageContent'); else if (e.hover && pick('HoverImage', 'HoverImageContent')) url = pick('HoverImage', 'HoverImageContent'); }
     set('opacity', '1');
     const loaded = 'IsLoaded' in inst.props; // (an InputActionLabel's image has no IsLoaded)
@@ -1330,7 +1387,7 @@ export class Gui {
     const el = e.el, fire = (ev, args = []) => { this.dm.fire(inst, ev, args); this.dirty = true; };
     // MouseEnter / MouseLeave come from runtime/input.js for the ScreenGuis' objects; a button in a BillboardGui or a
     // SurfaceGui (which its hit test leaves out) fires its own here.
-    const own = () => { let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent; return !lc || lc.ClassName !== 'ScreenGui'; };
+    const own = () => { let lc = inst.parent; while (lc && isA(lc.ClassName, 'GuiObject')) lc = lc.parent; return !lc || !isA(lc.ClassName, 'ScreenGui'); };
     el.addEventListener('pointerenter', ev => { e.hover = true; this.dirty = true; if (own()) fire('MouseEnter', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
     el.addEventListener('pointerleave', ev => { if (e.down && this.dm.hooks.inputActions) this.dm.hooks.inputActions.uiButton(inst, false); e.hover = false; e.down = false; this.dirty = true; if (own()) fire('MouseLeave', [Math.round(ev.clientX), Math.round(ev.clientY)]); });
     // Interactable false: no presses or clicks (GuiObject.Interactable). The right button: MouseButton2Down / Up, and

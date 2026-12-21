@@ -1,6 +1,6 @@
 // Classes the API dump documents that Studio lacked, found by listing the dump's classes against ours: Bone (an
 // Attachment that animations pose by name, chained under other bones), TouchTransmitter (the "TouchInterest" connecting
-// Touched or TouchEnded makes), NumberPose, SurfaceSelection, ViewportCamera and UIBlur. (web/datamodel.js; the drawing: runtime/adornments.js,
+// Touched or TouchEnded makes), NumberPose, SurfaceSelection, ViewportCamera and UIBlur; HumanoidRigDescription. (web/datamodel.js; the drawing: runtime/adornments.js,
 // runtime/touches.js, checked in test/scenarios/humevents.mjs and adornments.mjs.)
 import createLuau from '../web/luau.mjs';
 import { DataModel } from '../web/datamodel.js';
@@ -85,6 +85,32 @@ check(v('notpart') === '0', 'a Model listening for ChildAdded gets none');
 check(v('surfacesel') === 'Enum.NormalId.Right true nil', `SurfaceSelection: TargetSurface Right by default, a PartAdornment (${v('surfacesel')})`);
 check(v('viewportcam') === 'true 120 true', `ViewportCamera: a Camera (FieldOfView clamped as a Camera's) a ViewportFrame can use (${v('viewportcam')})`);
 check(v('uiblur') === 'Enum.UIBlurStrength.Heavy 1, 1, 1 0 true true', `UIBlur: Heavy, white, opaque tint, on (${v('uiblur')})`);
+// HumanoidRigDescription: AutoRig from an R15 rig's Motor6Ds (and a Bone named Spine), then from an R6 one's; the lookups.
+vm.run('rig', `
+local function rig(names)
+  local m = Instance.new("Model")
+  local torso = Instance.new("Part") torso.Name = "Torso0" torso.Parent = m
+  for _, pair in names do
+    local p = Instance.new("Part") p.Name = pair[2] p.Parent = m
+    local j = Instance.new("Motor6D") j.Name = pair[1] j.Part0 = torso j.Part1 = p j.Parent = p
+  end
+  return m
+end
+local r15 = rig({ { "Root", "LowerTorso" }, { "Waist", "UpperTorso" }, { "Neck", "Head" }, { "LeftShoulder", "LeftUpperArm" }, { "LeftElbow", "LeftLowerArm" } })
+local spine = Instance.new("Bone") spine.Name = "Spine" spine.Parent = r15.UpperTorso
+local d = Instance.new("HumanoidRigDescription")
+d:AutoRig(r15)
+local function nm(j) return j and (j.Name .. "@" .. (j:IsA("Bone") and j.Parent.Name or j.Part1.Name)) or "nil" end
+local labels = {} for _, l in d:GetContainedJointLabels("leftupperarm") do table.insert(labels, l.Name) end
+d:SetJointRangeMax(Enum.RigLabel.Neck, Vector3.new(30, 60, 10))
+print("rig15", nm(d.Waist), nm(d:GetJointFromName("leftlowerarm")), nm(d:GetJointFromName("NECK")), nm(d:GetJoint(Enum.RigLabel.Spine)), nm(d.RightShoulder), table.concat(labels, ","), tostring(d:GetJointRangeMax(Enum.RigLabel.Neck)), d.NeckRangeMax == Vector3.new(30, 60, 10))
+local r6 = rig({ { "RootJoint", "Torso" }, { "Left Shoulder", "Left Arm" }, { "Right Hip", "Right Leg" } })
+d:AutoRig(r6)
+print("rig6", nm(d.Root), nm(d.LeftShoulder), nm(d.RightHip), nm(d.Waist), #d:GetJointNames(), #d:GetR15JointNames(), table.concat(d:GetR6JointNames(), ","), d:GetR6JointLabels()[2].Name)
+print("rigerr", (pcall(function() d:GetJoint(Enum.RigLabel.Thumb1) end)))`); vm.flush();
+check(v('rig15') === 'Waist@UpperTorso LeftElbow@LeftLowerArm Neck@Head Spine@UpperTorso nil LeftShoulder 30, 60, 10 true', `HumanoidRigDescription: AutoRig takes an R15 rig's joints by name (a Bone named Spine too); GetJointFromName by joint or body part, any case; ranges set and read (${v('rig15')})`);
+check(v('rig6') === 'RootJoint@Torso Left Shoulder@Left Arm Right Hip@Right Leg nil 22 15 Root,Neck,LeftShoulder,RightShoulder,LeftHip,RightHip Neck', `AutoRig on an R6 rig: its joint names; the name lists in the page's orders (${v('rig6')})`);
+check(v('rigerr') === 'false', `a finger label has no joint here: an error (${v('rigerr')})`);
 check(!out.some(l => l.startsWith('ERR')), `no uncaught errors (${out.filter(l => l.startsWith('ERR')).map(l => l.split('\n')[0]).join(' | ')})`);
 console.log(fails ? `${fails} FAILED` : 'PASS');
 process.exit(fails ? 1 : 0);

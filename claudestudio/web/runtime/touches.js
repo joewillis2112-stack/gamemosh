@@ -79,6 +79,14 @@ export class PartTouches {
       if (!hasInterest(inst)) continue; // its TouchInterest removed: no touches (classes/TouchTransmitter.yaml)
       if (this.inWorld(inst)) out.push(inst);
     }
+    // Parts the engine itself reacts to touching (DataModel.engineTouch: a SpawnLocation that changes teams, a FlagStand,
+    // a Flag's Handle), touched whether or not a script listens (runtime/players.js acts on them).
+    for (const inst of this.dm.engineTouch) {
+      if (inst.destroyed) { this.dm.engineTouch.delete(inst); continue; }
+      const part = isA(inst.ClassName, 'Flag') ? inst.children.find(c => c.props.Name === 'Handle' && isA(c.ClassName, 'BasePart')) : inst;
+      if (!part || part.props.CanTouch === false || (inst.ClassName === 'SpawnLocation' && !inst.props.AllowTeamChangeOnTouch) || !this.inWorld(part) || out.includes(part)) continue;
+      out.push(part);
+    }
     return out;
   }
   inWorld(p) { for (let a = p.parent; a; a = a.parent) if (a === this.dm.workspace) return true; return false; }
@@ -87,7 +95,7 @@ export class PartTouches {
   role(p) {
     const ch = characterOf(p);
     if (!ch) return { ch: null, tool: false };
-    for (let a = p.parent; a && a !== ch.model; a = a.parent) if (a.ClassName === 'Tool') return { ch, tool: true };
+    for (let a = p.parent; a && a !== ch.model; a = a.parent) if (isA(a.ClassName, 'Tool')) return { ch, tool: true };
     return { ch, tool: false };
   }
 

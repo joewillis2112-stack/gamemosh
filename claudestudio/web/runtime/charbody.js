@@ -17,6 +17,9 @@ import { R15_JOINTS } from './bodygen.js';
 import { IKSolver } from './ik.js';
 
 const R = (x, y, z, ...m) => new CF([x, y, z, ...m]);
+// A joint's C0 turned by its Motor CurrentAngle about Z (as web/assembly.js places Part1: C0 * Z(angle) * Transform *
+// C1:Inverse()): a script's SetDesiredAngle (the classic Animate script's) swings the drawn limb (DataModel.stepMotors).
+const withAngle = P => P.CurrentAngle ? P.C0.mul(CF.fromOrientation(0, 0, 0, 0, 0, P.CurrentAngle * 180 / Math.PI)) : P.C0;
 // R6's parts and joints (Roblox's default R6 character).
 export const R6_PARTS = [
   ['Head', [2, 1, 1], [0, 1.5, 0]], ['Torso', [2, 2, 1], [0, 0, 0]],
@@ -183,8 +186,8 @@ export class CharacterBody {
     // D * T * E:Inverse() * C1:Inverse()), drawn on the node.
     for (const J of this.joints) {
       const P = J.j.props;
-      if (!J.node || (P.C0.equals(J.C0) && P.C1.equals(J.C1))) continue;
-      const D = J.C0.inverse().mul(P.C0), E = J.C1.inverse().mul(P.C1);
+      if (!J.node || (P.C0.equals(J.C0) && P.C1.equals(J.C1) && !P.CurrentAngle)) continue;
+      const D = J.C0.inverse().mul(withAngle(P)), E = J.C1.inverse().mul(P.C1);
       const r = ch.anim.rest.get(J.node), n = J.node;
       const rel = r.q.conjugate().multiply(n.rotationQuaternion), dp = n.position.subtract(r.p).scale(ch.modelScale);
       const T = nodeToOffset([dp.x, dp.y, dp.z], [rel.x, rel.y, rel.z, rel.w]);
@@ -201,7 +204,7 @@ export class CharacterBody {
       this.dm.notify(p, 'CFrame');
     };
     for (const J of this.joints) if (J.node) write(J.part1, nodeCF(J.node).mul(this.map.get(J.part1)));
-    for (const J of this.joints) { const P = J.j.props; P.Transform = P.C0.inverse().mul(J.part0.props.CFrame.inverse()).mul(J.part1.props.CFrame).mul(P.C1); }
+    for (const J of this.joints) { const P = J.j.props; P.Transform = withAngle(P).inverse().mul(J.part0.props.CFrame.inverse()).mul(J.part1.props.CFrame).mul(P.C1); } // (the Motor's CurrentAngle is its own, not the Transform's)
   }
 
   // R15: a script's C0 or C1 (differing from the body's) places the drawn node by them: its local
@@ -210,10 +213,10 @@ export class CharacterBody {
     const ch = this.char, k = ch.modelScale, un = c => new CF([c.x / k, c.y / k, c.z / k, ...c.m.slice(3)]);
     for (const J of this.joints) {
       const P = J.j.props;
-      if (P.C0.equals(J.C0) && P.C1.equals(J.C1)) continue;
+      if (P.C0.equals(J.C0) && P.C1.equals(J.C1) && !P.CurrentAngle) continue;
       const n = J.node, local = CF.fromQuat(n.position.x, n.position.y, n.position.z, n.rotationQuaternion.x, n.rotationQuaternion.y, n.rotationQuaternion.z, n.rotationQuaternion.w);
       const T = J.rigPart.c0.inverse().mul(local).mul(J.rigPart.c1);
-      const now = un(P.C0).mul(T).mul(un(P.C1).inverse()), [x, y, z, w] = now.toQuat();
+      const now = un(withAngle(P)).mul(T).mul(un(P.C1).inverse()), [x, y, z, w] = now.toQuat();
       n.position.set(now.x, now.y, now.z); n.rotationQuaternion.set(x, y, z, w);
     }
   }

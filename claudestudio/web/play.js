@@ -32,6 +32,8 @@ import { ConstraintDrawing } from './runtime/constraintdraw.js';
 import { Adornments } from './runtime/adornments.js';
 import { Dialogs } from './runtime/dialogs.js';
 import { Viewports } from './runtime/viewports.js';
+import { Particles2D } from './runtime/particles2d.js';
+import { loadAnimatedImage } from './runtime/animatedimages.js';
 import { DragDetectors } from './runtime/dragdetectors.js';
 import { Tools } from './runtime/tools.js';
 import { Accessories } from './runtime/accessories.js';
@@ -337,6 +339,8 @@ async function main() {
   const promptUI = new PromptUI(prompts, gui, gui.root); // their default look: Claude Studio's own (runtime/promptui.js)
   const dialogs = new Dialogs(dm, players, gui, gui.root); // NPC Dialogs: badges and conversations, our own look (runtime/dialogs.js)
   const viewports = new Viewports(dm, gui, { quality: 'low' }); // ViewportFrames' pictures, each a scene of its own (runtime/viewports.js)
+  const particles2d = new Particles2D(dm, gui); // ParticleEmitter2D's particles over their GuiObjects
+  dm.hooks.loadAnimatedImage = loadAnimatedImage; // (AnimatedImage content: AnimationPlayer, AnimationClipProvider)
   const overhead = new Overhead(dm, players, gui); // each Humanoid's name and health over its Head (runtime/overhead.js)
   // StarterGui:SetCore's entries (web/corescripts/setcore.js); SendNotification drawn by runtime/notifications.js.
   const notifications = new Notifications(dm, gui.root);
@@ -418,6 +422,8 @@ async function main() {
     fire('__Collections', []); // (CreateCollection's collections: members join and leave, luau/lib_callbacks.h)
     fire('PreAnimation', [dt]); fire('__Animation', [dt]); // (BindToAnimation's fixed steps, before the animators)
     dm.stepAnimations(dt); // AnimationTracks advance (their events queue for the scripts)
+    dm.stepMotors(dt); // (classic Motors turn toward their DesiredAngle)
+    dm.stepAnimationPlayers(dt); // (AnimationPlayers' frames: their ImageLabels redraw)
     fire('PreSimulation', [dt]); fire('Stepped', [t, dt]); fire('__Simulation', [dt]); // (BindToSimulation's fixed steps)
     dm.stepClock(dt); // Debris
     dm.stepTweens(dt); vm.flush(); // tweens move parts before physics sees them
@@ -472,6 +478,7 @@ async function main() {
     imageFrame(); // (one EditableImage's picture may be made again this frame: runtime/editableimages.js)
     dm.styles.restyle(); dm.styles.step(dt); // UI styles and their transitions (web/uistyles.js), before the layout
     gui.update(dt);
+    particles2d.update(dt); // ParticleEmitter2Ds over their GuiObjects (after the layout)
     guiNav.update(); // (after the layout: the mark where its object now is)
     orientation.update();
     viewports.update();
@@ -530,7 +537,7 @@ async function main() {
     output.mount();
   }
   window.studio = {
-    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, messages, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
+    dm, vm, world, scene, output, cam: camera.cam, camera, camSync, partTouches, graphics, menu, player, players, virtualInputs, inputActions, uiDragDetectors, handleSet, rigs, npcs, controls, audio, sounds, gui, particles2d, lighting, clouds, localLights, particles, highlights, styles, sky, R, surfaces, constraintDrawing, adornments, tools, accessories, input, soundPlayer, audioGraph, explosions, ribbons, legacyEffects, prompts, promptUI, dialogs, viewports, dragDetectors, overhead, notifications, messages, purchases, captures, videoFrames, haptics, disconnect, chat, mic, ready: true,
     // Test hook: render n frames, each one fixed step, holding `input` ({ move: [x, y], jump, touch }).
     frames(n, input) { controls.override = input === 'live' ? null : input || { move: [0, 0] }; for (let i = 0; i < n; i++) scene.render(); controls.override = null; },
     // The player's animations from their start (tools/play.mjs waitLog: after a wait that took however many frames

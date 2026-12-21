@@ -219,7 +219,7 @@ const put = (k, s) => { if (s) docs[k] = s; else if (before[k]) { docs[k] = befo
 // Classes: each class's summary, and each member the engine defines, under the engine's owner.
 for (const c of engineClasses) {
   const y = yamlOf('classes', c.name);
-  put(c.name, y && plain(y.summary));
+  put(c.name, y && (plain(y.summary) || plain((/^[^]*?\.(?=\s|$)/.exec(String(y.description || '').trim()) || [''])[0]))); // (an empty summary, as the old classes': its description's first sentence)
   const mem = membersOf(c.name), mine = x => x.owner === c.name;
   if (c.name === 'Instance') for (const k of ['Parent', 'ClassName']) put('Instance.' + k, robloxMember('Instance', k, 'Property').map(r => memberDoc('classes', r.owner, r.owner + '.' + k)).find(Boolean)); // kept outside the engine's property lists
   for (const [list, kind, sep] of [[mem.props.filter(mine), 'Property', '.'], [mem.methods.filter(mine), 'Function', ':'], [mem.events.filter(mine), 'Event', '.'], [mem.callbacks.filter(mine), 'Callback', '.']]) {

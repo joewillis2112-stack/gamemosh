@@ -51,7 +51,7 @@ export class GuiNavigator {
     if (!pg || !i || i.destroyed || !isA(i.ClassName, 'GuiObject')) return false;
     for (let p = i; p; p = p.parent) {
       if (p === pg) { const s = i.props.AbsoluteSize; return !!s && s.x > 0 && s.y > 0; }
-      if (p.props.Visible === false || (p.ClassName === 'ScreenGui' && p.props.Enabled === false)) return false;
+      if (p.props.Visible === false || (isA(p.ClassName, 'ScreenGui') && p.props.Enabled === false)) return false;
     }
     return false;
   }

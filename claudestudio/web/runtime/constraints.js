@@ -43,7 +43,7 @@ const partMassVolume = p => partMass(p) / physicalOf(p)[0];
 
 const DEG = Math.PI / 180;
 const en = v => v && v.name || v;
-const MECHANICAL = new Set(['HingeConstraint', 'BallSocketConstraint', 'RopeConstraint', 'RodConstraint', 'PrismaticConstraint', 'CylindricalConstraint', 'SpringConstraint', 'UniversalConstraint', 'PlaneConstraint']);
+const MECHANICAL = new Set(['HingeConstraint', 'BallSocketConstraint', 'RopeConstraint', 'RodConstraint', 'PrismaticConstraint', 'CylindricalConstraint', 'SpringConstraint', 'UniversalConstraint', 'PlaneConstraint', 'Plane']); // (Plane: PlaneConstraint's old name, deprecated)
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k], len = a => Math.hypot(a[0], a[1], a[2]);
@@ -429,7 +429,7 @@ export class Constraints {
 
   // ---- mechanical constraints
   mechanical(c, P, A, B, a0, a1, w0, w1, dt) {
-    const cls = c.ClassName, X = axes(w0), Y = axes(w1);
+    const cls = c.ClassName === 'Plane' ? 'PlaneConstraint' : c.ClassName, X = axes(w0), Y = axes(w1);
     // Readouts, from the attachments' frames now.
     const d = sub(Y.p, X.p), dist = len(d);
     const angle = Math.atan2(dot(cross(X.y, Y.y), X.x), dot(X.y, Y.y)); // Attachment1's Y from Attachment0's, about X

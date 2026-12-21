@@ -134,6 +134,10 @@ run --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --scenario test/scenarios/canvasgroup.mjs
 run --scenario test/scenarios/viewportframe.mjs
 run --scenario test/scenarios/classes30.mjs
+run --scenario test/scenarios/classic.mjs
+run --scenario test/scenarios/particles2d.mjs
+run --scenario test/scenarios/chatwindow.mjs
+run --scenario test/scenarios/animatedimage.mjs
 run --noshots --scenario test/scenarios/pagelayout.mjs
 run --phone --place places/gui-lab.luau --scenario test/scenarios/gui.mjs
 run --place places/scroll-lab.luau --scenario test/scenarios/gui-scroll.mjs
@@ -284,6 +288,9 @@ timeout 600 node test/datatypes.test.mjs | tail -1 | grep -q PASS && echo "Rando
 timeout 600 node test/coremembers.test.mjs | tail -1 | grep -q PASS && echo "DataModel, Player, ReplicatedFirst, TextService members test PASS" || { echo "FAILED: DataModel, Player, ReplicatedFirst, TextService members test"; fail=1; }
 timeout 600 node test/store.test.mjs | tail -1 | grep -q PASS && echo "editor Store panel test PASS" || { echo "FAILED: editor Store panel test"; fail=1; }
 timeout 600 node test/chat.test.mjs | tail -1 | grep -q PASS && echo "chat test PASS" || { echo "FAILED: chat test"; fail=1; }
+timeout 300 node test/classic.test.mjs | tail -1 | grep -q PASS && echo "classic classes (Motor, HopperBin, Skin, ...) test PASS" || { echo "FAILED: classic classes (Motor, HopperBin, Skin, ...) test"; fail=1; }
+timeout 300 node test/particles2d.test.mjs | tail -1 | grep -q PASS && echo "ParticleEmitter2D test PASS" || { echo "FAILED: ParticleEmitter2D test"; fail=1; }
+timeout 300 node test/animatedimage.test.mjs | tail -1 | grep -q PASS && echo "AnimationPlayer and AnimatedImage test PASS" || { echo "FAILED: AnimationPlayer and AnimatedImage test"; fail=1; }
 timeout 600 node test/services.test.mjs | tail -1 | grep -q PASS && echo "services (MemoryStore, ScriptContext, ...) test PASS" || { echo "FAILED: services test"; fail=1; }
 timeout 600 node test/materialvariant.test.mjs | tail -1 | grep -q PASS && echo "MaterialVariant test PASS" || { echo "FAILED: MaterialVariant test"; fail=1; }
 timeout 600 node test/scriptlife.test.mjs | tail -1 | grep -q PASS && echo "script lifecycle (Disabled, RunContext, stopping) test PASS" || { echo "FAILED: script lifecycle test"; fail=1; }
