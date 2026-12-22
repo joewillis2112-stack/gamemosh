@@ -47,6 +47,7 @@ class Film:
         self.name, self.size, self.fps = name, size, fps
         self.frames = round(seconds * fps)
         self.random = random.Random(seed)
+        self.lights = 'main'                                             # lamps added now belong to this group (world/bake.py bakes each apart)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         addon_utils.enable('cycles', default_set=True)
         s = self.scene = bpy.context.scene
@@ -105,6 +106,7 @@ class Film:
         d.energy, d.color, d.shadow_soft_size = power, color, radius
         o = self.add(bpy.data.objects.new('lamp', d))
         o.location = at
+        o['lights'], o['power'] = self.lights, power
         if skip or only:
             col = bpy.data.collections.new('lit')
             for x in skip or only:

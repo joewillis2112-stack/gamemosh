@@ -75,8 +75,8 @@ def wheel(film, r, at, parent, wood, iron, turn=0, lean=0):
         b = o.modifiers.new('bevel', 'BEVEL'); b.width, b.segments = .004, 2
         return o
     ring(r - .075, r - .008, .055, wood, 'felloe'); ring(r - .009, r, .06, iron, 'tyre')
-    for w, rr in ((.24, .07), (.14, .095)): ring(.0, rr, w, wood, 'hub', 28)
-    for z in (.1, -.1): ring(.0, .078, .02, iron, 'hub band', 28) .location.z = z
+    for w, rr in ((.24, .07), (.14, .095)): ring(.012, rr, w, wood, 'hub', 28)
+    for z in (.1, -.1): ring(.012, .078, .02, iron, 'hub band', 28) .location.z = z
     n = 14 if r > .65 else 12
     for i in range(n):
         a = i / n * 360
