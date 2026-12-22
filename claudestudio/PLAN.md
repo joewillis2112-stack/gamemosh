@@ -13,7 +13,7 @@
 | # | Piece | State |
 |---|---|---|
 | 1 | A 2-bit game, playable start to finish on a phone | *The Long Dusk*, 2026-12-22 (`pixel/`) |
-| 2 | A realistic film shot with sound | *The Long Dusk*, wagon camp (`film/`); its final render is running, 2026-12-22 |
+| 2 | A realistic film shot with sound | *The Long Dusk*, wagon camp, 5 s, 2026-12-22 (`film/films/long_dusk.mp4`) |
 | 3 | A film with a living thing in it (a person or an animal) that moves believably. The hardest one: hair, skin, gait | not started |
 | 4 | A small 3D game with high-end looks: one place, scanned assets, light baked in Blender, 60 fps on a PC and 30 on a phone | not started; next |
 | 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | not started |

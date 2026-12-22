@@ -6,3 +6,5 @@ Tokens: the piece's own files, characters / 4 (what a Claude had to write; not t
 
 | Date | Piece | Kind | Tokens written | Speed | Size | Looks: what is still wrong |
 |---|---|---|---|---|---|---|
+| 2026-12-22 | The Long Dusk (wagon camp, 5 s) | film | 3,700 | 21 s a frame at 1280x536, while other work ran (first version: 37 s); fire simulated once, 3 min | 1920x804, 4.6 MB | The canvas's lower edge is too even; far plain a little empty; fire is short on fine smoke; nobody is in it |
+| 2026-12-22 | The Long Dusk (journey game) | 2-bit | 11,900 with its ten pictures | 60 fps on an emulated phone | 138 KB | The mules' legs are simple; lighthouse cliff is a block; music not heard by anyone yet |

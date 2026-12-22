@@ -28,8 +28,8 @@ else if (cmd === 'film' && name) {
     const fps = +opt('fps', 24), [lo, hi] = (opt('frames') || `1-${frames().length}`).split('-').map(Number), secs = (hi - lo + 1) / fps, wav = path.join(build, 'film', name + '.wav'), out = path.join(build, 'film', name + '.mp4');
     if (opt('sound')) run(py, ['film/sound.py', wav, String(secs), ...opt('sound').split(' ')]);
     // A little of the lens and the film: glow round the lights, a soft vignette, grain, and fades.
-    const look = `split[a][b];[b]gblur=sigma=14,curves=all='0/0 0.62/0 1/0.8'[g];[a][g]blend=all_mode=screen,vignette=angle=0.42,noise=alls=5:allf=t,fade=t=in:d=0.5,fade=t=out:st=${secs - .5}:d=0.5,scale=1920:-2:flags=lanczos,format=yuv420p`;
-    run('ffmpeg', ['-y', '-v', 'error', '-framerate', String(fps), '-start_number', String(lo), '-i', path.join(dir, 'frame_%04d.png'), ...(opt('sound') ? ['-i', wav, '-c:a', 'aac', '-b:a', '160k'] : []), '-frames:v', String(hi - lo + 1), '-filter_complex', `[0:v]format=gbrp,${look}[v]`, '-map', '[v]', ...(opt('sound') ? ['-map', '1:a'] : []), '-c:v', 'libx264', '-crf', '17', '-preset', 'slow', '-movflags', '+faststart', out]);
+    const look = `split[a][b];[b]gblur=sigma=14,curves=all='0/0 0.6/0 1/0.55'[g];[a][g]blend=all_mode=screen,vignette=angle=0.26,noise=alls=3:allf=t,fade=t=in:d=0.5,fade=t=out:st=${secs - .5}:d=0.5,scale=1920:-2:flags=lanczos,format=yuv420p`;
+    run('ffmpeg', ['-y', '-v', 'error', '-framerate', String(fps), '-start_number', String(lo), '-i', path.join(dir, 'frame_%04d.png'), ...(opt('sound') ? ['-i', wav, '-c:a', 'aac', '-b:a', '160k'] : []), '-frames:v', String(hi - lo + 1), '-filter_complex', `[0:v]format=gbrp,${look}[v]`, '-map', '[v]', ...(opt('sound') ? ['-map', '1:a'] : []), '-c:v', 'libx264', '-crf', '20', '-preset', 'slow', '-movflags', '+faststart', out]);
     console.log(`${out}  ${secs.toFixed(1)} s, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);
   } else console.log(HELP);
 } else if (cmd === 'pixel' && name) {
