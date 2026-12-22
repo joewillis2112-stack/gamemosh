@@ -2,6 +2,7 @@
 // You keep a fire while a Dark passes over. Sticks lie in the grass, away from the light. What waits in the dark keeps out
 // of light, comes closer as the night goes on, and hates being looked at. Running blows your lantern low.
 export const DUSK = 32, FALL = 26, LIFT = 285, END = 303; // seconds: the Dark starts, takes this long to come, lifts, is gone
+export const STARE = .55; // seconds of holding one in the middle of your view before it goes
 export const CARRY = 4, FUEL_MAX = 100, REACH = { stick: 1.05, fire: 2.3, wagon: 1.7, grave: 2.2 };
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, turnTo = (a, b) => { const d = (b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI; return d; };
 
@@ -18,7 +19,7 @@ export function newNight({ fire, wagon, rand = Math.random }) {
   let respawn = [];
   // How far each light holds them off.
   S.radii = () => [[fire[0], fire[1], 1.2 + 6.6 * S.level], [S.p.x, S.p.y, S.p.lamp * 4.4], ...(S.wagLit ? [[lampAt[0], lampAt[1], 3.6]] : [])];
-  const nerve = () => .06 + .34 * smooth(DUSK + FALL, LIFT, S.t);
+  const nerve = () => .06 + .30 * smooth(DUSK + FALL, LIFT, S.t);
   S.near = () => { // what the hand can do now
     const p = S.p; if (p.carry.length && far(p.x, p.y, ...fire) < REACH.fire) return 'feed'; if (!S.wagLit && p.lamp > .4 && far(p.x, p.y, ...lampAt) < REACH.wagon) return 'light'; if (far(p.x, p.y, ...graveAt) < REACH.grave) return 'read'; return null; };
   S.act = () => { const w = S.near(), p = S.p; if (S.phase !== 'play') return null;
@@ -45,11 +46,12 @@ export function newNight({ fire, wagon, rand = Math.random }) {
     // them
     const n = S.dark < .55 ? 0 : S.t < 118 ? 2 : S.t < 180 ? 4 : S.t < 245 ? 6 : 8;
     while (S.eyes.length < n) { const an = rnd(0, 6.283); S.eyes.push({ x: fire[0] + Math.cos(an) * 17, y: fire[1] + Math.sin(an) * 17, an, side: rand() < .5 ? -1 : 1, seed: rand() * 10, size: rnd(.85, 1.15), at: rand() < .62 ? 'you' : 'fire', flee: 0, stare: 0, blink: rnd(1, 5), speed: rnd(1.5, 2.2), mood: rnd(0, 6) }); if (S.eyes.length === 1) say('eyes'); }
-    const L = S.radii(), bold = nerve();
+    const L = S.radii(), bold = nerve(); S.aim = null;
     for (let i = S.eyes.length; i--;) {
       const e = S.eyes[i]; if (S.dark < .3) { S.eyes.splice(i, 1); continue; } e.blink -= dt; if (e.blink < -.13) e.blink = rnd(1.2, 6); e.mood -= dt; if (e.mood < 0) { e.mood = rnd(4, 9); e.side = rand() < .5 ? -1 : 1; if (rand() < .35) e.at = rand() < .62 ? 'you' : 'fire'; }
-      const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy), looked = Math.abs(turnTo(p.turn, Math.atan2(dx, dy))) < .17 + .5 / Math.max(2, d) && d < 15 && p.lamp > .3; e.looked = looked;
-      if (looked) { e.stare += dt; if (e.stare > .7 && e.flee <= 0) { e.flee = rnd(5, 9); S.stared++; say('fled', { x: e.x, y: e.y }); } } else e.stare = Math.max(0, e.stare - dt * .7);
+      const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy), off = Math.abs(turnTo(p.turn, Math.atan2(dx, dy))), cone = .20 + .55 / Math.max(2, d), looked = off < cone && d < 16 && p.lamp > .25; e.looked = looked;
+      if (e.flee <= 0 && d < 16 && off < cone + .3 && (!S.aim || off < S.aim.off)) S.aim = { off, on: looked, k: Math.min(1, e.stare / STARE) }; // what the mark in the middle shows
+      if (looked) { e.stare += dt; if (e.stare > STARE && e.flee <= 0) { e.flee = rnd(5, 9); S.stared++; say('fled', { x: e.x, y: e.y }); } } else e.stare = Math.max(0, e.stare - dt * .35);
       const g = e.at === 'fire' ? { x: fire[0], y: fire[1] } : p; let gx = g.x - e.x, gy = g.y - e.y; const gd = Math.hypot(gx, gy) || 1; gx /= gd; gy /= gd; let mx, my, sp = e.speed;
       if (e.flee > 0) { e.flee -= dt; mx = dx / (d || 1); my = dy / (d || 1); sp = 4.6; if (Math.hypot(e.x, e.y) > 19) mx = my = 0; }
       else { const circle = gd < 9 ? .75 : .2; mx = gx + -gy * e.side * circle; my = gy + gx * e.side * circle; if (looked) sp *= .15; const mm = Math.hypot(mx, my); mx /= mm; my /= mm; }
