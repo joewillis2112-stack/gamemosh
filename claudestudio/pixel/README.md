@@ -24,4 +24,6 @@ A tiny console for 2-bit games: four shades, real pixel typefaces, dithered pict
 
 `look.mjs` plays with keys and puts screenshots in one sheet; `--start='{"start":{"stop":3}}'` starts partway (the game reads `data.start`).
 
+Weather goes behind the actors, with a wisp in front: fog drawn last hid the mules completely. A walk needs feet that stay on the ground and slide back with it; legs that only swing look like scissors.
+
 Text under 10 pixels tall is too small on a phone. Dark things need a mid-tone behind them. Draw creatures at 1x and look at them enlarged: the first moths looked like angry faces.

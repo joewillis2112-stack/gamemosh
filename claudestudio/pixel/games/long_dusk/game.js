@@ -28,16 +28,17 @@ export default async function game(P, data, rand = Math.random) {
 
   // ---- painters
   const hillsAt = [[.021, 26, 60, 9], [.05, 8, 83, 4]].map(([f, a, y, s]) => x => y + a * .5 * (Math.sin(x * f + s) + .5 * Math.sin(x * f * 2.3 + s * 2) + .3 * Math.sin(x * f * 5.1 + s)));
-  function leg(x, y, ph, len) { const a = Math.sin(ph) * .55, k = Math.max(0, Math.cos(ph)) * .8, kx = x + Math.sin(a) * len * .5, ky = y + Math.cos(a) * len * .5; for (const o of [0, 1]) { P.line(x + o, y, kx + o, ky, 0); } P.line(kx, ky, kx + Math.sin(a - k) * len * .55, ky + Math.cos(a - k) * len * .55, 0); }
+  // A mule: a drawn body over four worked-out legs. A walk is four beats, each leg a quarter behind the last; a foot is on the
+  // ground for most of its turn, sliding back as the road does, then lifts and swings through. Far legs are a shade lighter.
+  const MULE = ['.......................0...0......', '.......................00.00......', '.......................00.00......', '......................222220......', '.....................20000002.....', '....................2000000002....', '...................200000030002...', '..................2000000000000...', '.................20000000.00000...', '...2222222222222200000000...000...', '..2000000110000000000000..........', '.20000000110000000000000..........', '0.000000011000000000000...........', '0.00000001100000000000............', '0.00000001100000000000............', '0..000000110000000000.............', '0...0000011000000000..............', '.....0000.......0000..............'];
+  function leg(x, top, ground, u, fore, c) {
+    u -= Math.floor(u); const down = u < .64, s = down ? 1 - 2 * u / .64 : -1 + 2 * (u - .64) / .36, fx = x + s * 5, fy = ground - (down ? 0 : Math.sin((u - .64) / .36 * Math.PI) * 3.2), h = ground - top, mx = (x + fx) / 2, bend = down ? .7 : 2.6, kx = Math.round(mx + (fore ? bend : -bend)), ky = Math.round(top + h * .52 - (down ? 0 : 1));
+    for (const o of [0, 1]) P.line(x + o, top, kx + o, ky, c); if (c === 0) P.line(x + 2, top, kx + 1, ky - 1, c); P.line(kx, ky, Math.round(fx), Math.round(fy) - 1, c); if (c === 0) P.line(kx + 1, ky, Math.round(fx) + 1, Math.round(fy) - 1, c); P.rect(Math.round(fx), Math.round(fy) - 1, 3, 2, c);
+  }
   function mule(x, y, t, go) {
-    const b = go ? Math.round(Math.sin(t * 2) * .6) : 0; y += b;
-    [[3, 0], [15, 2.2], [5, 3.3], [17, 5.4]].forEach(([dx, p]) => leg(x + dx, y + 9 - b, go ? t + p : 0, 11 + b));
-    P.rect(x + 1, y + 2, 19, 7, 0); P.rect(x + 2, y + 9, 16, 1, 0); P.rect(x, y + 3, 1, 5, 0); // body
-    P.line(x, y + 4, x - 2, y + 10 + (go ? Math.sin(t) : 0), 0); // tail
-    for (let i = 0; i < 5; i++) P.rect(x + 17 + i, y + 2 - i * 1.5, 5, 6, 0); // neck
-    P.rect(x + 21, y - 6, 6, 5, 0); P.rect(x + 25, y - 4, 5, 4, 0); P.line(x + 21, y - 7, x + 20, y - 11, 0); P.line(x + 23, y - 7, x + 24, y - 11, 0); // head, ears
-    P.line(x + 2, y + 2, x + 16, y + 2, 2); P.line(x + 17, y + 1, x + 21, y - 6, 2); P.line(x + 22, y - 6, x + 25, y - 5, 2); P.px(x + 24, y - 4, 3); // the light on its back
-    P.rect(x + 8, y + 2, 2, 7, 1);
+    const u = go ? t / 6.283 : 0, still = [.30, .38, .27, .35], ph = go ? [u, u + .5, u + .25, u + .75] : still, bob = go ? Math.round(Math.abs(Math.sin(t)) * .8) : 0, top = y + 6 - bob, g = y + 20;
+    leg(x + 6, top, g, ph[1], false, 1); leg(x + 18, top, g, ph[3], true, 1); P.spr(MULE, x - 1, y - 11 - bob); leg(x + 4, top, g, ph[0], false, 0); leg(x + 16, top, g, ph[2], true, 0);
+    if (go && Math.sin(t * .23 + x) > .93) P.px(x + 25, y - 10 - bob, 2); // an ear turns
   }
   function wheel(cx, cy, r, a) { for (const k of [r, r - 1]) P.ring(cx, cy, k, k === r ? 0 : 1); for (let i = 0; i < 8; i++) P.line(cx, cy, cx + Math.cos(a + i * .785) * (r - 1), cy + Math.sin(a + i * .785) * (r - 1), i % 2 ? 1 : 0); P.disc(cx, cy, 1, 2); }
   function road(t) {
@@ -49,6 +50,7 @@ export default async function game(P, data, rand = Math.random) {
     P.dither(0, 88, 192, 24, (x, y) => (region() === 'snow' || region() === 'salt' ? 2.3 : 1.42) - (y - 88) * .035 + (((x + (scroll | 0)) * 7 + y * 13) % 31 === 0 ? 1 : 0) + Math.max(0, 1.3 - Math.hypot(x - 74, (y - 96) * 2) / 34) * (S.light + .6));
     if (region() === 'marsh') for (let y = 98; y < 112; y += 3) for (let x = 0; x < 192; x++) if (Math.sin((x + scroll) * .13 + y) > .5) P.px(x, y, 2);
     for (let i = 0; i < 13; i++) { const x = ((i * 47 + (i * i * 13) % 29 - scroll) % 224 + 224) % 224 - 16, y = 98 + (i * 5) % 12; for (const o of [-2, 0, 2]) P.line(x, y, x + o, y - 3 - (i % 3), region() === 'snow' ? 1 : 0); }
+    if (weather === 'fog') P.dither(0, 52, 192, 48, (x, y) => { const v = P.get(x, y), a = .5 + .5 * Math.sin(x * .04 + t * .5 + y * .2); return v + (1.9 - v) * a * .75 * Math.min(1, (y - 52) / 14); }); // behind the wagon, never over it
     const bob = moving ? Math.round(Math.sin(t * 9) * .5) : 0, wx = 28, wy = 52 + bob;
     for (let i = Math.min(3, S.mules) - 1; i >= 0; i--) mule(104 + i * 25 + (i === 2 ? -10 : 0), 84 - (i === 2 ? 3 : 0), (moving ? t * 8 : 0) + i * 1.7, moving);
     P.line(wx + 58, 90, 108, 88, 0);
@@ -56,7 +58,7 @@ export default async function game(P, data, rand = Math.random) {
     const f = S.light ? 5 : 3; P.disc(wx + 64, wy + 15, f + Math.round(Math.sin(t * 13) * .6), 2.5); P.disc(wx + 64, wy + 15, 2, 3);
     if (weather === 'rain') for (let i = 0; i < 50; i++) { const x = (i * 37 + t * 60) % 200, y = (i * 61 + t * 240) % 112; P.line(x, y, x - 2, y + 5, 2); }
     if (weather === 'snow') for (let i = 0; i < 60; i++) P.px((i * 37 + t * 30 + Math.sin(t + i) * 6) % 192, (i * 61 + t * 34) % 112, 3);
-    if (weather === 'fog') P.dither(0, 60, 192, 44, (x, y) => { const v = P.get(x, y), k = .5 + .5 * Math.sin(x * .04 + t * .5 + y * .2); return v + (2 - v) * k * .8; });
+    if (weather === 'fog') P.dither(0, 100, 192, 12, (x, y) => { const v = P.get(x, y); return v + (2 - v) * .55 * Math.max(0, Math.sin(x * .05 + t * .7 + y * .3)); }); // a wisp in front
   }
   const ICONS = { oil: ['..3..', '.33..', '.323.', '32223', '32123', '.333.'], food: ['.22..', '2332.', '23332', '23332', '.222.', '.....'], parts: ['.222.', '2.2.2', '22322', '2.2.2', '.222.', '.....'], coin: ['.33..', '3223.', '3233.', '3223.', '.33..', '.....'], meds: ['.33..', '.22..', '3223.', '3113.', '3113.', '.33..'] };
   function strip() {

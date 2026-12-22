@@ -103,7 +103,7 @@ def marsh(f):
     put_wagon(f, (.6, 5.5, .06), 66); f.camera([(0, (-.3, -5.5, 1.15), (.1, 6, 1.5))], lens=28)
 
 def tower(f, lit):
-    sky(f, .45 if lit else .18, 1.6, turn=-115 if not lit else -115); land(f, lambda x, y: -3 + 7.5 * max(0, min(1, (8.5 - math.hypot(x - 5, (y - 14) * .8) + 1.6 * fbm(x * .3, y * .3, 3, 2)) / 2.2)) + fbm(x * .25, y * .25, 5, 5) * .9, f.material('aerial_grass_rock', 6, dark=.6), 60, 200, at=(3, 12)); water(f, -1.2, wave=.16)
+    sky(f, .45 if lit else .18, 1.6, turn=-115 if not lit else -115); land(f, lambda x, y: -3 + 7.4 * max(0, min(1, (10.5 - math.hypot(x - 5, (y - 14) * .8) + 5.5 * fbm(x * .13, y * .13, 3, 2) + 2.2 * abs(fbm(x * .5, y * .5, 4, 8))) / 6.5)) ** 1.25 + fbm(x * .55, y * .55, 5, 5) * 1.1 * min(1, max(0, math.hypot(x - 5, y - 14) - 2.6) / 2), f.material('aerial_grass_rock', 6, dark=.6), 60, 200, at=(3, 12)); water(f, -1.2, wave=.16)
     for x, y, s, t in ((-3.2, 5.5, .09, 0), (0, 3.6, .06, 90)): f.model('coastal_cliff_01', (x, y, -2.4), t, scale=s, res='1k')
     white, dark = f.paint((.8, .78, .72), .7), f.paint((.12, .1, .1), .6); n = 28; g = f.group('tower', (5, 14.5, 4.2))
     ring = lambda r, z: [(r * math.cos(i / n * math.tau), r * math.sin(i / n * math.tau), z) for i in range(n)]

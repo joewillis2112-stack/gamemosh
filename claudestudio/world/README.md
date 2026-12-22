@@ -39,4 +39,5 @@ A game is a folder in `games/`:
 - **Bake everything again after the set changes.** The atlas layout changes with it; old light on new shapes looks like camouflage.
 - **Orange fire goes pink** under Blender's film curve if green and blue climb with brightness. Keep blue near zero.
 - **Bots that see everything prove nothing.** Give them only what the light shows, and check they aren't just stuck on a crate.
+- **Anything the player must aim at needs a mark, and the mark must answer** (`.aim` in `style.css`, `S.aim` in the rules).
 - Software drawing here takes 1 to 3 s a frame. It shows the look, never the speed.
