@@ -39,7 +39,7 @@ export function newNight({ fire, wagon, rand = Math.random }) {
     for (let i = S.sticks.length; i--;) if (p.carry.length < CARRY && far(p.x, p.y, S.sticks[i].x, S.sticks[i].y) < REACH.stick) { p.carry.push(S.sticks.splice(i, 1)[0]); say('stick', { n: p.carry.length }); }
     if (respawn.length && S.t > respawn[0]) { respawn.shift(); if (S.sticks.length < 10) { const w = smooth(0, 220, S.t); drop(5 + 3 * w, 11.5 + 5 * w); } }
     // the fire
-    S.fuel = Math.max(0, S.fuel - dt * (1.15 + .4 * S.dark)); S.level += (clamp(S.fuel / 62) ** .75 * (1 - clamp(S.embers / 12) * .5) - S.level) * Math.min(1, dt * 2);
+    S.fuel = Math.max(0, S.fuel - dt * (.6 + .95 * S.dark)); S.level += (clamp(S.fuel / 62) ** .75 * (1 - clamp(S.embers / 12) * .5) - S.level) * Math.min(1, dt * 2);
     if (S.fuel <= 0) { if (!S.embers) say('embers'); S.embers += dt; if (S.embers > 12) { S.phase = 'lost'; say('lost'); return; } } else if (S.fuel < 14 && !S.low) { S.low = 1; say('low'); } else if (S.fuel > 24) S.low = 0;
     if (S.wagLit && S.dark > .5 && S.t > S.wagOutAt && S.t < LIFT - 25) { S.wagLit = false; say('wagon out'); }
     // them

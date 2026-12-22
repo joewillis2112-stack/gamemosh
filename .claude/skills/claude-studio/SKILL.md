@@ -1,6 +1,6 @@
 ---
 name: claude-studio
-description: Make realistic video or stills (rendered with Blender, free, no GPU), and 2-bit pixel games that run as one HTML file on a phone, with Claude Studio in this repo. Use whenever someone asks for a video, film shot, render, photo-like picture, product shot, scene, pixel art, retro or text-adventure game, or game art and there is no paid generator to call. Covers finding CC0 assets, building the scene, looking at it, rendering, sound, and testing.
+description: Make realistic video or stills (rendered with Blender, free, no GPU), realistic 3D games that run in a phone or PC browser, and 2-bit pixel games that run as one HTML file, with Claude Studio in this repo. Use whenever someone asks for a video, film shot, render, photo-like picture, product shot, scene, 3D game, first-person game, pixel art, retro or text-adventure game, or game art and there is no paid generator to call. Covers finding CC0 assets, building the scene, looking at it, rendering, sound, and testing.
 ---
 
 # Claude Studio
@@ -12,7 +12,7 @@ One command, run from the repo root: `node claudestudio/studio.mjs` (prints its 
 |---|---|---|---|
 | Realistic video, a still, a product or place shot | film kit | `claudestudio/film/README.md` | `claudestudio/film/films/long_dusk.py` |
 | 2-bit game, pixel art, a text or menu game | pixel console | `claudestudio/pixel/README.md` | `claudestudio/pixel/games/long_dusk/` |
-| 3D game | the older engine in `claudestudio/web/` (heavier; being reworked) | `claudestudio/PLAN.md`, top section | `claudestudio/places/` |
+| 3D game, first person, high-end look, on a phone or PC | world kit | `claudestudio/world/README.md` | `claudestudio/world/games/long_dusk/` |
 
 ## How good work gets made here
 
@@ -26,5 +26,6 @@ One command, run from the repo root: `node claudestudio/studio.mjs` (prints its 
 
 - Read the README, not the kit's source. Copy the example's shape instead of designing a new one.
 - `studio.mjs` prints one or two lines a call. Don't tail Blender's own output.
+- A film set becomes a 3D place with one `place.py`: build once, use it as a film, a game and pixel art.
 - Pictures for a game come from small film scenes baked to 2 bits: about 10 lines and 10 s each.
 - Put a row in `claudestudio/BENCH.md` when a piece is finished. Beat the last row of its kind on at least one of tokens, seconds or looks.

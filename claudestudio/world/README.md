@@ -35,4 +35,8 @@ A game is a folder in `games/`:
 - **The ground of the night is not the colour of the night sky.** Mist that takes the horizon's colour turned the plain into a lake.
 - **A draft light map is 512 pixels for the whole set.** Stripes and blotches on small things are that, not a bug.
 - **Zero-size holes break a bevel** (NaN points), and one NaN empties the whole atlas. `pack.py` drops them; fix the shape.
+- **Scanned materials carry a token "emission"** that isn't light. Read as ember glow, it tinted every scanned prop near the fire red and ridged, and I blamed the draft light map first. When something looks wrong, draw one layer at a time (colour, normal, each light) before deciding why.
+- **Bake everything again after the set changes.** The atlas layout changes with it; old light on new shapes looks like camouflage.
+- **Orange fire goes pink** under Blender's film curve if green and blue climb with brightness. Keep blue near zero.
+- **Bots that see everything prove nothing.** Give them only what the light shows, and check they aren't just stuck on a crate.
 - Software drawing here takes 1 to 3 s a frame. It shows the look, never the speed.

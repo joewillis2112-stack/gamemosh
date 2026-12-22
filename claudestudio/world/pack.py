@@ -52,10 +52,11 @@ def shape(name, file, extra=None):
 
 
 # the set
-surface = npy('set_surface'); n = surface.shape[0]; take = lambda uv: surface[np.clip(((1 - uv[:, 1]) * n).astype(int), 0, n - 1), np.clip((uv[:, 0] * n).astype(int), 0, n - 1)][:, 1:3]
-shape('set', 'set', take)
+surface = npy('set_surface'); n = surface.shape[0]; take = lambda uv: surface[np.clip(((1 - uv[:, 1]) * n).astype(int), 0, n - 1), np.clip((uv[:, 0] * n).astype(int), 0, n - 1)][:, 1:3] * [1, 1]
+def mats(uv): m = take(uv).copy(); m[m[:, 1] < .1, 1] = 0; return m                         # scans carry a token glow that isn't one
+shape('set', 'set', mats)
 color = grow(npy('set_color')); put('set_color', Image.fromarray(u8(srgb(color))), 86)
-nr = grow(npy('set_normal')); planes('set_surface', [nr[..., 0], nr[..., 1], nr[..., 2], grow(surface[..., 0])], 88)
+nr = grow(npy('set_normal')); planes('set_surface', [nr[..., 0], nr[..., 1], nr[..., 2], grow(surface[..., 0])], 78)
 for w in ('set', 'ground'):
     L = [npy(f'{w}_light_{g}') for g in ('sky', 'fire', 'wagon')]; tops = [.6, 1.6, 1.2]
     soft = lambda a, t: a / (1 + a / t)                                                              # right beside a lamp: rolls off, not bleached
@@ -81,7 +82,7 @@ parts = json.load(open(os.path.join(IN, 'parts.json'))); find = lambda n, k: nex
 for i in range(3): shape(f'stick{i}', f'stick{i}')
 put('stick_color', Image.open(find('stick', '_diff')).convert('RGB').resize((512, 512), Image.LANCZOS), 84)
 shape('lantern', 'lantern'); put('lantern_color', Image.open(find('lantern', '_diff')).convert('RGB').resize((1024, 1024), Image.LANCZOS), 86)
-planes('lantern_surface', [np.asarray(Image.open(find('lantern', k)).convert('L').resize((512, 512), Image.LANCZOS), float) / 255 for k in ('roughness', 'metallic', 'opacity')], 86)
+planes('lantern_surface', [np.asarray(Image.open(find('lantern', k)).convert('L').resize((512, 512), Image.LANCZOS), float) / 255 for k in ('roughness', 'metallic')], 86)
 META['place'] = {k: getattr(place, k) for k in ('SIZE', 'EXPOSURE')}; META['place'].update(getattr(place, 'GAME', {}))
 open(os.path.join(OUT, 'geo.bin'), 'wb').write(GEO); json.dump(META, open(os.path.join(OUT, 'assets.json'), 'w'))
 for f in sorted(os.listdir(OUT)): print(f'{os.path.getsize(os.path.join(OUT, f)) / 1024:7.0f} KB  {f}')

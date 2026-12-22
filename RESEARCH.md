@@ -753,6 +753,9 @@ A working log for this repo. It records common themes, what has been learned, mi
 - [Studio] **Bots that play whole games find balance in seconds.** 600 journeys took 1.5 s and showed a careful player winning 1%. Build the game so its story runs without a screen (`P.headless`).
 - [Studio] Running a downloaded Blender binary is blocked here (auto mode); `bpy` from pip isn't. Its fluid solver is broken, so flames come from `film/fire.py`.
 
+- [Studio] **A film set is also a game level.** `world/bake.py` turns a film-kit set into one mesh with its light baked in separate groups (sky, fire, wagon lamp); the game mixes the groups live, so a dying fire darkens the camp with correct shadows at no cost. The first real-time frame already looked like the film. Kit lessons are in `claudestudio/world/README.md`.
+- [Studio] **When a picture looks wrong, look at its layers one at a time before naming a cause.** I told the user the fire pit's ridges were only the rough light map; they were my ember glow misreading scanned materials, and four small debug shots showed it in one look.
+
 ## 5. Ways to work that held up
 
 **Research pipeline**
@@ -1033,3 +1036,4 @@ A working log for this repo. It records common themes, what has been learned, mi
 - [Studio] 2026-12-21: suite 84 all green; batches 37-38 pushed (`e0214bb`). Batch 39: InstanceHandle (attributes holding Instances), User and Player.User, plane, rope, rod and spring constraints on characters (2D side views, grappling hooks; they were dropped before), small aliases. The character regression run caught a broken Player props line (a mid-line comment); fixed. Suite 85 runs on 39.
 - [Studio] 2026-12-21: suite 85 failed only the completions test (API docs generated before the Player fix; regenerated, 5 summaries added; completions and script checker pass). Batch 39 pushed. Gap-hunting paused: the user was asked to pick a direction (real games as the test, a defined "done", or pause).
 - [Studio] 2026-12-22: suite 85's batch 39 was the last Roblox-matching batch. The user chose "define done" and then "time to move on" from Roblox. New: the finish line (PLAN.md, top), the film kit (Blender, own flame solver, sound), the pixel console, *The Long Dusk* as a 2-bit game and as a film shot, the `claude-studio` skill, `studio.mjs`, `BENCH.md`.
+- [Studio] 2026-12-22 (later): piece 4, *The Long Dusk: First Watch*, a first-person 3D night in the film's wagon camp (user: "Do it with the wagon and the same stuff. But yeah go ahead on the game in the studio aswell"). New kit `world/` (bake, pack, renderer, touch and keyboard controls, made-up sound, bots, single-file build). Waiting on the user for a real frame rate, difficulty and sound.
