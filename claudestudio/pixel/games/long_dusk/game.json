@@ -1,0 +1,10 @@
+{ "title": "The Long Dusk", "about": "A 2-bit journey-survival game in four colours. Haul the last flame 1,200 miles to a dark lighthouse with five crew and two mules: buy oil and food, cross rivers, forage, catch glow-moths, and write epitaphs. Plays by touch or keyboard; a wagon-trail game in the spirit of early school-computer adventures.", "w": 192, "h": 256, "back": "#120d1c",
+  "palettes": {
+    "dusk":  ["#1b1426", "#693e5c", "#e2804e", "#fae8be"],
+    "late":  ["#150f26", "#4b3666", "#c0607a", "#f7d9c4"],
+    "night": ["#0c0d20", "#2b3560", "#7a6fb0", "#e9dfe6"],
+    "woods": ["#10171c", "#2d4a48", "#8c9a5b", "#f2e6b1"],
+    "salt":  ["#231a2b", "#7d5a68", "#e8a679", "#fff3dc"],
+    "marsh": ["#0f1a1f", "#35585a", "#88a878", "#efe9b8"],
+    "snow":  ["#171b36", "#4e5f94", "#a5b6dc", "#fff6ee"],
+    "dawn":  ["#2a2145", "#c25b73", "#ffb765", "#fffbe0"] } }

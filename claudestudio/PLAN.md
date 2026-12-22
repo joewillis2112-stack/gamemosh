@@ -1,5 +1,40 @@
 # Claude Studio
 
+## [Studio] The finish line (user, 2026-12-22). Read this first; everything below it is history
+
+> "Claude doesn't have in built photo or video generation, it has game generation but it is lacking. Fonts are mediocre, UIs aren't great, but when you are used with Blender or Roblox Studio you can produce with beauty and quality. I want that here, have it be realistic video generation, triple A graphic games with amazing features and fidelity, even 2 bit game creation ... I want this to be 'Claude's studio' for absolutely anything you, me, and we want, including other instances."
+
+> "I think it's time to move on [from Roblox] ... I want you to be able to use these and maybe even more tools and MCPs to progressively improve token usage, rendering quality, and rendering speeds."
+
+**What it is now:** the tools a Claude uses to make beautiful things. The person asks; a Claude (this one or any other that opens the repo) builds, looks, fixes and hands over a finished piece. The editor UI for people is no longer the main product.
+
+**Done means all of these exist, each one finished and looked at by the user:**
+
+| # | Piece | State |
+|---|---|---|
+| 1 | A 2-bit game, playable start to finish on a phone | *The Long Dusk*, 2026-12-22 (`pixel/`) |
+| 2 | A realistic film shot with sound | *The Long Dusk*, wagon camp (`film/`); its final render is running, 2026-12-22 |
+| 3 | A film with a living thing in it (a person or an animal) that moves believably. The hardest one: hair, skin, gait | not started |
+| 4 | A small 3D game with high-end looks: one place, scanned assets, light baked in Blender, 60 fps on a PC and 30 on a phone | not started; next |
+| 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | not started |
+| 6 | Another Claude, given only the `claude-studio` skill and one sentence, makes a film and a game that pass, with no help | not started |
+
+**Scored every time** (`BENCH.md`): tokens written, rendering speed, and what still looks wrong. Each piece beats the last of its kind on at least one.
+
+**Rules that keep this from looping again** (RESEARCH.md §2 #17 and #21):
+- Every session ends with something the user can watch or play, not a list of features.
+- A tool gets built when a piece needs it, never because another product has it.
+- Roblox compatibility is frozen: the old engine keeps working and its suite stays, but nothing is added to match Roblox's list.
+- If two sessions in a row move none of the six rows, stop and tell the user.
+
+**Limits, said plainly:** no GPU here, so film is seconds a frame, not real time. A photoreal human face is the hardest thing to do this way. "Triple A" here means the look of one small place, not the size of a studio's game.
+
+**Tools and MCPs:** the front door is one command (`studio.mjs`) plus one skill, because a skill costs a few tokens until it's used and an MCP server's tool list costs tokens in every session. An MCP wrapper is worth adding when an instance that can't run commands needs the studio.
+
+---
+
+# Before 2026-12-22: the Roblox-style engine
+
 A game studio in the browser, usable from a phone: build a game (parts, characters, scripts, lighting), press Play, share a link. Games are scripted in **Luau** (Roblox's language, open source under MIT) against a Roblox-style API re-implemented from Roblox's public documentation. No Roblox code, assets or branding.
 
 Started 2026-10-07. Built over many sessions, so this file is the map.

@@ -10,6 +10,10 @@
 
 When a task goes sideways, check RESEARCH.md for a lesson that already covers it. At the end of a task, add what you learned there, plus a line to the session log.
 
+## IMPORTANT: what Claude Studio is for (user, 2026-12-22)
+
+It is **Claude's studio**: the tools any Claude uses here to make realistic video, high-end-looking 3D games, 2-bit games and designed pieces. **Moving on from Roblox:** nothing more gets built to match Roblox's feature list. Improve token use, rendering quality and rendering speed with every piece (`claudestudio/BENCH.md`). The six things that mean "done", and the rules against looping, are at the top of `claudestudio/PLAN.md`. Start with the `claude-studio` skill.
+
 ## IMPORTANT: Claude Studio must not look like Roblox (user, 2026-11-30)
 
 The user's words:
@@ -41,6 +45,6 @@ Layout:
 - `pokecraft/`: Pokécraft, Pokémon Red in an endless first-person Minecraft world, Pixelmon-style (MinecraftOSS worldgen + open-pokered + three.js). See its README; build with `pokecraft/build.sh`
 - `dukecraft/`: Dukecraft, Duke Nukem 3D in Minecraft (Duke's own CON scripts run its aliens in Pokécraft's Minecraft world). See its README and PLAN.md; build with `dukecraft/build.sh`
 - `dukequake/`: Duke × Quake, one engine running both games' own rules. Phase 1 done: id's Quake server ported to Rust, bit-exact against id's C (`dukequake/oracle/run.sh`). See its README and PLAN.md
-- `claudestudio/`: Claude Studio, a browser game studio (Luau scripts, Roblox-style API built clean, phone-first). See its PLAN.md, especially the asset gate
+- `claudestudio/`: Claude Studio. `studio.mjs` is the front door; `film/` renders realistic video with Blender, `pixel/` makes 2-bit games as one HTML file; `web/` is the older Roblox-style 3D engine (frozen). See PLAN.md's top section
 - `mashup-research/`: verified game and rewrite research, in rounds
 - `GAMEMOSH_BRIEF.md`: early research

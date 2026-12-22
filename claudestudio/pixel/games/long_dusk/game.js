@@ -1,0 +1,253 @@
+// The Long Dusk. The day's rules are in day(), the pictures' in the painters, the words in words.js.
+import { NAMES, STOPS, ILLS, EVENTS, EPITAPHS, RUMOURS } from './words.js';
+
+export const GOODS = [['oil', 'Lamp oil', 10, 5, 140], ['food', 'Food', 25, 4, 500], ['parts', 'Spare wheel', 1, 8, 5], ['meds', 'Medicine', 1, 7, 6], ['mules', 'A third mule', 1, 22, 3]];
+const PACE = ['Easy', 'Steady', 'Hard'], RATION = ['Thin', 'Plain', 'Full'], LIGHT = ['Low', 'Bright'];
+
+export default async function game(P, data, rand = Math.random) {
+  const rnd = (a, b) => a + rand() * (b - a), int = (a, b) => Math.floor(rnd(a, b + 1)), any = l => l[Math.floor(rand() * l.length)];
+  let S, scene = null, words = [], typed = 0, moving = false, weather = 'clear', scroll = 0;
+  Object.assign(P.sounds, {
+    step: [['noise', 200, 0, .04, .05]], bad: [['half', 'e3', 0, .14, .2], ['half', 'eb3', .13, .14, .2], ['half', 'd3', .26, .34, .2]], good: [['pulse', 'g4', 0, .08, .16], ['pulse', 'b4', .08, .08, .16], ['pulse', 'e5', .16, .2, .16]],
+    moth: [['thin', 'b5', 0, .05, .16, 500], ['thin', 'f#6', .05, .09, .12, 300]], miss: [['noise', 700, 0, .05, .06]], splash: [['noise', 900, 0, .5, .2, -800]], coin: [['thin', 'b5', 0, .05, .16], ['thin', 'e6', .05, .2, .16]],
+    toll: [['tri', 'a2', 0, 1.6, .5], ['tri', 'e3', 0, 1.2, .2], ['thin', 'a4', 0, .8, .05]], light: [['noise', 300, 0, 1.4, .16, 1500], ['tri', 'a3', .2, 1, .3], ['tri', 'c#4', .4, 1, .3], ['tri', 'e4', .6, 1.4, .3], ['pulse', 'a4', .8, 1.6, .12]],
+  });
+  const TUNES = {
+    title: { bpm: 84, tracks: [['pulse', .07, 'a4 - c5 - e5 - d5 c5 b4 - g4 - - - . . a4 - c5 - f5 - e5 d5 e5 - - - - - . .'], ['thin', .035, 'a3 e4 a4 e4 a3 e4 a4 e4 g3 d4 g4 d4 g3 d4 g4 d4 f3 c4 f4 c4 f3 c4 f4 c4 e3 b3 e4 b3 e3 b3 g#3 b3'], ['tri', .26, 'a2 - - - - - . . g2 - - - - - . . f2 - - - - - . . e2 - - - - - . .']] },
+    road: { bpm: 104, tracks: [['pulse', .06, 'e4 . g4 a4 - . g4 e4 d4 - . . e4 . . . e4 . g4 a4 - . c5 b4 a4 - - . . . . .'], ['tri', .24, 'a2 . e2 . a2 . e2 . g2 . d2 . g2 . d2 . f2 . c3 . f2 . c3 . e2 . b2 . e2 . b2 .'], ['noise', .03, '. . x . . . x . . . x . . . x x']] },
+    grave: { bpm: 60, tracks: [['pulse', .06, 'a4 - - g4 e4 - - - f4 - - e4 d4 - - -'], ['tri', .24, 'a2 - - - c3 - - - d3 - - - e2 - - -']] },
+    dawn: { bpm: 96, tracks: [['pulse', .08, 'a4 - c#5 - e5 - a5 - g#5 - e5 - f#5 - - - d5 - f#5 - a5 - b5 a5 e5 - - - - - . .'], ['thin', .04, 'a3 c#4 e4 a4 a3 c#4 e4 a4 e3 g#3 b3 e4 f#3 a3 c#4 f#4 d3 f#3 a3 d4 d3 f#3 a3 d4 a3 c#4 e4 a4 e3 g#3 b3 e4'], ['tri', .26, 'a2 - - - a2 - - - e2 - - - f#2 - - - d2 - - - d2 - - - a2 - - - e2 - - -']] },
+  };
+
+  // ---- the state
+  const alive = () => S.crew.filter(c => c.hp > 0), here = () => STOPS[S.stop], region = () => (STOPS[S.stop].pal === 'late' || STOPS[S.stop].pal === 'dusk') ? null : STOPS[S.stop].pal;
+  const darkness = () => Math.min(1, S.day / 80), sky = () => region() || (S.day > 62 ? 'night' : S.day > 34 ? 'late' : 'dusk');
+  const add = (k, v) => { S[k] = Math.max(0, Math.min((GOODS.find(g => g[0] === k) || [])[4] || 999, S[k] + v)); };
+  const fill = (s, a, b) => s.replace(/\{a\}self/g, 'their way').replace(/\{a\}/g, a?.name).replace(/\{b\}/g, b?.name);
+  const hurt = (c, n, why) => { c.hp = Math.max(0, Math.min(100, c.hp - n)); if (!c.hp && !c.why) c.why = why; };
+
+  // ---- painters
+  const hillsAt = [[.021, 26, 60, 9], [.05, 8, 83, 4]].map(([f, a, y, s]) => x => y + a * .5 * (Math.sin(x * f + s) + .5 * Math.sin(x * f * 2.3 + s * 2) + .3 * Math.sin(x * f * 5.1 + s)));
+  function leg(x, y, ph, len) { const a = Math.sin(ph) * .55, k = Math.max(0, Math.cos(ph)) * .8, kx = x + Math.sin(a) * len * .5, ky = y + Math.cos(a) * len * .5; for (const o of [0, 1]) { P.line(x + o, y, kx + o, ky, 0); } P.line(kx, ky, kx + Math.sin(a - k) * len * .55, ky + Math.cos(a - k) * len * .55, 0); }
+  function mule(x, y, t, go) {
+    const b = go ? Math.round(Math.sin(t * 2) * .6) : 0; y += b;
+    [[3, 0], [15, 2.2], [5, 3.3], [17, 5.4]].forEach(([dx, p]) => leg(x + dx, y + 9 - b, go ? t + p : 0, 11 + b));
+    P.rect(x + 1, y + 2, 19, 7, 0); P.rect(x + 2, y + 9, 16, 1, 0); P.rect(x, y + 3, 1, 5, 0); // body
+    P.line(x, y + 4, x - 2, y + 10 + (go ? Math.sin(t) : 0), 0); // tail
+    for (let i = 0; i < 5; i++) P.rect(x + 17 + i, y + 2 - i * 1.5, 5, 6, 0); // neck
+    P.rect(x + 21, y - 6, 6, 5, 0); P.rect(x + 25, y - 4, 5, 4, 0); P.line(x + 21, y - 7, x + 20, y - 11, 0); P.line(x + 23, y - 7, x + 24, y - 11, 0); // head, ears
+    P.line(x + 2, y + 2, x + 16, y + 2, 2); P.line(x + 17, y + 1, x + 21, y - 6, 2); P.line(x + 22, y - 6, x + 25, y - 5, 2); P.px(x + 24, y - 4, 3); // the light on its back
+    P.rect(x + 8, y + 2, 2, 7, 1);
+  }
+  function wheel(cx, cy, r, a) { for (const k of [r, r - 1]) P.ring(cx, cy, k, k === r ? 0 : 1); for (let i = 0; i < 8; i++) P.line(cx, cy, cx + Math.cos(a + i * .785) * (r - 1), cy + Math.sin(a + i * .785) * (r - 1), i % 2 ? 1 : 0); P.disc(cx, cy, 1, 2); }
+  function road(t) {
+    const d = darkness(), hz = 76, sx = 146, sy = 46 + d * 34, glow = region() === 'woods' ? -.5 : 0;
+    P.dither(0, 0, 192, hz + 16, (x, y) => { const r = Math.hypot((x - sx) * .8, y - sy); return glow + 3.1 - d * .8 - r / 46 - Math.max(0, (hz - y) / 90); });
+    P.disc(sx, Math.round(sy), 11, 3);
+    hillsAt.forEach((f, i) => { const s = scroll * (.12 + i * .22); for (let x = 0; x < 192; x++) { const y = f(x + s) | 0; for (let j = y; j < 96; j++) P.shade(x, j, (i ? .62 : 1.05) + (j === y ? .8 - i * .3 : 0)); } });
+    if (region() === 'woods') for (let i = 0; i < 9; i++) { const x = ((i * 53 - scroll * .6) % 240 + 240) % 240 - 24; for (let k = 0; k < 34; k++) { const w = (k % 9) * .9 + k * .18; P.rect(x - w, 36 + k * 1.6, w * 2 + 1, 2, 0); } }
+    P.dither(0, 88, 192, 24, (x, y) => (region() === 'snow' || region() === 'salt' ? 2.3 : 1.42) - (y - 88) * .035 + (((x + (scroll | 0)) * 7 + y * 13) % 31 === 0 ? 1 : 0) + Math.max(0, 1.3 - Math.hypot(x - 74, (y - 96) * 2) / 34) * (S.light + .6));
+    if (region() === 'marsh') for (let y = 98; y < 112; y += 3) for (let x = 0; x < 192; x++) if (Math.sin((x + scroll) * .13 + y) > .5) P.px(x, y, 2);
+    for (let i = 0; i < 13; i++) { const x = ((i * 47 + (i * i * 13) % 29 - scroll) % 224 + 224) % 224 - 16, y = 98 + (i * 5) % 12; for (const o of [-2, 0, 2]) P.line(x, y, x + o, y - 3 - (i % 3), region() === 'snow' ? 1 : 0); }
+    const bob = moving ? Math.round(Math.sin(t * 9) * .5) : 0, wx = 28, wy = 52 + bob;
+    for (let i = Math.min(3, S.mules) - 1; i >= 0; i--) mule(104 + i * 25 + (i === 2 ? -10 : 0), 84 - (i === 2 ? 3 : 0), (moving ? t * 8 : 0) + i * 1.7, moving);
+    P.line(wx + 58, 90, 108, 88, 0);
+    P.img('wagon', wx, wy); P.rect(wx + 7, wy + 24, 51, 11, 0); P.rect(wx + 7, wy + 24, 51, 1, 2); for (const k of [28, 31]) P.rect(wx + 8, wy + k, 49, 1, 1); for (const k of [7, 24, 41, 57]) P.rect(wx + k, wy + 24, 1, 11, 0); P.rect(wx + 9, wy + 36, 46, 1, 0); wheel(wx + 15, 93, 11, scroll / 11); wheel(wx + 49, 95, 9, scroll / 9);
+    const f = S.light ? 5 : 3; P.disc(wx + 64, wy + 15, f + Math.round(Math.sin(t * 13) * .6), 2.5); P.disc(wx + 64, wy + 15, 2, 3);
+    if (weather === 'rain') for (let i = 0; i < 50; i++) { const x = (i * 37 + t * 60) % 200, y = (i * 61 + t * 240) % 112; P.line(x, y, x - 2, y + 5, 2); }
+    if (weather === 'snow') for (let i = 0; i < 60; i++) P.px((i * 37 + t * 30 + Math.sin(t + i) * 6) % 192, (i * 61 + t * 34) % 112, 3);
+    if (weather === 'fog') P.dither(0, 60, 192, 44, (x, y) => { const v = P.get(x, y), k = .5 + .5 * Math.sin(x * .04 + t * .5 + y * .2); return v + (2 - v) * k * .8; });
+  }
+  const ICONS = { oil: ['..3..', '.33..', '.323.', '32223', '32123', '.333.'], food: ['.22..', '2332.', '23332', '23332', '.222.', '.....'], parts: ['.222.', '2.2.2', '22322', '2.2.2', '.222.', '.....'], coin: ['.33..', '3223.', '3233.', '3223.', '.33..', '.....'], meds: ['.33..', '.22..', '3223.', '3113.', '3113.', '.33..'] };
+  function strip() {
+    P.rect(0, 112, 192, 13, 1); P.rect(0, 112, 192, 1, 0);
+    let x = 5; for (const k of ['oil', 'food', 'parts', 'meds', 'coin']) { P.spr(ICONS[k], x, 116); x = P.text(Math.floor(S[k]), x + 7, 112, { c: k === 'oil' && S.oil < 16 && P.frame % 40 < 20 ? 2 : 3 }) + 5; }
+    P.text(`Day ${S.day}`, 188, 112, { align: 'right' });
+  }
+  function crewList(y) {
+    S.crew.forEach((c, i) => { const yy = y + i * 11, a = c.hp > 0; P.text(c.name, 8, yy, { c: a ? 3 : 1 }); if (!a) return P.text('at rest', 64, yy, { c: 1 }); P.rect(64, yy + 5, 40, 4, 1); P.rect(64, yy + 5, Math.ceil(c.hp * .4), 4, c.hp < 30 ? 2 : 3); if (c.ill) P.text(c.ill[0], 110, yy, { c: 2 }); });
+  }
+  const frameText = (max = 1e9) => P.lines(words, 8, 129, 13, { max });
+
+  // ---- telling and asking
+  const show = (pic, extra) => { scene = t => { typeof pic === 'function' ? pic(t) : P.pic(pic); strip(); typed += 1.4; extra ? extra(t) : frameText(typed); }; };
+  const tell = s => { words = P.wrap(s, 178); typed = P.headless ? 1e9 : 0; };
+  async function ask(text, options, pic = moving || !pic_ ? road : pic_) { show(pic); tell(text); const step = 18; return P.menu(options, { y: 255 - options.length * step, step, x: 4, w: 184 }); }
+  let pic_ = null;
+  const note = (text, pic) => ask(text, ['Go on'], pic);
+  P.draw = t => { P.cls(0); if (scene) scene(t); };
+
+  // ---- trouble
+  async function deaths() {
+    for (const c of S.crew.filter(c => !c.hp && !c.buried)) {
+      c.buried = true; P.music(TUNES.grave); P.sfx('toll');
+      const lines = [...EPITAPHS].sort(() => rand() - .5).slice(0, 3);
+      const i = await ask(`${c.name} is gone. ${c.why[0].toUpperCase() + c.why.slice(1)}, ${Math.round(S.mile)} miles out. What should the stone say?`, lines, 'grave');
+      const graves = P.load('graves', []); graves.push([c.name, Math.round(S.mile), lines[i]]); P.save('graves', graves.slice(-12));
+      P.music(TUNES.road);
+    }
+    return alive().length;
+  }
+  async function apply(e) {
+    const a = any(alive()), b = any(alive().filter(c => c !== a)) || a, [, , text, what] = e;
+    const run = async (w, a) => {
+      for (const k of ['oil', 'food', 'parts', 'coin', 'meds']) if (w[k]) add(k, w[k]);
+      if (w.miles) S.mile = Math.max(STOPS[S.stop].at, S.mile + w.miles);
+      if (w.hurt) hurt(a, w.hurt, 'hurt on the road'); if (w.heal) hurt(a, -w.heal);
+      if (w.hurtAll) alive().forEach(c => hurt(c, w.hurtAll, 'worn out')); if (w.healAll) alive().forEach(c => hurt(c, -w.healAll));
+      if (w.ill !== undefined && !a.ill) a.ill = [...ILLS[w.ill]];
+      if (w.day) for (let i = 0; i < w.day; i++) day(false);
+      if (w.wheel) { if (S.parts > 0) { add('parts', -1); return 'You fit a spare.'; } for (let i = 0; i < 3; i++) day(false); return 'You have no spare. It takes three days to make a bad one.'; }
+    };
+    const cost = w => [w.oil && `${w.oil > 0 ? '+' : ''}${w.oil} oil`, w.food && `${w.food > 0 ? '+' : ''}${w.food} food`, w.day && `${w.day} day${w.day > 1 ? 's' : ''} lost`, w.coin && `${w.coin} coins`].filter(Boolean).join(', ');
+    const bad = w => (w.oil || 0) < 0 || (w.food || 0) < 0 || w.hurt || w.day || w.wheel || w.ill !== undefined || w.hurtAll;
+    if (Array.isArray(what)) {
+      P.sfx('bad'); const i = await ask(fill(text, a, b), what.map(o => o[0])); const [, p, good, gw, ill, iw] = what[i], ok = rand() < p, w = ok ? gw : iw;
+      const extra = await run(w, a); P.sfx(ok ? 'good' : 'bad'); await note([fill(ok ? good : ill, a, b), extra, cost(w) && `(${cost(w)})`].filter(Boolean).join(' '));
+    } else { P.sfx(bad(what) ? 'bad' : 'good'); const extra = await run(what, a); await note([fill(text, a, b), extra, cost(what) && `(${cost(what)})`].filter(Boolean).join(' ')); }
+  }
+
+  // ---- one day
+  function day(travel) {
+    S.day++;
+    const snow = region() === 'snow'; weather = rand() < .62 ? 'clear' : snow ? 'snow' : any(['rain', 'fog', 'rain']);
+    const w = { clear: 1, rain: .85, fog: .7, snow: .65 }[weather], sick = alive().filter(c => c.ill).length;
+    const go = travel ? [12, 17, 23][S.pace] * [0, .6, 1, 1.22][S.mules] * w * (sick > 1 ? .88 : 1) * rnd(.9, 1.1) : 0; S.mile += go;
+    add('oil', -(S.light ? 1.55 : .9) * (1 + darkness() * .35)); if (S.food <= 0) S.hungry++; else S.hungry = 0;
+    add('food', -alive().length * [.9, 1.5, 2.4][S.ration]);
+    for (const c of alive()) {
+      let d = [-3.4, 0, 2.2][S.ration] + (travel ? [1.2, -.9, -3.6][S.pace] : 8) + (S.light ? 1.1 : -1.6 - darkness() * 1.2) + (weather === 'clear' ? .4 : snow ? -2.6 : -1);
+      if (S.hungry) d -= 7; if (c.ill) { d -= c.ill[1]; if (--c.ill[2] <= 0) c.ill = null; }
+      hurt(c, -d, c.ill ? c.ill[0] : S.hungry ? 'hunger' : S.pace === 2 ? 'exhaustion' : 'the cold');
+    }
+    if (S.oil <= 0) S.dying = (S.dying || 0) + 1; else S.dying = 0;
+    return go;
+  }
+  async function event() {
+    const r = region(), pool = EVENTS.filter(([, where]) => !where || where === r || (where === 'dark' && (rand() < (S.light ? .3 : .9) * (.5 + darkness())))), sum = pool.reduce((n, e) => n + e[0], 0);
+    let k = rand() * sum; const e = pool.find(e => (k -= e[0]) < 0); if (e === S.last) return; S.last = e; await apply(e);
+  }
+
+  // ---- places
+  async function shop(town) {
+    const dear = 1 + S.stop * .07;
+    for (;;) {
+      const list = GOODS.filter(g => g[0] !== 'mules' || S.mules < 3), price = g => Math.round(g[3] * dear);
+      const i = await ask(`Coins: ${S.coin}. "${['Buy it here or wish you had.', 'No refunds. No sunsets either.', 'Everything is the last one.'][S.stop % 3]}"`, [...list.map(g => ({ label: g[1] + (g[2] > 1 ? ' x' + g[2] : ''), note: price(g) + 'c', off: S.coin < price(g) || S[g[0]] >= g[4] })), 'Done'], town);
+      if (i >= list.length) return; const g = list[i]; S.coin -= price(g); add(g[0], g[2]); P.sfx('coin');
+    }
+  }
+  async function river(st) {
+    let depth = int(2, 6);
+    for (;;) {
+      const i = await ask(`${st.say.split('.')[0]}. It looks ${['', '', 'knee', 'waist', 'chest', 'neck', 'mule'][depth]}-deep today.`, ['Wade across', 'Float the wagon', { label: 'Pay the ferry', note: '14c', off: S.coin < 14 }, 'Wait a day'], st.pic);
+      if (i === 3) { day(false); depth = Math.max(2, Math.min(6, depth + int(-2, 1))); if (!await deaths()) return; continue; }
+      P.sfx('splash'); if (i === 2) { S.coin -= 14; return note('The ferryman says nothing the whole way. On the far bank he says, "Shallow, really."', st.pic); }
+      const risk = i ? .24 : (depth - 1.6) * .16;
+      if (rand() > risk) return note(i ? 'The wagon floats like it was waiting to be asked. You are across.' : 'Cold, slow, and across. The mules are not grateful.', st.pic);
+      const c = any(alive()); add('food', -int(25, 60)); add('oil', -int(8, 18)); hurt(c, int(15, 45), 'the river'); return note(`Halfway over, the river changes its mind. Food and oil go downstream. ${c.name} goes too, and comes back.`, st.pic);
+    }
+  }
+  const MOTH = [['33.....33', '3233.3323', '323303323', '.3330333.', '..23032..', '..3.0.3..', '....2....'], ['.........', '..3...3..', '..33.33..', '..33033..', '..32023..', '...303...', '....2....']];
+  async function moths() { // glow-moths: tap them; each is a little oil
+    if (P.headless) { const n = int(5, 13); add('oil', n); return n; }
+    const T = 14, born = P.t, fly = Array.from({ length: 9 }, () => ({ x: rnd(10, 180), y: rnd(20, 200), p: rnd(0, 9), s: rnd(.7, 1.4), big: rand() < .15 ? 3 : 1 })); let got = 0; const pops = [];
+    await new Promise(done => {
+      scene = t => {
+        const left = T - (P.t - born) / 1000, px = P.pointer.x, py = P.pointer.y, touch = P.pointer.x > 0;
+        P.dither(0, 0, 192, 236, (x, y) => (touch ? Math.max(0, 1.7 - Math.hypot(x - px, y - py) / 26) : 0) + Math.max(0, .9 - Math.hypot(x - 96, y - 236) / 80) + (y > 214 ? .5 : 0));
+        for (let i = 0; i < 26; i++) { const x = i * 7.7; P.line(x, 236, x + Math.sin(i + t) * 3, 222 - (i * 5) % 11, 0); }
+        for (const m of fly) {
+          m.p += P.dt * m.s; m.x += Math.sin(m.p * 3.1) * 46 * P.dt * m.s + Math.cos(m.p * 1.3) * 22 * P.dt; m.y += Math.cos(m.p * 2.3) * 40 * P.dt * m.s; m.x = (m.x + 192) % 192; m.y = Math.max(14, Math.min(214, m.y));
+          const f = Math.floor(t * 14 * m.s + m.p) % 2, x = m.x | 0, y = m.y | 0, k = m.big > 1 ? 2 : 1; P.disc(x, y, 5 * k, .8); const w = MOTH[f]; for (let j = 0; j < 7 * k; j++) for (let i = 0; i < 9 * k; i++) { const c = w[(j / k) | 0][(i / k) | 0]; if (c !== '.') P.px(x - 4 * k + i, y - 3 * k + j, +c); }
+          if (P.pointer.hit && Math.hypot(px - m.x, py - m.y) < 11 + k * 3) { P.pointer.hit = false; P.sfx('moth'); if (--m.big <= 0) { const n = k > 1 ? 4 : 1; got += n; pops.push([m.x, m.y, P.t, '+' + n]); m.x = rand() < .5 ? 0 : 191; m.y = rnd(20, 200); m.big = rand() < .15 ? 3 : 1; } }
+        }
+        if (P.pointer.hit) P.sfx('miss');
+        for (const [x, y, at, s] of pops) if (P.t - at < 600) P.text(s, x, y - (P.t - at) / 40, { align: 'center' });
+        P.rect(0, 236, 192, 20, 1); P.text(`Oil from moths: ${got}`, 8, 239); P.rect(0, 234, Math.max(0, 192 * left / T), 2, 3); if (left <= 0) done();
+      };
+    });
+    add('oil', got); return got;
+  }
+  async function forage() {
+    if (data.moths || rand() < .45) { await note('Still air, and a hundred small lights in the grass. Glow-moths. Their wings are half oil. Tap them, quick.'); const n = await moths(); day(false); return note(n > 8 ? `${n} oil. Your sleeves will glow for a week.` : `${n} oil. The rest will tell their children about you.`); }
+    const c = any(alive()), n = Math.round(rnd(14, 62) * (region() === 'salt' ? .4 : region() === 'snow' ? .5 : 1)); add('food', n); day(false);
+    return note(n > 40 ? `${c.name} comes back with ${n} food and will not discuss how.` : n > 22 ? `${c.name} finds ${n} food: roots, a hare, and something calling itself a turnip.` : `A whole day, and ${n} food. ${c.name} calls it "seasoning".`);
+  }
+  async function settings() {
+    for (;;) {
+      pic_ = null; const i = await ask(`${here().name} is ${Math.round(S.mile - here().at)} miles behind. ${STOPS[S.stop + 1].name} is ${Math.max(1, Math.round(STOPS[S.stop + 1].at - S.mile))} ahead.`, [{ label: 'Pace', note: PACE[S.pace] }, { label: 'Rations', note: RATION[S.ration] }, { label: 'Lantern', note: LIGHT[S.light] }, { label: 'Give medicine', note: String(S.meds), off: !S.meds || !alive().some(c => c.ill || c.hp < 70) }, 'Back']);
+      if (i === 0) S.pace = (S.pace + 1) % 3; else if (i === 1) S.ration = (S.ration + 1) % 3; else if (i === 2) S.light ^= 1;
+      else if (i === 3) { const c = alive().sort((a, b) => (b.ill ? 1 : 0) - (a.ill ? 1 : 0) || a.hp - b.hp)[0]; S.meds--; c.ill = null; hurt(c, -35); P.sfx('good'); await note(`${c.name} takes it, makes a face, and is better by morning.`); } else return;
+    }
+  }
+
+  // ---- the road between two places
+  async function travel() {
+    const next = STOPS[S.stop + 1]; P.pal(sky(), 900); P.music(TUNES.road); let stopNow = false, quiet = 0;
+    while (S.mile < next.at) {
+      pic_ = null; moving = false; P.save('run', S); show(road, () => { crewList(126); });
+      const i = await P.menu(['Travel on', 'Rest a day', 'Forage', 'The wagon'], { y: 187, step: 17, x: 4, w: 184 });
+      if (i === 1) { day(false); if (!await deaths()) return; continue; } if (i === 2) { await forage(); if (!await deaths()) return; continue; } if (i === 3) { await settings(); continue; }
+      moving = true; stopNow = false; if (!P.headless) P.tap().then(() => { stopNow = true; });
+      show(road, () => { crewList(126); const u = (S.mile - STOPS[S.stop].at) / (next.at - STOPS[S.stop].at); P.text(next.name, 96, 190, { font: 'head', align: 'center' }); P.rect(16, 214, 160, 3, 1); P.rect(16, 214, 160 * Math.min(1, u), 3, 3); P.disc(16 + 160 * Math.min(1, u), 215, 3, 2); P.text(`${Math.max(0, Math.round(next.at - S.mile))} miles  ·  tap to stop`, 96, 224, { align: 'center', c: 2 }); });
+      while (!stopNow && S.mile < next.at) {
+        const go = day(true), n = 22; for (let k = 0; k < n && !P.headless; k++) { scroll += go * .16; if (k % 7 === 0) P.sfx('step'); await P.wait(42); }
+        P.pal(sky(), 900);
+        if (!await deaths()) return; if (S.dying > 1 && rand() < .4) { S.out = true; return; }
+        const g = P.load('graves', []).find(g => g[1] > S.mile - 18 && g[1] <= S.mile && !S.seen.includes(g[1] + g[0]));
+        if (g && S.first !== g[0]) { S.seen.push(g[1] + g[0]); if (!S.crew.some(c => c.name === g[0] && c.buried)) { moving = false; await note(`A stone by the road: "${g[0]}. ${g[2]}" You do not remember stopping here. The flame does.`, 'grave'); break; } }
+        if (S.dying === 1) { moving = false; P.sfx('bad'); await note('The oil is gone. The flame is living on the wick. Find oil today or lose it.'); break; }
+        if (rand() < .1 + quiet * .06) { quiet = 0; moving = false; await event(); if (!await deaths()) return; break; } quiet++;
+      }
+      moving = false;
+    }
+    S.mile = next.at; S.stop++;
+  }
+
+  // ---- the whole journey
+  for (;;) {
+    const best = P.load('best', 0); S = { day: 1, mile: 0, stop: 0, oil: 55, food: 150, parts: 1, meds: 1, coin: 120, mules: 2, pace: 1, ration: 1, light: 1, crew: [], seen: [], hungry: 0, dying: 0, ...(data.start || {}) };
+    P.pal('dusk', 600); P.music(TUNES.title); weather = 'clear'; moving = false;
+    scene = t => { P.pic('camp', 0, 74); P.dither(0, 40, 192, 34, (x, y) => (y - 40) / 34 * 1.5); P.dither(0, 186, 192, 24, (x, y) => (208 - y) / 24 - .4); for (let i = 0; i < 14; i++) { const u = (t * .22 + i * .37) % 1; P.px(133 + Math.sin(i * 9 + t * 2) * 6 * u + i % 5, 160 - u * 90, u < .5 ? 3 : 2); } P.text('The', 30, 6, { font: 'head', c: 2 }); P.text('Long Dusk', 96, 18, { font: 'title', align: 'center', shadow: 1 }); if (best) P.text(`Farthest: ${best} miles`, 96, 54, { align: 'center', c: 2 }); };
+    const run = P.load('run'); let resume = false; // a journey under way, kept at every stop on the road
+    for (;;) {
+      const o = [...(run ? [`Carry on, day ${run.day}`] : []), run ? 'Start again' : 'Set out', P.isMuted() ? 'Sound: off' : 'Sound: on'], i = await P.menu(o, { y: 254 - o.length * 18, x: 32, w: 128 });
+      if (i === o.length - 1) { P.mute(!P.isMuted()); continue; } if (run && i === 0) { S = run; resume = true; } break;
+    }
+    // Who comes along: tap a name to swap it for another, or type your own.
+    const pool = [...NAMES].sort(() => rand() - .5); if (!resume) S.crew = pool.splice(0, 5).map(name => ({ name, hp: 100, ill: null }));
+    while (!resume) {
+      scene = t => { P.pic('camp', 0, 0, 1.2); P.text('Who goes?', 96, 14, { font: 'title', align: 'center', shadow: 0 }); P.lines(P.wrap('Tap a name to change it. Name them after your friends. You will regret that.', 170), 96, 58, 13, { align: 'center' }); };
+      const i = await P.menu([...S.crew.map(c => c.name), 'Set out'], { y: 142, x: 40, w: 112, pick: 5 }); if (i === 5) break;
+      const n = await P.word('A name for the road'); S.crew[i].name = n || (pool.push(S.crew[i].name), pool.shift());
+    }
+    S.first = S.crew[0].name; let first = !resume;
+    // Place by place.
+    while (S.stop < STOPS.length - 1 && !S.out && alive().length) {
+      const st = here(); moving = false; pic_ = st.pic; P.pal(st.pal === 'dusk' || st.pal === 'late' ? sky() : st.pal, 900);
+      if (!first && !resume) { P.sfx('good'); add('coin', 12); }
+      if (resume) { resume = false; await travel(); P.save('best', Math.max(P.load('best', 0), Math.round(S.mile))); continue; }
+      let hd = P.t; const title = () => { if (P.t - hd < 2600) { P.panel(20, 40, 152, 26, 0, 2); P.text(st.name, 96, 45, { font: 'head', align: 'center' }); } };
+      const withTitle = t => { P.pic(st.pic); title(); };
+      if (st.kind === 'river') { await note(st.say, withTitle); await river(st); if (!await deaths()) break; }
+      else if (st.kind === 'town') {
+        await note(st.say, withTitle); let talked = false;
+        for (;;) { const i = await ask(first ? 'It is 1,200 miles to the lighthouse. Oil keeps the flame. The flame keeps you.' : `Lamps in the windows. ${any(alive()).name} asks if you could just live here.`, ['The shop', first ? 'Ask around' : 'Ask around', { label: 'Rest three days', off: first }, 'The road'], st.pic); if (i === 0) await shop(st.pic); else if (i === 1) { await note(talked ? 'They have run out of things to say. They say so at length.' : any(RUMOURS), st.pic); talked = true; } else if (i === 2) { for (let k = 0; k < 3; k++) day(false); alive().forEach(c => hurt(c, -8)); P.sfx('good'); if (!await deaths()) break; } else break; }
+      } else await note(st.say, withTitle);
+      first = false; pic_ = null; if (alive().length) await travel(); P.save('best', Math.max(P.load('best', 0), Math.round(S.mile)));
+    }
+    P.save('run', null); const won = S.stop === STOPS.length - 1 && alive().length && !S.out; let score = 0;
+    if (won) {
+      P.pal('late', 900); P.music(null); await note(STOPS.at(-1).say, 'lighthouse'); await note(`Two hundred and eleven steps. ${alive()[0].name} carries the lantern. Nobody talks about the goat.`, 'lighthouse');
+      P.sfx('light'); P.pal('dawn', 3200); show('dawn'); tell(''); await P.wait(3400); P.music(TUNES.dawn);
+      score = alive().length * 200 + Math.round(S.oil) * 5 + S.coin * 2 + Math.max(0, 90 - S.day) * 6;
+      await note(`The light goes out over the water, and a while later, slowly, embarrassed, the sun comes up. Day ${S.day}. ${alive().length} of 5 see it.`, 'dawn');
+      await ask(`${alive().map(c => c.name).join(', ')}. ${Math.round(S.oil)} oil to spare. Score ${score}${score > P.load('score', 0) ? ', your best yet' : ''}.`, ['Again'], 'dawn'); P.save('score', Math.max(score, P.load('score', 0)));
+    } else {
+      P.music(TUNES.grave); P.pal('night', 1500);
+      await ask(S.out ? `The flame goes out at mile ${Math.round(S.mile)}. It makes no sound. You sit with the lantern a while anyway.` : `Nobody is left to carry it. The lantern burns on by the road, ${Math.round(S.mile)} miles out, for whoever comes next.`, ['Begin again'], 'grave');
+    }
+    if (P.headless) return { won, day: S.day, mile: S.mile, alive: alive().length, oil: S.oil, out: !!S.out, score, coin: S.coin };
+  }
+}
