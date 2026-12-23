@@ -1,6 +1,6 @@
 # Pixel
 
-A tiny console for 2-bit games: four shades, real pixel typefaces, dithered pictures, chip sound, touch and keys. Output is one HTML file (the first game is 138 KB). A game is a folder in `games/`:
+A tiny console for 2-bit games: four shades, real pixel typefaces, dithered pictures, chip sound, touch and keys. Output is one HTML file (the first game is 151 KB). A game is a folder in `games/`:
 
 (`python` below is `.cache/film/venv/bin/python`, from `studio.mjs setup`.)
 
@@ -17,10 +17,12 @@ A tiny console for 2-bit games: four shades, real pixel typefaces, dithered pict
 - **Paint** (shade 0 to 3): `cls rect px line disc ring panel spr(rows) pic(name, x, y, fade) img(name, x, y)`; `shade`, `dither(x, y, w, h, value or fn)` take fractions.
 - **Words:** `text(s, x, y, {font, c, align, max, shadow})`, `wrap(s, width)`, `lines(rows, x, y, step)`, `width(s)`.
 - **Wait:** `await P.menu(['A', {label, note, off}], {x, y, w, step})` gives the index; `await P.wait(ms)`, `P.tap()`, `P.word('Name?')` (a real text box; phones raise the keyboard).
+- **Choices as things:** `P.menuRow = (option, x, y, w, h, on, i) => {}` draws them your way, `cells: [[x, y, w, h], ...]` puts them anywhere (picture cards), `P.at()` is the one under the finger.
+- **People:** `faces.js`, `face(P, name, x, y, { mood, t, s, talk })`: a face made from a name, with moods.
 - **Colour:** `P.pal(name, ms)` fades. One palette per place does more for a game's look than any drawing.
 - **Sound:** `P.sounds.hit = [['pulse', 'e4', 0, .1, .2]]`, `P.sfx('hit')`; `P.music({ bpm, tracks: [['tri', .25, 'a2 - e2 .']] })`.
 - **Keep:** `P.save(k, v)`, `P.load(k, default)`. Save the run whenever the player could close the tab.
-- **In bots:** `P.headless` is true and nothing waits; skip mini-games with a fair random result.
+- **In bots:** `P.headless` is true and nothing waits; skip mini-games with a fair random result. `P.flag('...')` reports something that doesn't fit; the bots print the list.
 
 `look.mjs` plays with keys and puts screenshots in one sheet; `--start='{"start":{"stop":3}}'` starts partway (the game reads `data.start`).
 

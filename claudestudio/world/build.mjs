@@ -1,5 +1,5 @@
 // One HTML file from a place and its game: node world/build.mjs NAME  ->  world/games/NAME/NAME.html, and the same page
-// without its outer shell in build/world/NAME.page.html, for publishing as an artifact.
+// in build/world/NAME.page.html, for publishing as an artifact.
 import { build } from 'esbuild'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
 const here = path.dirname(new URL(import.meta.url).pathname), name = process.argv[2], dir = path.join(here, 'games', name), meta = JSON.parse(fs.readFileSync(path.join(dir, 'game.json'), 'utf8'));
 const out = await build({ stdin: { contents: `import game from './games/${name}/game.js';
@@ -12,5 +12,5 @@ const font = fs.existsSync(path.join(dir, 'fonts.css')) ? fs.readFileSync(path.j
 const head = `<title>${meta.title}</title><meta name="claude:search" content="${meta.about}">`, style = `<style>${font}html,body{margin:0;height:100%;background:#0b0705;color-scheme:dark;overflow:hidden;overscroll-behavior:none}body>canvas{position:fixed;inset:0;width:100%;height:100%;display:block}${fs.readFileSync(path.join(here, 'style.css'), 'utf8')}${fs.existsSync(path.join(dir, 'style.css')) ? fs.readFileSync(path.join(dir, 'style.css'), 'utf8') : ''}</style>`;
 const body = `<canvas aria-label="${meta.title}"></canvas>${assets}<script>${out.outputFiles[0].text.replace(/<\/script/g, '<\\/script')}</script>`;
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${head}${style}</head><body>${body}</body></html>`;
-fs.writeFileSync(path.join(dir, name + '.html'), html); fs.mkdirSync(path.join(here, '../build/world'), { recursive: true }); fs.writeFileSync(path.join(here, '../build/world', name + '.page.html'), `${head}<meta name="claude:viewport-fit-sides" content="cover">${style}${body}`);
+fs.writeFileSync(path.join(dir, name + '.html'), html); fs.mkdirSync(path.join(here, '../build/world'), { recursive: true }); fs.writeFileSync(path.join(here, '../build/world', name + '.page.html'), html.replace(head, () => `${head}<meta name="claude:viewport-fit-sides" content="cover">`));
 console.log(`${name}.html ${(html.length / 1e6).toFixed(1)} MB (code ${(out.outputFiles[0].text.length / 1024).toFixed(0)} KB)`);

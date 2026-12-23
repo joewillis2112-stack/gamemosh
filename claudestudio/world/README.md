@@ -20,12 +20,13 @@ A game is a folder in `games/`:
 | `game.js` | `export default async ({ canvas, load, tier, test }) => ({ W, frame, ... })` |
 | `game.json` | `title`, `first` (loading screen), `about` |
 | `fonts.css` | `python world/fonts.py fonts.css "Family=file.ttf"` |
+| `style.css` | this game's own look. `world/style.css` holds only what every game shares. How to design the screens: `../ui/README.md` |
 
 **Light groups are the trick.** Set `film.lights = 'fire'` before adding lamps; each group is baked apart (soft shadows, bounces, glow through canvas) into one plane of one picture. In the game `U.uFire`, `U.uWag` and `U.uSky` turn them up and down for nothing.
 
-`createWorld` gives `W`: `look(x, y, z, turn, tilt)`, `height(x, y)`, `U` (every dial: `uSky uMix uFire uLevel uWag uLan uFog uNight uFeed`), `eyes`, `stick()`, `lantern`, `staff`, `grass(share)`, `pace(ms)` (keeps the frame rate by dropping pixels, then grass), `render(dt)`. Distances are metres; north is +y; up is +z.
+`createWorld` gives `W`: `look(x, y, z, turn, tilt)`, `height(x, y)`, `U` (every dial: `uSky uMix uFire uLevel uWag uLan uFog uNight uFeed`), `eyes`, `stick()`, `lantern`, `staff`, `grass(share)`, `pace(ms)` (keeps the frame rate by dropping pixels, then grass), `paint(canvas, { at, turn, half, lo, hi })` (a picture on the set's cloth, lit like the rest), `render(dt)`. Distances are metres; north is +y; up is +z.
 
-`controls.js` (touch and keyboard), `sound.js` (all sound made on the spot), `style.css` (the words on screen) are shared.
+`controls.js` (touch and keyboard), `sound.js` (all sound made on the spot), `style.css` (the basics) are shared.
 
 ## Learned the hard way
 - **Bake as one object.** Per-object baking set up Blender 276 times and never finished; merged, the same step took seconds. Pieces are stacked at the origin in their own space so projected wood grain stays right.
@@ -39,5 +40,6 @@ A game is a folder in `games/`:
 - **Bake everything again after the set changes.** The atlas layout changes with it; old light on new shapes looks like camouflage.
 - **Orange fire goes pink** under Blender's film curve if green and blue climb with brightness. Keep blue near zero.
 - **Bots that see everything prove nothing.** Give them only what the light shows, and check they aren't just stuck on a crate.
-- **Anything the player must aim at needs a mark, and the mark must answer** (`.aim` in `style.css`, `S.aim` in the rules).
+- **Anything the player must aim at needs a mark, and the mark must answer** (the eye in `game.js`, `S.aim` in the rules).
+- **What made frames a fifth cheaper:** draw grass before the ground, work out mist and ground slope per corner instead of per pixel, no shine on the ground, fetch only the sky in use, skip grass outside the view. Measure by switching one thing off at a time.
 - Software drawing here takes 1 to 3 s a frame. It shows the look, never the speed.

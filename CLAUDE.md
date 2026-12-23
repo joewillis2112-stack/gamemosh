@@ -45,6 +45,6 @@ Layout:
 - `pokecraft/`: Pokécraft, Pokémon Red in an endless first-person Minecraft world, Pixelmon-style (MinecraftOSS worldgen + open-pokered + three.js). See its README; build with `pokecraft/build.sh`
 - `dukecraft/`: Dukecraft, Duke Nukem 3D in Minecraft (Duke's own CON scripts run its aliens in Pokécraft's Minecraft world). See its README and PLAN.md; build with `dukecraft/build.sh`
 - `dukequake/`: Duke × Quake, one engine running both games' own rules. Phase 1 done: id's Quake server ported to Rust, bit-exact against id's C (`dukequake/oracle/run.sh`). See its README and PLAN.md
-- `claudestudio/`: Claude Studio. `studio.mjs` is the front door; `film/` renders realistic video with Blender, `pixel/` makes 2-bit games as one HTML file, `world/` makes 3D games lit by Blender that run in a browser; `web/` is the older Roblox-style 3D engine (frozen). See PLAN.md's top section
+- `claudestudio/`: Claude Studio. `studio.mjs` is the front door; `film/` renders realistic video with Blender, `pixel/` makes 2-bit games as one HTML file, `world/` makes 3D games lit by Blender that run in a browser, `ui/` is how screens get designed (read its README before making any UI) plus the hand-drawn ink kit; `web/` is the older Roblox-style 3D engine (frozen). See PLAN.md's top section
 - `mashup-research/`: verified game and rewrite research, in rounds
 - `GAMEMOSH_BRIEF.md`: early research

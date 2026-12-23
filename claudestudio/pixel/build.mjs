@@ -18,7 +18,7 @@ const body = `<main><canvas tabindex="0" aria-label="${meta.title}, a 2-bit game
 const about = `<title>${meta.title}</title><meta name="claude:search" content="${meta.about}">`;
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${about}${style}</head><body>${body}</body></html>`;
 fs.writeFileSync(path.join(dir, name + '.html'), html);
-// The same page without its outer shell, for publishing as an artifact (which adds its own).
+// The same page for publishing as an artifact.
 fs.mkdirSync(path.join(here, '../build/pixel'), { recursive: true });
-fs.writeFileSync(path.join(here, '../build/pixel', name + '.page.html'), `${about}<meta name="claude:viewport-fit-sides" content="cover">${style}${body}`);
+fs.writeFileSync(path.join(here, '../build/pixel', name + '.page.html'), html.replace(about, () => `${about}<meta name="claude:viewport-fit-sides" content="cover">`));
 console.log(`${name}.html ${(html.length / 1024).toFixed(0)} KB (code ${(out.outputFiles[0].text.length / 1024).toFixed(0)} KB)`);

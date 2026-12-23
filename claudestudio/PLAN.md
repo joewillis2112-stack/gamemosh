@@ -15,8 +15,8 @@
 | 1 | A 2-bit game, playable start to finish on a phone | *The Long Dusk*, 2026-12-22 (`pixel/`) |
 | 2 | A realistic film shot with sound | *The Long Dusk*, wagon camp, 5 s, 2026-12-22 (`film/films/long_dusk.mp4`) |
 | 3 | A film with a living thing in it (a person or an animal) that moves believably. The hardest one: hair, skin, gait | not started |
-| 4 | A small 3D game with high-end looks: one place, scanned assets, light baked in Blender, 60 fps on a PC and 30 on a phone | *The Long Dusk: First Watch*, 2026-12-22 (`world/`). Made and playable; its frame rate on a real phone and PC is still to be measured by the user |
-| 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | not started |
+| 4 | A small 3D game with high-end looks: one place, scanned assets, light baked in Blender, 60 fps on a PC and 30 on a phone | *The Long Dusk: First Watch*, 2026-12-22 (`world/`). Done: the user measured 60 fps on an iPhone (picture 60%) on 2026-12-22, "more than a good enough test". A PC is still unmeasured |
+| 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | Both games' screens rebuilt 2026-12-23 after the user called every UI "lacking in personality" (`ui/README.md`). Waiting on the user's verdict |
 | 6 | Another Claude, given only the `claude-studio` skill and one sentence, makes a film and a game that pass, with no help | not started |
 
 **Scored every time** (`BENCH.md`): tokens written, rendering speed, and what still looks wrong. Each piece beats the last of its kind on at least one.
