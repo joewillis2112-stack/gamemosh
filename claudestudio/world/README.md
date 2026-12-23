@@ -8,6 +8,7 @@ studio.mjs world NAME pack             # build/world/NAME -> world/games/NAME/as
 studio.mjs world NAME look shots.mjs out.png
 studio.mjs world NAME bake             # the real one: 40 to 60 minutes on 4 cores, in the background
 studio.mjs world NAME build            # one HTML file, and build/world/NAME.page.html to publish as an artifact
+studio.mjs world NAME check            # half a minute: no black frames, no broken numbers. Every time before it goes out
 ```
 
 A game is a folder in `games/`:
@@ -26,7 +27,9 @@ A game is a folder in `games/`:
 
 `createWorld` gives `W`: `look(x, y, z, turn, tilt)`, `height(x, y)`, `U` (every dial: `uSky uMix uFire uLevel uWag uLan uFog uNight uFeed`), `eyes`, `stick()`, `lantern`, `staff`, `grass(share)`, `pace(ms)` (keeps the frame rate by dropping pixels, then grass), `paint(canvas, { at, turn, half, lo, hi })` (a picture on the set's cloth, lit like the rest), `render(dt)`. Distances are metres; north is +y; up is +z.
 
-`controls.js` (touch and keyboard), `sound.js` (all sound made on the spot), `style.css` (the basics) are shared.
+`U.uDay` tints the evening sky and its light (warm and bright early, 1 1 1 as baked).
+
+`controls.js` (touch and keyboard), `sound.js` (all sound made on the spot; `createSound({ box })` plays a tune on a music box that stands somewhere and can run down), `style.css` (the basics) are shared.
 
 ## Learned the hard way
 - **Bake as one object.** Per-object baking set up Blender 276 times and never finished; merged, the same step took seconds. Pieces are stacked at the origin in their own space so projected wood grain stays right.
@@ -42,4 +45,8 @@ A game is a folder in `games/`:
 - **Bots that see everything prove nothing.** Give them only what the light shows, and check they aren't just stuck on a crate.
 - **Anything the player must aim at needs a mark, and the mark must answer** (the eye in `game.js`, `S.aim` in the rules).
 - **What made frames a fifth cheaper:** draw grass before the ground, work out mist and ground slope per corner instead of per pixel, no shine on the ground, fetch only the sky in use, skip grass outside the view. Measure by switching one thing off at a time.
+- **Never resize the canvas while the game runs.** It wipes the frame just drawn: a black flash each time (the user saw them). `W.scale` shrinks the picture behind the canvas instead, right before the next frame.
+- **A chip may turn `pow` of a hair under zero into a broken number, and glow spreads one of those over the whole screen.** Clamp first; the lens also drops them.
+- **A `//` in the middle of a long line silences the rest of it.** Two did: the fire's light roll-off and the list `W.grass` thins. Nothing errored. Use `/* */`, or put the comment last.
+- **Start in light.** Give at least a minute of evening to learn the hands in before anything can go wrong.
 - Software drawing here takes 1 to 3 s a frame. It shows the look, never the speed.

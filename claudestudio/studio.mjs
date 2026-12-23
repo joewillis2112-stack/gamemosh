@@ -13,7 +13,7 @@ const HELP = `node claudestudio/studio.mjs ...
   film NAME --status
   film NAME --cut [--sound "wind=.4 fire=.8 crickets=.3"] [--frames 1-120]    frames to build/film/NAME.mp4
   pixel NAME build | bots [games] | look SCRIPT.js [out.png]     2-bit games (claudestudio/pixel/README.md)
-  world NAME bake [--draft] [--only set,light,...] | pack | build | bots [nights] | look SHOTS.mjs [out.png] [--phone]     3D games (claudestudio/world/README.md)`;
+  world NAME bake [--draft] [--only set,light,...] | pack | build | check | bots [nights] | look SHOTS.mjs [out.png] [--phone]     3D games (claudestudio/world/README.md)`;
 const run = (bin, args, keep) => { const r = spawnSync(bin, args, { cwd: here, encoding: 'utf8', maxBuffer: 1e9 }); const all = (r.stdout + r.stderr).split('\n'); const out = keep ? all.filter(l => keep.test(l)) : all; if (r.status) { console.log(all.filter(l => !/^\d\d:\d\d|Fra:|CUEW/.test(l)).slice(-12).join('\n')); process.exit(1); } if (out.length) console.log(out.join('\n').trim()); };
 const needBlender = () => { if (!fs.existsSync(py)) run('bash', ['film/setup.sh'], /ready/); };
 
@@ -38,5 +38,5 @@ else if (cmd === 'film' && name) {
   if (what === 'build') run('node', ['pixel/build.mjs', name]); else if (what === 'bots') run('node', ['pixel/bots.mjs', name, ...more]); else if (what === 'look') run('node', ['pixel/look.mjs', name, ...more]); else console.log(HELP);
 } else if (cmd === 'world' && name) {
   const [what, ...more] = rest;
-  if (what === 'bake') { needBlender(); run(py, ['world/bake.py', name, ...more], /^\[ *\d+s\]/); } else if (what === 'pack') run(py, ['world/pack.py', name]); else if (what === 'build') run('node', ['world/build.mjs', name]); else if (what === 'bots') run('node', [`world/games/${name}/bots.mjs`, ...more]); else if (what === 'look') run('node', ['world/look.mjs', name, ...more]); else console.log(HELP);
+  if (what === 'bake') { needBlender(); run(py, ['world/bake.py', name, ...more], /^\[ *\d+s\]/); } else if (what === 'pack') run(py, ['world/pack.py', name]); else if (what === 'build') run('node', ['world/build.mjs', name]); else if (what === 'bots') run('node', [`world/games/${name}/bots.mjs`, ...more]); else if (what === 'look') run('node', ['world/look.mjs', name, ...more]); else if (what === 'check') run('node', ['world/check.mjs', name]); else console.log(HELP);
 } else console.log(HELP);

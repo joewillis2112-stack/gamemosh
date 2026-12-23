@@ -1,7 +1,7 @@
 // The Long Dusk: First Watch. The night's rules, with nothing drawn: game.js shows it, bots.mjs plays it.
 // You keep a fire while a Dark passes over. Sticks lie in the grass, away from the light. What waits in the dark keeps out
 // of light, comes closer as the night goes on, and hates being looked at. Running blows your lantern low.
-export const DUSK = 32, FALL = 26, LIFT = 285, END = 303; // seconds: the Dark starts, takes this long to come, lifts, is gone
+export const DUSK = 78, FALL = 44, LIFT = 330, END = 348, NIGHT = DUSK + FALL; // seconds: an evening to find your feet in; then the Dark starts, takes this long to come, lifts, is gone
 export const STARE = .55; // seconds of holding one in the middle of your view before it goes
 export const CARRY = 4, FUEL_MAX = 100, REACH = { stick: 1.05, fire: 2.3, wagon: 1.7, grave: 2.2 };
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, turnTo = (a, b) => { const d = (b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI; return d; };
@@ -11,7 +11,7 @@ export function newNight({ fire, wagon, rand = Math.random }) {
   // What you can't walk through: [x, y, radius].
   const solids = [[...fire, .95], ...[-1.5, -.75, 0, .75, 1.5].map(l => [...wx(l, 0), .98]), [...wx(2.5, 0), .35], [...wx(3.3, 0), .4], [3.55, -.75, .5], [3.35, -2.35, .62], [1.12, -.75, .4], [5.35, -4.0, .5], [5.45, -3.1, .5], [5.55, -2.2, .5], [5.65, -1.5, .5], [8.6, -6.4, 1.5], [-8.2, -7.6, 1.6], [11.5, 5.5, 1.9], [-12.5, 4, 1.7], [-5.4, -4.6, .4], [7.2, 8.6, .45], [-7.6, 6.4, .8], [-3.1, -2.3, .6]];
   const lampAt = wx(1.9, -.9), graveAt = [-7.6, 6.2];
-  const S = { t: 0, phase: 'play', fuel: 50, level: 1, dark: 0, wagLit: true, wagOutAt: 128 + rnd(-8, 12), burnt: 0, touched: 0, stared: 0, embers: 0, sticks: [], eyes: [], events: [], p: { x: .9, y: -5.4, turn: .1, tilt: -.05, vx: 0, vy: 0, carry: [], lamp: 1, out: 0, run: false }, fire, wagon, lampAt, graveAt, solids };
+  const S = { t: 0, phase: 'play', fuel: 50, level: 1, dark: 0, wagLit: true, wagOutAt: NIGHT + 68 + rnd(-8, 12), burnt: 0, touched: 0, stared: 0, embers: 0, sticks: [], eyes: [], events: [], p: { x: .9, y: -5.4, turn: .1, tilt: -.05, vx: 0, vy: 0, carry: [], lamp: 1, out: 0, run: false }, fire, wagon, lampAt, graveAt, solids };
   const say = (name, o = {}) => S.events.push({ name, ...o }), far = (x, y, u, v) => Math.hypot(x - u, y - v);
   const clear = (x, y, r = .4) => solids.every(s => far(x, y, s[0], s[1]) > s[2] + r);
   function drop(near, wide) { for (let k = 0; k < 60; k++) { const an = rnd(0, 6.283), r = rnd(near, wide), x = fire[0] - .8 + Math.cos(an) * r, y = fire[1] + .6 + Math.sin(an) * r; if (clear(x, y) && far(x, y, S.p.x, S.p.y) > 6 && S.sticks.every(s => far(x, y, s.x, s.y) > 2.2)) { S.sticks.push({ x, y, kind: Math.floor(rnd(0, 3)), turn: rnd(0, 6.283), id: rand() }); return; } } }
@@ -19,7 +19,7 @@ export function newNight({ fire, wagon, rand = Math.random }) {
   let respawn = [];
   // How far each light holds them off.
   S.radii = () => [[fire[0], fire[1], 1.2 + 6.6 * S.level], [S.p.x, S.p.y, S.p.lamp * 4.4], ...(S.wagLit ? [[lampAt[0], lampAt[1], 3.6]] : [])];
-  const nerve = () => .06 + .30 * smooth(DUSK + FALL, LIFT, S.t);
+  const nerve = () => .06 + .30 * smooth(NIGHT, LIFT, S.t);
   S.near = () => { // what the hand can do now
     const p = S.p; if (p.carry.length && far(p.x, p.y, ...fire) < REACH.fire) return 'feed'; if (!S.wagLit && p.lamp > .4 && far(p.x, p.y, ...lampAt) < REACH.wagon) return 'light'; if (far(p.x, p.y, ...graveAt) < REACH.grave) return 'read'; return null; };
   S.act = () => { const w = S.near(), p = S.p; if (S.phase !== 'play') return null;
@@ -38,13 +38,13 @@ export function newNight({ fire, wagon, rand = Math.random }) {
     const out = Math.hypot(p.x, p.y); if (out > 21) { p.x *= 21 / out; p.y *= 21 / out; if (!S.edge) { S.edge = 1; say('edge'); } } else if (out < 17) S.edge = 0;
     if (p.out > 0) p.out -= dt; const want = p.out > 0 ? .04 : run ? .42 : 1; p.lamp += (want - p.lamp) * Math.min(1, dt * (want < p.lamp ? 3.2 : 1.1));
     for (let i = S.sticks.length; i--;) if (p.carry.length < CARRY && far(p.x, p.y, S.sticks[i].x, S.sticks[i].y) < REACH.stick) { p.carry.push(S.sticks.splice(i, 1)[0]); say('stick', { n: p.carry.length }); }
-    if (respawn.length && S.t > respawn[0]) { respawn.shift(); if (S.sticks.length < 10) { const w = smooth(0, 220, S.t); drop(5 + 3 * w, 11.5 + 5 * w); } }
+    if (respawn.length && S.t > respawn[0]) { respawn.shift(); if (S.sticks.length < 10) { const w = smooth(DUSK, NIGHT + 160, S.t); drop(5 + 3 * w, 11.5 + 5 * w); } }
     // the fire
     S.fuel = Math.max(0, S.fuel - dt * (.6 + .95 * S.dark)); S.level += (clamp(S.fuel / 62) ** .75 * (1 - clamp(S.embers / 12) * .5) - S.level) * Math.min(1, dt * 2);
     if (S.fuel <= 0) { if (!S.embers) say('embers'); S.embers += dt; if (S.embers > 12) { S.phase = 'lost'; say('lost'); return; } } else if (S.fuel < 14 && !S.low) { S.low = 1; say('low'); } else if (S.fuel > 24) S.low = 0;
     if (S.wagLit && S.dark > .5 && S.t > S.wagOutAt && S.t < LIFT - 25) { S.wagLit = false; say('wagon out'); }
     // them
-    const n = S.dark < .55 ? 0 : S.t < 118 ? 2 : S.t < 180 ? 4 : S.t < 245 ? 6 : 8;
+    const n = S.dark < .55 ? 0 : S.t < NIGHT + 55 ? 2 : S.t < NIGHT + 110 ? 4 : S.t < NIGHT + 165 ? 6 : 8;
     while (S.eyes.length < n) { const an = rnd(0, 6.283); S.eyes.push({ x: fire[0] + Math.cos(an) * 17, y: fire[1] + Math.sin(an) * 17, an, side: rand() < .5 ? -1 : 1, seed: rand() * 10, size: rnd(.85, 1.15), at: rand() < .62 ? 'you' : 'fire', flee: 0, stare: 0, blink: rnd(1, 5), speed: rnd(1.5, 2.2), mood: rnd(0, 6) }); if (S.eyes.length === 1) say('eyes'); }
     const L = S.radii(), bold = nerve(); S.aim = null;
     for (let i = S.eyes.length; i--;) {

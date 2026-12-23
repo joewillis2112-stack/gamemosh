@@ -24,6 +24,9 @@ Write these four lines first. If one is hard to answer, the screen will come out
 - Lines have a voice, and each is worth reading once. A line seen five times needs four others.
 - **Personality never costs clarity.** What you can press still looks pressable, is 44 px or more on a phone, and reads in one glance. Wood grain through the words looked like crossed-out text; it now stops short of them.
 - Decoration that answers the player (an eye that opens as you aim, a goods icon that changes with the choice) beats decoration that sits there.
+- **Personality is in what it says and does, not in loud lettering.** The user on First Watch's log, all in large handwriting: "the font is a fair but exaggerated", and a note "takes up about 1/3 of the screen". Anything a player must read is in a plain book face at 17 to 20 px. Handwriting is for a name, a signature, a remark. One joke in five lines.
+- **In play, words get a tenth of the screen at most,** counted from the screen's edge to the end of the note, not the note alone. Use the gap between things already there. Two lines on a phone.
+- **Music and sound are part of it.** The user on why the 2-bit game works: "the personality in the music, sounds, menus, gameplay, etc. are appealing and similar". One idea through all of them.
 - Text fits. Bots can prove it: `P.flag(...)` in a 2-bit game reports words that run under the choices or off the edge.
 - Look at it at phone size, with the longest name and the largest number in it.
 
@@ -35,8 +38,8 @@ Marks swell and taper like a pen, and redraw slightly differently a few times a 
 |---|---|
 | `mark('eye', { size, color, weight, seed, open: .4 })` | a `<canvas>` to put in the page. `m.set({ open: 1 })` changes it. `w`, `h` in place of `size`; `boil: false` for many small still ones; `live: 1` keeps it answering to `set` |
 | `draw(ctx, shape, { box, color, weight, drawn })` | the same on your own canvas; `drawn` 0 to 1 shows it part-way through being drawn |
-| `onPaper(el, { seed, tone, tear: 'tb', rough, burnt, lines })` | torn paper behind an element, refitted when its size changes |
-| `write(el, 'Kept by ~~Pell~~ you', { pace, delay })` | handwriting that writes itself. `~~crossed out~~`, `__underlined__`. Gives back the ms it takes; screen readers get the clean sentence |
+| `onPaper(el, { seed, tone, tear: 'tb', rough, burnt, lines, mug })` | torn paper behind an element, refitted when its size changes |
+| `write(el, 'Kept by ~~Pell~~ you', { pace, delay, even })` | handwriting that writes itself. `~~crossed out~~`, `__underlined__`. `even: 1` for a print face. Gives back the ms it takes; screen readers get the clean sentence |
 | `snug(box, el)` | trims a slip of paper to the words on it |
 | `INK_CSS` | the few lines of CSS the above needs; put it in the page once |
 

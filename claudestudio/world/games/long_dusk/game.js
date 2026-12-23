@@ -2,12 +2,16 @@
 // the air, or really there: the title is painted on the wagon, the sticks you carry are the sticks you picked up.
 import { createWorld } from '../../world.js'; import { createControls } from '../../controls.js'; import { createSound } from '../../sound.js'; import { newNight, CARRY, DUSK, FALL, LIFT, END } from './rules.js'; import { mark, onPaper, write, snug, INK_CSS } from '../../../ui/ink.js';
 
+// The 2-bit game's own tune, on a music box somebody left wound up in the wagon.
+const BOX = { bpm: 62, tracks: [[.050, 'a4 - c5 - e5 - d5 c5 b4 - g4 - - - . . a4 - c5 - f5 - e5 d5 e5 - - - - - . .'], [.020, 'a3 e4 a4 e4 a3 e4 a4 e4 g3 d4 g4 d4 g3 d4 g4 d4 f3 c4 f4 c4 f3 c4 f4 c4 e3 b3 e4 b3 e3 b3 g#3 b3']] };
+
 // The log. ~~crossed out~~, __underlined__. Several for one thing: the first time, the second, and so on.
-const LOG = {
-  start: ['The others went for water. I drew the short stick.', 'More sticks in the grass. ~~Plenty.~~ Some. Feed the fire.'], coming: ['Sky has gone wrong over the hills. ~~Probably fine.~~'], here: ['Not fine.'], eyes: ['Something out there. ~~Cow.~~ Not a cow. Stare at it. It hates that.'],
-  low: ['Fire is low. ~~Panicking.~~ Fetching wood.', 'Fire is low __again__.', 'The fire and I need to talk.'], embers: ['EMBERS. Now now now'], first: ['One stick. I can carry ~~five~~ four.'], full: ['Arms full. Back to the fire.'],
-  touch: ['It took my light. ~~I screamed.~~ I called out, calmly.', 'Touched again. Rude.', 'Did not see that one. ~~Did.~~', 'I would like to stop being touched.'], smother: ['They are AT the fire'], 'wagon out': ['Wagon lamp went out. ~~Wind.~~ No wind. Somebody should relight it. I am somebody.'], 'wagon lit': ['Wagon is lit. It looks almost brave.', 'Lit it again. We are a team now.'],
-  edge: ['Far enough. The grass is taller out here ~~and it is breathing~~.'], read: ['Stone says: went to see about a noise.', 'Not seeing about any noises tonight.'], lifting: ['It is lifting! ~~I knew it would.~~'],
+const LOG = { // (short: two lines on a phone, and a joke only now and then)
+  start: ['The others went for water. Keep the fire going.', 'There are sticks in the grass. Bring some back.'], first: ['One stick. I can carry four.'], full: ['Arms full. Back to the fire.'], fed: ['Good. It will want more after dark.'],
+  coming: ['The sky has gone wrong over the hills.'], here: ['That is not just night.'], eyes: ['Something out there. Stare at it. It hates that.'],
+  low: ['The fire is low.', 'The fire is low again.', 'The fire and I need to talk.'], embers: ['Embers! Wood, now!'], smother: ['They are at the fire!'],
+  touch: ['It took my light. Give it a moment.', 'Touched again. Rude.', 'Did not see that one.', 'I would like to stop being touched.'], 'wagon out': ['The wagon lamp went out. I should relight it.'], 'wagon lit': ['Lit. It looks almost brave.', 'Lit again. We are a team now.'],
+  edge: ['Far enough.'], read: ['The stone says: went to check a noise.', 'Not checking any noises tonight.'], lifting: ['It is lifting. ~~I knew it would.~~'],
 };
 const ACT = { feed: ['feed', 'Feed it'], light: ['lamp', 'Light it'], read: ['stone', 'Read it'] }, CHALK = '#f4e7cd';
 const REMARKS = S => S.phase === 'lost' ? (S.t < 90 ? 'Let it go out before the Dark even got going. ~~Not my best.~~ My worst.' : S.touched > 6 ? 'Hard to hold a stick when everything keeps touching you.' : S.t > 240 ? 'So close. The Dark was nearly over. ~~So was I.~~' : 'Let it go out. In my defence it was __dark__.')
@@ -16,7 +20,7 @@ const REMARKS = S => S.phase === 'lost' ? (S.t < 90 ? 'Let it go out before the 
 export default async function game({ canvas, load, tier, test = false }) {
   const css = document.createElement('style'); css.textContent = INK_CSS; document.head.append(css); const el = (t, c, ...kids) => { const e = document.createElement(t); if (c) e.className = c; e.append(...kids); return e; };
   const ui = el('div', 'ui'), wait = mark('match', { size: 190, color: CHALK, weight: 5, lit: 1, left: 1, live: 1 }); document.body.append(ui); ui.append(el('div', 'load', wait, el('div', 'hand', 'finding a match')));
-  let got = 0; const W = await createWorld({ canvas, load: async n => { const r = await load(n); wait.set({ left: Math.max(.05, 1 - ++got / 15) }); return r; }, tier, test }), U = W.U, T = W.T, P = W.A.place, snd = createSound(); ui.textContent = '';
+  let got = 0; const W = await createWorld({ canvas, load: async n => { const r = await load(n); wait.set({ left: Math.max(.05, 1 - ++got / 15) }); return r; }, tier, test }), U = W.U, T = W.T, P = W.A.place, snd = createSound({ box: BOX }); ui.textContent = '';
 
   // the title, in paint, on the side of the wagon
   try { await Promise.all([document.fonts.load('700 200px "Grenze Gotisch"'), document.fonts.load('60px "La Belle Aurore"')]); } catch { /* (its fallback, then) */ }
@@ -24,19 +28,19 @@ export default async function game({ canvas, load, tier, test = false }) {
     x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { x.globalAlpha = Math.random() * .5; const w = Math.random() * 26; x.fillRect(Math.random() * 2048, Math.random() * 700, w, 1 + Math.random() * 2.4); } x.globalAlpha = 1; x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#000'; x.fillRect(0, 0, 2048, 700); W.paint(c, { at: P.wagon, turn: P.wagon[2], half: 1.46, lo: 1.50, hi: 2.50 }); }
 
   // paper, chalk and buttons
-  const cricket = el('button', 'cricket'), chirp = mark('cricket', { size: 54, color: CHALK, on: 1 }); cricket.append(chirp); cricket.setAttribute('aria-label', 'Sound');
-  const strike = el('button', 'strike'), match = mark('match', { size: 118, h: 74, color: '#3a2615', weight: 7, live: 1 }); strike.append(match, el('span', 'hand', 'strike a match'));
-  const byLine = el('span', 'hand'), note = el('p', 'hand note'), how = el('p', 'hand how'), nights = el('span', 'nights'), slip = el('div', 'slip paper', el('div', 'print head', 'First Watch'), el('div', 'print', 'Kept by ', byLine), note, strike, how, nights);
-  const said = el('div', 'said hand'), say = el('div', 'say paper', said); say.setAttribute('aria-live', 'polite'); const candle = mark('candle', { size: 74, color: CHALK, weight: 4.6 }), night = el('div', 'night', candle), eye = mark('eye', { size: 74, color: CHALK, weight: 4.4 }), aim = el('div', 'aim', eye);
-  const actMark = mark('feed', { size: 78, color: CHALK, weight: 5 }), actRing = mark('ring', { size: 122, color: '#ffb25e', weight: 4.2, seed: 4 }), actWord = el('span', 'hand'), act = el('button', 'act', actRing, actMark, actWord), page = el('div', 'page paper');
+  const cricket = el('button', 'cricket'), chirp = mark('cricket', { size: 44, color: CHALK, on: 1 }); cricket.append(chirp); cricket.setAttribute('aria-label', 'Sound');
+  const strike = el('button', 'strike'), match = mark('match', { size: 92, h: 58, color: '#3a2615', weight: 7, live: 1 }); strike.append(match, el('span', 'hand', 'strike a match'));
+  const byLine = el('span', 'hand'), note = el('p', 'print note'), how = el('p', 'print how'), nights = el('span', 'nights'), slip = el('div', 'slip paper', el('div', 'print head', 'First Watch'), el('div', 'print', 'Kept by ', byLine), note, strike, how, nights);
+  const said = el('div', 'said print'), say = el('div', 'say paper', said); say.setAttribute('aria-live', 'polite'); const candle = mark('candle', { size: 56, color: CHALK, weight: 5 }), night = el('div', 'night', candle), eye = mark('eye', { size: 74, color: CHALK, weight: 4.4 }), aim = el('div', 'aim', eye);
+  const actMark = mark('feed', { size: 64, color: CHALK, weight: 5 }), actRing = mark('ring', { size: 100, color: '#ffb25e', weight: 4.2, seed: 4 }), actWord = el('span', 'print'), act = el('button', 'act', actRing, actMark, actWord), page = el('div', 'page paper');
   ui.append(slip, night, aim, act, cricket, say, page); for (const e of [night, aim, act, page, say]) e.hidden = true; onPaper(slip, { seed: 5, rough: 6 });
 
   let S, mode = 'title', shown = [], sway = [0, 0, 0, 0], bob = 0, clock = 0, hurt = 0, black = 1, wag = 1.5, count = {}, sayT = 0, queue = [], breath = 5, endAt = 0, last = 0, popped = -9, wide = 0, turnPage = null; const pace = { n: 0, ms: 0 };
   const doIt = () => { if (mode !== 'play') return; if (S.act() === 'feed') U.uFeed.value = U.uTime.value; handle(); };
   const C = createControls(ui, { act: doIt }); act.onclick = doIt; ui.querySelector('.ring').append(mark('ring', { size: 118, color: CHALK, weight: 4, seed: 9 })); ui.querySelector('.ring i').append(mark('boot', { size: 60, color: CHALK, weight: 6 }));
   const best = v => { try { if (v !== undefined) localStorage.setItem('firstwatch:nights', v); return +localStorage.getItem('firstwatch:nights') || 0; } catch { return 0; } }, tallies = (n, o = {}) => { const f = document.createDocumentFragment(); let five; for (let i = 0; i < n; i++) { if (i % 5 === 0) f.append(five = el('span', 'five')); const g = i % 5 === 4, m = mark(g ? 'gate' : 'tally', { w: g ? 44 : 9, h: 30, color: '#241a12', weight: g ? 5 : 10, seed: i + 3, boil: false, pad: 0, ...o }); if (g) m.style.margin = '0 0 0 -42px'; five.append(m); } return f; };
-  write(byLine, '~~Pell~~ you', { delay: 900 }); write(note, 'You drew the short stick. Keep the fire lit until the Dark has gone over. Back by morning. — __the others__', { delay: 1700, pace: 17 });
-  how.textContent = C.touch ? 'left thumb walks, right thumb looks. shove hard to run (the lantern hates it)' : 'W A S D walks, the mouse looks, E does things, Shift runs (the lantern hates it)'; if (best()) nights.append(tallies(Math.min(20, best())));
+  write(byLine, '~~Pell~~ you', { delay: 900 }); write(note, 'You drew the short stick. Keep the fire lit until the Dark has gone over. Back by morning.', { delay: 1300, pace: 12 });
+  how.textContent = C.touch ? 'Left thumb walks, right thumb looks. Push hard to run; the lantern hates it.' : 'W A S D to walk, mouse to look, E to do things. Shift runs; the lantern hates it.'; if (best()) nights.append(tallies(Math.min(20, best())));
   cricket.onclick = () => { const on = !chirp.o.on; chirp.set({ on: on ? 1 : 0 }); snd.mute(!on); try { localStorage.setItem('firstwatch:mute', on ? '' : 1); } catch { /* (for now, then) */ } }; try { if (localStorage.getItem('firstwatch:mute')) cricket.click(); } catch { /* */ }
   const log = key => { const l = LOG[key]; if (!l) return; const n = count[key] = (count[key] || 0) + 1; queue.push(l[key === 'touch' ? (n - 1) % l.length : Math.min(l.length, n) - 1]); if (queue.length > 2) queue.splice(0, queue.length - 2); };
   function begin() { S = newNight({ fire: P.fire, wagon: P.wagon, rand: Math.random }); shown.forEach(s => W.scene.remove(s.m)); shown = []; count = {}; queue = []; sayT = .9; say.hidden = true; mode = 'play'; C.on = true; snd.start(); slip.hidden = page.hidden = true; night.hidden = aim.hidden = false; log('start'); log('start'); U.uFeed.value = -99; black = Math.max(black, .85); C.turn = C.tilt = 0; pace.n = pace.ms = 0; }
@@ -52,7 +56,7 @@ export default async function game({ canvas, load, tier, test = false }) {
   }
 
   function handle() { for (const e of S.events.splice(0)) {
-    const n = e.name; if (n === 'stick') { snd.fx('stick'); if (e.n === 1 && !count.first) log('first'); if (e.n === CARRY && !count.full) log('full'); } if (n === 'feed') snd.fx('feed'); if (n === 'coming') { log(n); snd.fx('dark'); } if (['here', 'eyes', 'low', 'embers', 'smother', 'edge', 'read'].includes(n) && !(n === 'smother' && count[n]) && !(n === 'low' && count[n] > 2)) log(n);
+    const n = e.name; if (n === 'stick') { snd.fx('stick'); if (e.n === 1 && !count.first) log('first'); if (e.n === CARRY && !count.full) log('full'); } if (n === 'feed') { snd.fx('feed'); if (!count.fed && S.dark < .3) log('fed'); } if (n === 'coming') { log(n); snd.fx('dark'); } if (['here', 'eyes', 'low', 'embers', 'smother', 'edge', 'read'].includes(n) && !(n === 'smother' && count[n]) && !(n === 'low' && count[n] > 2)) log(n);
     if (n === 'fled') { snd.fx('fled', e); popped = clock; } if (n === 'touch') { snd.fx('touch'); hurt = 1; log(n); } if (n === 'wagon out') { log(n); snd.fx('out', { x: S.lampAt[0], y: S.lampAt[1] }); } if (n === 'wagon lit') { log(n); snd.fx('light'); } if (n === 'lifting') { log(n); snd.fx('lift'); }
     if (n === 'won' || n === 'lost') { mode = 'end'; endAt = clock + (n === 'won' ? 3.2 : 2.6); C.on = false; C.release(); if (n === 'lost') snd.fx('lost'); }
   } }
@@ -85,17 +89,17 @@ export default async function game({ canvas, load, tier, test = false }) {
     }
     if (mode !== 'play') hold.forEach(m => { m.visible = false; });
     // the night
-    const fire = S.level * flick(t, 0) * (S.embers ? .12 : 1) + (S.embers && S.phase === 'play' ? .05 : 0); U.uLevel.value = S.level; U.uFire.value = fire * 1.25; U.uMix.value = D; U.uSky.value = lerp(1, .045, D); U.uFog.value = lerp(.004, .030 + .012 * Math.sin(clock * .21), D); W.last.ex.value = 2 ** P.EXPOSURE * lerp(1, 1.75, D); W.last.black.value = black; W.last.hurt.value = hurt;
+    const fire = S.level * flick(t, 0) * (S.embers ? .12 : 1) + (S.embers && S.phase === 'play' ? .05 : 0); U.uLevel.value = S.level; U.uFire.value = fire * 1.25; U.uMix.value = D; U.uSky.value = lerp(1, .060, D); { const g = mode === 'title' ? .8 : Math.max(0, 1 - S.t / (DUSK + FALL * .4)); U.uDay.value.set(lerp(1, 1.75, g), lerp(1, 1.16, g), lerp(1, .70, g)); U.uSky.value *= lerp(1, 1.5, g); } U.uFog.value = lerp(.004, .030 + .012 * Math.sin(clock * .21), D); W.last.ex.value = 2 ** P.EXPOSURE * lerp(1, 1.75, D); W.last.black.value = black; W.last.hurt.value = hurt;
     wag = lerp(wag, S.wagLit ? lerp(mode === 'title' ? 4 : 2.8, 2.3, D) : 0, Math.min(1, dt * (S.wagLit ? 1.5 : 6))); U.uWag.value = wag * flick(t * .6, 9);
     W.eyes.length = 0; for (const e of S.eyes) { const gone = e.flee > 0 ? Math.max(0, e.flee - 4) * .5 : 1; W.eyes.push({ p: [e.x, e.y, W.height(e.x, e.y) + .52 * e.size + .04 * Math.sin(t * 1.1 + e.seed)], open: e.blink < 0 ? .03 : Math.min(1.1, .72 + e.stare * .5), shine: (e.flee > 0 ? 0 : 1) * Math.min(1, .16 + 5 * p.lamp / (1 + e.d * e.d * .05) * .2 + (e.looked ? .25 : 0)), seen: Math.min(1, gone) * Math.min(1, D * 1.4), size: e.size, seed: e.seed }); }
     // sticks on the ground
     for (let i = shown.length; i--;) if (!S.sticks.includes(shown[i].s)) { W.scene.remove(shown[i].m); shown[i].m.material.dispose(); shown.splice(i, 1); } for (const s of S.sticks) if (!shown.some(o => o.s === s)) { const m = W.stick(s.kind, s.x, s.y); m.place(s.x, s.y, W.height(s.x, s.y) + .10, s.turn, .1, 1.05); shown.push({ s, m }); } for (const o of shown) o.m.mark.value = (.55 + .45 * Math.sin(clock * 2.4 + o.s.id * 9)) * Math.max(0, 1 - Math.hypot(o.s.x - p.x, o.s.y - p.y) / 9) * lerp(1, .8, D);
-    snd.set(mode === 'title' ? { x: 0, y: -4, turn: 0 } : p, { fire: Math.min(1, fire), dark: D, fx: S.fire[0], fy: S.fire[1], quiet: S.eyes.length ? 1 : 0 });
+    snd.set(mode === 'title' ? { x: 0, y: -4, turn: 0 } : p, { fire: Math.min(1, fire), dark: D, fx: S.fire[0], fy: S.fire[1], quiet: S.eyes.length ? 1 : 0, box: mode === 'title' ? 0 : S.phase === 'won' ? 1 : S.phase === 'lost' ? 0 : D < .97 ? 1 - D * .55 : 0, slow: S.phase === 'won' ? 0 : D, bx: S.lampAt[0], by: S.lampAt[1] });
     // chalk and paper
     if (mode === 'play') {
       const a = S.aim, pop = clock - popped < .5; wide += ((pop ? 1.25 : a ? (a.on ? 1 : .55) : 0) - wide) * Math.min(1, dt * 12); eye.set({ open: Math.round(wide * 10) / 10, fill: pop ? 1 : a && a.on ? Math.round(a.k * 12) / 12 : 0 }); aim.classList.toggle('idle', !a && !pop); aim.classList.toggle('pop', pop); C.sense = a ? (a.on ? .5 : .75) : 1; // (and your aim steadies near one)
       candle.set({ left: Math.max(.04, Math.round((1 - S.t / END) * 60) / 60), lit: S.p.out > 0 ? 0 : 1 }); const near = S.near(); act.hidden = !near; if (near && act.dataset.on !== near) { act.dataset.on = near; actMark.set({ shape: ACT[near][0] }); actWord.textContent = ACT[near][1]; act.setAttribute('aria-label', ACT[near][1]); act.dataset.key = C.touch ? '' : 'E'; }
-      sayT -= dt; if (sayT <= 0) { const s = queue.shift(); if (s) { say.hidden = false; say.classList.remove('off'); say.style.setProperty('--tilt', '0deg'); const ms = write(said, s, { pace: 20 }); snug(say, said); say.style.setProperty('--tilt', (Math.random() * 3 - 1.5).toFixed(1) + 'deg'); say.sized = ''; onPaper(say, { seed: 3 + s.length % 5, rough: 5 }); sayT = ms / 1000 + 1.7 + s.length * .02; } else { say.classList.add('off'); sayT = .25; } } ui.style.setProperty('--lum', lerp(1, .74, D).toFixed(2));
+      sayT -= dt; if (sayT <= 0) { const s = queue.shift(); if (s) { say.hidden = false; say.classList.remove('off'); say.style.setProperty('--tilt', '0deg'); const ms = write(said, s, { pace: 12, even: 1 }); snug(say, said); say.style.setProperty('--tilt', (Math.random() * 1.4 - .7).toFixed(1) + 'deg'); say.sized = ''; onPaper(say, { seed: 3 + s.length % 5, rough: 2.6, mug: 0 }); sayT = ms / 1000 + 1.7 + s.length * .02; } else { say.classList.add('off'); sayT = .25; } } ui.style.setProperty('--lum', lerp(1, .74, D).toFixed(2));
     }
     W.render(dt);
   }

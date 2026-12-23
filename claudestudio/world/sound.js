@@ -1,6 +1,8 @@
 // Sound made on the spot, nothing downloaded: a fire that crackles as hard as it burns, wind, crickets, and one-off noises
 // placed left or right of you. set() every frame; fx(name, { x, y }) for the rest.
-export function createSound() {
+export function createSound({ box } = {}) {
+  // box: { bpm, tracks: [[loudness, 'a4 - c5 .'], ...] } in eighths; set({ box: how loud, slow: how run down, bx, by: where it stands }).
+  const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }, hz = n => 440 * 2 ** ((NOTE[n[0]] + (n[1] === '#' ? 1 : 0) + 12 * (+n.at(-1) + 1) - 69) / 12), rows = (box?.tracks || []).map(([g, s]) => [g, s.split(' ')]); let beat = 0, beatAt = 0;
   let ac = null, out, noise, beds = {}, me = { x: 0, y: 0, turn: 0 }, v = { fire: 1, dark: 0, fx: 0, fy: 0, quiet: 0 }, next = 0, muted = false;
   const rnd = (a, b) => a + Math.random() * (b - a), S = {};
   const place = (x, y, near = 1.5) => { const dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy), a = Math.atan2(dx, dy) - me.turn; return { pan: Math.sin(a) * Math.min(1, d / 1.5) * .85, gain: 1 / (1 + (d / near) ** 1.3), back: Math.cos(a) < 0 ? .8 : 1 }; };
@@ -13,6 +15,7 @@ export function createSound() {
   S.mute = m => { muted = m; if (ac) out.gain.setTargetAtTime(m ? 0 : .9, ac.currentTime, .05); };
   S.set = (p, o) => { me = p; Object.assign(v, o); if (!ac) return; const t = ac.currentTime, f = place(v.fx, v.fy, 2.6), to = (a, x) => a.setTargetAtTime(x, t, .12);
     to(beds.roar.g, .5 * v.fire * f.gain); to(beds.hiss.g, .035 * v.fire * f.gain); to(beds.roar.p, f.pan); to(beds.hiss.p, f.pan); const gust = .5 + .3 * Math.sin(t * .5) + .2 * Math.sin(t * 1.3); to(beds.wind.g, (.05 + .10 * v.dark) * gust); to(beds.wind.f, 260 + 240 * gust); to(beds.high.g, .012 * gust * (1 + v.dark * 2)); to(beds.dark.g, .75 * v.dark * (.7 + .3 * Math.sin(t * .37)));
+    if (rows.length && v.box > .02) { if (beatAt < t - .5) beatAt = t + .3; while (beatAt < t + .12) { const b = place(v.bx, v.by, 6.5), sag = 1 - .055 * (v.slow || 0) + (v.slow || 0) * rnd(-.006, .006); for (const [g, row] of rows) { const n = row[beat % row.length]; if (n === '-' || n === '.') continue; const f = hz(n) * 2 * sag, o = { at: Math.max(0, beatAt - t), pan: b.pan * .8, rise: .002 }, k = g * v.box * (.35 + .65 * b.gain) * rnd(.85, 1.1); tone({ ...o, f, len: 1.9, vol: k }); tone({ ...o, f: f * 3.01, len: .5, vol: k * .22 }); tone({ ...o, f: f * 5.43, len: .12, vol: k * .16 }); } beat++; beatAt += 30 / box.bpm * (1 + 1.5 * (v.slow || 0) ** 1.5) * (1 + rnd(-.012, .012)); } }
     if (t < next) return; next = t + .06; if (Math.random() < .5 * v.fire + .05) { const loud = Math.min(1.4, .12 / Math.sqrt(Math.random() + .012)); hit({ f: rnd(1200, 5200), q: 1.2, len: rnd(.008, .04), vol: .55 * loud * f.gain * Math.min(1, v.fire + .2), pan: f.pan + rnd(-.1, .1) }); }
     if (Math.random() < .09 * (1 - v.dark * 1.2) * (1 - v.quiet)) { const q = rnd(4200, 4900), pan = rnd(-.9, .9), g = rnd(.006, .018); for (let i = 0; i < 4; i++) tone({ f: q, len: .035, vol: g, at: i * .055, pan, rise: .008 }); } };
   S.fx = (name, o = {}) => { if (!ac) return; const p = o.x === undefined ? { pan: 0, gain: 1 } : place(o.x, o.y, 4);
