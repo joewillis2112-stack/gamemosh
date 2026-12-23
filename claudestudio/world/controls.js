@@ -18,7 +18,7 @@ export function createControls(el, { act = () => {}, touch = matchMedia('(pointe
   const up = e => { if (C.stick && e.pointerId === C.stick.id) { C.stick = null; ring.hidden = true; } if (look && e.pointerId === look.id) look = null; };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
   addEventListener('keydown', e => { if (!C.on) return; keys.add(e.code); if (['KeyE', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); act(); } if (e.code.startsWith('Arrow')) e.preventDefault(); }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-  C.read = dt => { const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0; let x = k('KeyD') - k('KeyA'), y = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), run = !!k('ShiftLeft', 'ShiftRight'); C.turn += (k('ArrowRight') - k('ArrowLeft')) * dt * 1.9; if (C.stick) { x = C.stick.x; y = C.stick.y; run = C.stick.far; } const o = { x, y, run, turn: C.turn, tilt: C.tilt }; C.turn = C.tilt = 0; return o; };
+  C.read = dt => { const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0; let x = k('KeyD') - k('KeyA'), y = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), run = !!k('ShiftLeft', 'ShiftRight'); C.turn += (k('ArrowRight') - k('ArrowLeft')) * dt * 1.9; if (C.stick) { x = C.stick.x; y = C.stick.y; run = C.stick.far; } const o = { x, y, run, turn: C.turn, tilt: C.tilt }; C.keys = keys; C.turn = C.tilt = 0; return o; };
   C.release = () => { C.stick = look = null; ring.hidden = true; keys.clear(); if (document.pointerLockElement === el) document.exitPointerLock(); };
   return C;
 }

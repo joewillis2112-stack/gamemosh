@@ -17,8 +17,11 @@ uniform sampler2D tDusk, tDark; uniform vec4 uPano; uniform float uS;
 const vec3 FIRE = vec3(1., .42, .13), WAG = vec3(1., .5, .18), LAN = vec3(1., .56, .24);
 vec3 cube(vec3 v) { return v * v * v; }
 vec2 panoUv(vec3 d) { float la = degrees(asin(clamp(d.z, -1., 1.))); return vec2(.5 + atan(d.x, d.y) / 6.2831853, clamp((uPano.y - la) / (uPano.y - uPano.x), .001, .999)); }
-vec3 pano(vec3 d, float lod) { vec2 u = panoUv(d); return mix(cube(textureLod(tDusk, u, lod).rgb) * uPano.z, cube(textureLod(tDark, u, lod).rgb) * uPano.w * uNight, uMix); }
+vec3 pano(vec3 d, float lod) { vec2 u = panoUv(d); if (uMix <= 0.) return cube(textureLod(tDusk, u, lod).rgb) * uPano.z; if (uMix >= 1.) return cube(textureLod(tDark, u, lod).rgb) * uPano.w * uNight; return mix(cube(textureLod(tDusk, u, lod).rgb) * uPano.z, cube(textureLod(tDark, u, lod).rgb) * uPano.w * uNight, uMix); }
 float spec(vec3 N, vec3 V, vec3 L, float r) { vec3 H = normalize(V + L); float a = max(.03, r * r), a2 = a * a, nh = max(dot(N, H), 0.), nl = max(dot(N, L), 0.), nv = max(dot(N, V), .05), d = nh * nh * (a2 - 1.) + 1.; return a2 / (d * d) * nl / (4. * mix(nl * nv * 2. + .05, nl + nv, .5 * a + .25)); }
+// Matte things (earth): light only, no shine, no reflection.
+vec3 matte(vec3 P, vec3 N, vec3 G, vec3 alb, vec3 l) { vec3 up = vec3(.249, .449, .858), Lf = normalize(uFirePos - P), L = uLan.xyz - P; float d2 = dot(L, L);
+  return alb * (uSkyCol * l.x * uSky * clamp((.6 + .4 * dot(N, up)) / (.6 + .4 * dot(G, up)), .35, 1.9) + FIRE * l.y * uFire * clamp((.3 + max(dot(N, Lf), 0.)) / (.3 + max(dot(G, Lf), 0.)), .3, 2.2) + WAG * l.z * uWag + LAN * uLan.w / (39.5 * (d2 + .03)) * max((dot(N, L / sqrt(d2)) + .1) / 1.1, 0.)); }
 // l: the three baked layers here. N: the fine surface; G: the shape under it.
 vec3 lit(vec3 P, vec3 N, vec3 G, vec3 alb, float ro, float me, vec3 l, float wrap) {
   vec3 V = normalize(uEye - P), up = normalize(vec3(.25, .45, .86)), F = uFirePos - P; float fd2 = dot(F, F) + .02; vec3 Lf = F / sqrt(fd2);
@@ -29,9 +32,10 @@ vec3 lit(vec3 P, vec3 N, vec3 G, vec3 alb, float ro, float me, vec3 l, float wra
   vec3 f0 = mix(vec3(.04), alb, me), c = alb * (1. - me) * e;
   float full = 170. / (39.5 * fd2), seen = clamp(l.y / (full * max(dot(G, Lf), .08) + .004), 0., 1.);
   c += f0 * (FIRE * spec(N, V, Lf, ro) * full * uFire * seen + LAN * spec(N, V, L, ro) * lan) * 3.14;
-  float fr = pow(1. - max(dot(N, V), 0.), 5.) * (1. - ro * .8); c += (f0 + (1. - f0) * fr) * pano(normalize(reflect(-V, N) + vec3(0., 0., .02)), 2. + ro * 5.) * uSky * clamp(l.x / .2, 0., 1.) * .9;
+  if (ro > .82 && me < .1) return c; float fr = pow(1. - max(dot(N, V), 0.), 5.) * (1. - ro * .8); c += (f0 + (1. - f0) * fr) * pano(normalize(reflect(-V, N) + vec3(0., 0., .02)), 2. + ro * 5.) * uSky * clamp(l.x / .2, 0., 1.) * .9;
   return c;
 }
+vec4 mist(vec3 P) { vec3 d = P - uEye; float r = length(d); vec3 dir = d / r; dir.z = max(dir.z, .015); return vec4(mix(pano(normalize(dir), 4.), vec3(.0010, .0013, .0016), uMix), 1. - exp(-r * r * uFog * uFog - r * uFog * .25)); }
 vec3 air(vec3 c, vec3 P) { vec3 d = P - uEye; float r = length(d); vec3 dir = d / r; dir.z = max(dir.z, .015); return mix(c, mix(pano(normalize(dir), 4.), vec3(.0010, .0013, .0016), uMix), 1. - exp(-r * r * uFog * uFog - r * uFog * .25)); }
 `;
 const GROUND = /* glsl */`
@@ -79,23 +83,24 @@ export async function createWorld({ canvas, load, tier = 'high', test = false })
   const add = (g, m, order = 0) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; scene.add(o); return o; };
 
   // the set
-  const setG = shape('set'); add(setG, mat(/* glsl */`uniform vec3 uLo, uSize; in vec4 mat; out vec3 P, G; out vec2 uvv; out vec2 M;
-    void main() { P = uLo + position.xyz * uSize; G = normal; uvv = vec2(uv.x, 1. - uv.y); M = mat.xy; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`, /* glsl */`
-    uniform sampler2D tC, tN, tL; uniform vec3 uT; in vec3 P, G; in vec2 uvv; in vec2 M;
-    void main() { vec3 a = texture(tC, uvv).rgb; vec4 s = texture(tN, uvv); vec3 g = normalize(G); if (!gl_FrontFacing) g = -g; vec3 n = normalize(s.xyz * 2. - 1. + g * .15); if (dot(n, g) < 0.) n = g; vec3 l = cube(texture(tL, uvv).rgb) * uT; l.y *= mix(.22, 1., smoothstep(.55, 1.5, distance(P.xy, uFirePos.xy)));
-      vec3 c = lit(P, n, g, a, s.w, M.x, l, .12); float k = M.y * smoothstep(1.2, .1, distance(P.xy, uFirePos.xy)); c += vec3(1., .16, .02) * k * uFire * 9. * (.7 + .3 * sin(uTime * 3. + P.x * 90. + P.y * 70.)); o = vec4(air(c, P), 1.); }`,
-    { ...setG.userData, tC: { value: setColor }, tN: { value: setSurf }, tL: { value: setLight }, uT: { value: new T.Vector3(...A.tex.set_light.tops) } }, { side: T.DoubleSide }));
+  const setG = shape('set'); add(setG, mat(/* glsl */`uniform vec3 uLo, uSize; in vec4 mat; out vec3 P, G; out vec2 uvv; out vec2 M; out vec4 Fg;
+    void main() { P = uLo + position.xyz * uSize; Fg = mist(P); G = normal; uvv = vec2(uv.x, 1. - uv.y); M = mat.xy; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`, /* glsl */`
+    uniform sampler2D tC, tN, tL, tP; uniform vec3 uT; uniform vec4 uP, uP2; in vec3 P, G; in vec2 uvv; in vec2 M; in vec4 Fg;
+    void main() { vec3 a = texture(tC, uvv).rgb; vec4 s = texture(tN, uvv); vec3 g = normalize(G); if (!gl_FrontFacing) g = -g; vec3 n = normalize(s.xyz * 2. - 1. + g * .15); if (dot(n, g) < 0.) n = g; vec3 l = cube(texture(tL, uvv).rgb) * uT;
+      if (uP2.w > 0.) { vec2 q = P.xy - uP.xy, ax = uP.zw; float along = dot(q, ax), off = dot(q, vec2(ax.y, -ax.x)); if (off > .1 && abs(along) < uP2.x && P.z > uP2.y && P.z < uP2.z) { float k = texture(tP, vec2(along / uP2.x * .5 + .5, 1. - (P.z - uP2.y) / (uP2.z - uP2.y))).r; a = mix(a, vec3(.050, .012, .008), k * uP2.w * (.72 + .28 * smoothstep(.2, .55, a.r))); } } // lettering painted on the cloth l.y *= mix(.22, 1., smoothstep(.55, 1.5, distance(P.xy, uFirePos.xy)));
+      vec3 c = lit(P, n, g, a, s.w, M.x, l, .12); float k = M.y * smoothstep(1.2, .1, distance(P.xy, uFirePos.xy)); c += vec3(1., .16, .02) * k * uFire * 9. * (.7 + .3 * sin(uTime * 3. + P.x * 90. + P.y * 70.)); o = vec4(mix(c, Fg.rgb, Fg.a), 1.); }`,
+    { ...setG.userData, tC: { value: setColor }, tN: { value: setSurf }, tL: { value: setLight }, uT: { value: new T.Vector3(...A.tex.set_light.tops) }, tP: { value: null }, uP: { value: new T.Vector4() }, uP2: { value: new T.Vector4() } }, { side: T.DoubleSide }));
 
   // the ground: fine near the middle
   const n = 230, gp = new Float32Array((n + 1) ** 2 * 3), gi = []; for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const f = u => S / 2 * (.35 * u + .65 * u ** 3); gp[k++] = f(i / n * 2 - 1); gp[k++] = f(j / n * 2 - 1); gp[k++] = 0; if (i < n && j < n) { const a = j * (n + 1) + i; gi.push(a, a + 1, a + n + 2, a, a + n + 2, a + n + 1); } }
   const gg = new T.BufferGeometry(); gg.setAttribute('position', new T.BufferAttribute(gp, 3)); gg.setIndex(gi);
-  add(gg, mat(GROUND + /* glsl */`out vec3 P; void main() { P = vec3(position.xy, gH(position.xy)); gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`, GROUND + /* glsl */`
-    uniform sampler2D tC, tN; uniform float uGain; in vec3 P;
-    void main() { float e = .14; vec3 g = normalize(vec3(gH(P.xy - vec2(e, 0.)) - gH(P.xy + vec2(e, 0.)), gH(P.xy - vec2(0., e)) - gH(P.xy + vec2(0., e)), 2. * e)); vec2 u = vec2(P.x, -P.y) / 2.6, u2 = mat2(.8, .6, -.6, .8) * u * .37;
+  add(gg, mat(GROUND + /* glsl */`out vec3 P, Gn; out vec4 Fg; void main() { P = vec3(position.xy, gH(position.xy)); float e = .14; Gn = normalize(vec3(gH(P.xy - vec2(e, 0.)) - gH(P.xy + vec2(e, 0.)), gH(P.xy - vec2(0., e)) - gH(P.xy + vec2(0., e)), 2. * e)); Fg = mist(P); gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`, GROUND + /* glsl */`
+    uniform sampler2D tC, tN; uniform float uGain; in vec3 P, Gn; in vec4 Fg;
+    void main() { vec3 g = normalize(Gn); vec2 u = vec2(P.x, -P.y) / 2.6, u2 = mat2(.8, .6, -.6, .8) * u * .37;
       float r = distance(P.xy, uEye.xy), far = smoothstep(6., 16., r); vec3 a = mix(texture(tC, u).rgb, texture(tC, u2).rgb, .35 + .4 * far) * uGain; vec4 s = mix(texture(tN, u), texture(tN, u2), .4);
       vec3 n = normalize(g + vec3(s.xy * 2. - 1., 0.) * (1. - far) * vec3(1., 1., 0.)); float gr = textureLod(tGrass, gUv(P.xy), 0.).r; a *= mix(1., .62, gr); a = mix(a, vec3(.085, .072, .033) * (.7 + a * 3.), (.35 + .65 * far) * gr * .85); a *= 1. - .35 * exp(-pow(distance(P.xy, uFirePos.xy) * 1.5, 2.));
-      vec3 c = lit(P, n, g, a, 1.15, 0., gL(P.xy), .1); vec3 d = normalize(P - uEye); float edge = smoothstep(uS * .30, uS * .475, max(length(P.xy), r)); c = mix(c, pano(vec3(d.xy, min(d.z, -.028)), 0.) * mix(1., .12, uMix), edge); o = vec4(air(c, P), 1.); }`,
-    { tC: { value: gColor }, tN: { value: gSurf }, uGain: { value: A.tex.ground_color.gain } }));
+      vec3 c = matte(P, n, g, a, gL(P.xy)); float edge = smoothstep(uS * .30, uS * .475, max(length(P.xy), r)); if (edge > 0.) { vec3 d = normalize(P - uEye); c = mix(c, pano(vec3(d.xy, min(d.z, -.028)), 0.) * mix(1., .12, uMix), edge); } o = vec4(mix(c, Fg.rgb, Fg.a), 1.); }`,
+    { tC: { value: gColor }, tN: { value: gSurf }, uGain: { value: A.tex.ground_color.gain } }), 1);
 
   // the grass: three squares of blades that wrap round the eye, near ones thick and fine, far ones few and wide
   const blades = [];
@@ -105,8 +110,9 @@ export async function createWorld({ canvas, load, tier = 'high', test = false })
     const a = new Float32Array(count * 4), c = new Uint8Array(count * 4); let cx = 0, cy = 0; for (let i = 0; i < count; i++) { if (i % bunch === 0) { cx = rnd(); cy = rnd(); } const an = rnd() * 6.283, r = Math.sqrt(rnd()) * [.075, .13, .3][k]; a.set([(cx + Math.cos(an) * r / size + 1) % 1, (cy + Math.sin(an) * r / size + 1) % 1, an + (rnd() - .5) * 1.4, rnd()], i * 4); c.set([rnd() * 255, rnd() * 255, rnd() * 255, r / .3 * 255], i * 4); }
     // (shuffled by bunch already: drawing fewer thins it evenly)
     g.setAttribute('position', new T.BufferAttribute(new Float32Array(v), 3)); g.setIndex(ix); g.setAttribute('a', new T.InstancedBufferAttribute(a, 4)); g.setAttribute('b', new T.InstancedBufferAttribute(c, 4, true)); g.instanceCount = count;
-    const inner = [0, 10, 27][k], m = mat(GROUND + /* glsl */`in vec4 a, b; uniform float uSize, uWide, uIn, uThin; out vec3 C, P; out float t;
-      void main() { vec2 p = uEye.xy + mod(a.xy * uSize - uEye.xy + uSize * .5, uSize) - uSize * .5, q = p - uEye.xy; float r = length(q); t = position.y;
+    const inner = [0, 10, 27][k], m = mat(GROUND + /* glsl */`in vec4 a, b; uniform float uSize, uWide, uIn, uThin; out vec3 C;
+      void main() { vec2 p = uEye.xy + mod(a.xy * uSize - uEye.xy + uSize * .5, uSize) - uSize * .5, q = p - uEye.xy; float r = length(q), t = position.y; vec3 P; vec4 cs = projectionMatrix * viewMatrix * vec4(p, uEye.z - 1.4, 1.); if (r > .8 && (cs.w < -.3 || abs(cs.x) > cs.w + .7)) { gl_Position = vec4(2., 2., 2., 1.); return; } // out of view: gone before it costs anything
+       
         float d = textureLod(tGrass, gUv(p), 0.).r, keep = step(a.w, d * (1. - smoothstep(uSize * .36, uSize * .5, r) * (uIn > 20. ? 0. : 1.))) * (uIn > 0. ? smoothstep(uIn * .30, uIn * .5, r + (b.x - .5) * uIn * .12) : 1.) * step(max(abs(p.x), abs(p.y)), uS * .46);
         vec3 V = normalize(vec3(q, 0.) + 1e-4); if (keep < .02 || dot(vec3(q, gH(p) - uEye.z), vec3(-viewMatrix[0][2], -viewMatrix[1][2], -viewMatrix[2][2])) < -1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
         float h = mix(.12, .40, b.x * b.x * .6 + b.y * .4) * (.55 + .6 * d) * keep * (uIn > 20. ? 1.35 : uIn > 0. ? 1.15 : 1.), gust = sin(p.x * .55 + p.y * .2 - uTime * 1.5) * .5 + sin(p.x * 1.7 - p.y * .9 - uTime * 2.6) * .25 + sin(uTime * 5. + b.z * 40.) * .1 + .35;
@@ -116,9 +122,9 @@ export async function createWorld({ canvas, load, tier = 'high', test = false })
         vec3 l = gL(p); bool straw = b.z < .70; vec3 tip = (straw ? vec3(.42, .33, .16) : vec3(.12, .19, .05)) * (.6 + .65 * b.x), al = mix(tip * .22, tip, min(1., t * 1.35)); float open = mix(.35, 1.15, t);
         vec3 e = uSkyCol * l.x * uSky * open; vec3 F = uFirePos - P; float fd = length(F); vec3 v = normalize(P - uEye); float thru = .75 + 1.5 * pow(max(dot(v, F / fd), 0.), 3.); // light through a blade, seen against it
         e += FIRE * (l.y * .55 + 170. / (39.5 * (fd * fd + .3)) * .22) * uFire * open * thru + WAG * l.z * uWag * open;
-        vec3 L = uLan.xyz - P; e += LAN * uLan.w / (39.5 * (dot(L, L) + .06)) * open * .62; C = al * e; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
-      `in vec3 C, P; in float t; void main() { o = vec4(air(C, P), 1.); }`, { uSize: { value: size }, uWide: { value: wide }, uIn: { value: inner }, uThin: { value: 1 } }, { side: T.DoubleSide });
-    const o = add(g, m); o.userData.full = count; blades.push(o);
+        vec3 L = uLan.xyz - P; e += LAN * uLan.w / (39.5 * (dot(L, L) + .06)) * open * .62; vec4 fg = mist(P); C = mix(al * e, fg.rgb, fg.a); gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
+      `in vec3 C; void main() { o = vec4(C, 1.); }`, { uSize: { value: size }, uWide: { value: wide }, uIn: { value: inner }, uThin: { value: 1 } }, { side: T.DoubleSide });
+    const o = add(g, m, -4 + k); o.userData.full = count; // (first: what it hides is then never worked out) blades.push(o);
   });
 
   // the sky, behind all of it
@@ -177,7 +183,9 @@ export async function createWorld({ canvas, load, tier = 'high', test = false })
     { t: { value: null }, b: { value: null }, ex: { value: 2 ** A.place.EXPOSURE }, time: { value: 0 }, black: { value: 0 }, hurt: { value: 0 }, size: { value: new T.Vector2() } });
   const pass = (p, to) => { gl.setRenderTarget(to); gl.render(p.s, camera); };
 
-  const W = { T, gl, scene, camera, U, A, Q, height, lightAt, stick, lantern, staff, eyes, eyeMax: 16, blades, last: last.u, scale: 1, S, fire: { x: FP[0], y: FP[1] }, flameAt: flameAt.uAt.value, stats: { tris: 0, calls: 0 } };
+  // Paints a picture (a canvas: white is paint) on the set's cloth, seen from one side. at: the middle; turn: degrees; half: metres each way; lo, hi: heights.
+  const setU = scene.children[0].material.uniforms, paint = (c, { at, turn, half, lo, hi, amount = .9 }) => { const t = new T.CanvasTexture(c); t.flipY = false; t.colorSpace = T.NoColorSpace; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = Q.aniso; setU.tP.value = t; const a = turn * Math.PI / 180; setU.uP.value.set(at[0], at[1], Math.cos(a), Math.sin(a)); setU.uP2.value.set(half, lo, hi, amount); };
+  const W = { paint, T, gl, scene, camera, U, A, Q, height, lightAt, stick, lantern, staff, eyes, eyeMax: 16, blades, last: last.u, scale: 1, S, fire: { x: FP[0], y: FP[1] }, flameAt: flameAt.uAt.value, stats: { tris: 0, calls: 0 } };
   let w = 0, h = 0;
   W.resize = () => { const cw = canvas.clientWidth || innerWidth, ch = canvas.clientHeight || innerHeight, r = Math.min(devicePixelRatio || 1, Q.ratio) * W.scale; gl.setPixelRatio(1); w = Math.max(2, Math.round(cw * r)); h = Math.max(2, Math.round(ch * r)); gl.setSize(w, h, false); main.setSize(w, h); chain.forEach(([a, b], i) => { const x = Math.max(2, w >> (i + 1)), y = Math.max(2, h >> (i + 1)); a.setSize(x, y); b.setSize(x, y); }); camera.aspect = cw / ch; camera.fov = camera.aspect > 1 ? 58 : 74; camera.updateProjectionMatrix(); };
   // The eye: where, which way (turn 0 is north, up is positive).
