@@ -56,24 +56,26 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
 
   // ---- waiting and choosing
   const later = []; // [time, resolve]
+  P.flag = () => {}; // a game says when something won't fit; the bots collect it
   P.wait = ms => headless ? Promise.resolve() : new Promise(r => later.push([P.t + ms, r]));
   let menu = null, tapWaits = [];
   // The options are drawn where the game says ({x, y, w, step}); resolves to the index picked. An option is a string or
   // { label, note (at the right), off (can't be picked) }.
-  P.menu = (options, { x = 8, y = 160, w: mw = w - 16, step = 18, pick = 0 } = {}) => new Promise(res => {
+  P.menu = (options, { x = 8, y = 160, w: mw = w - 16, step = 18, pick = 0, cells = null } = {}) => new Promise(res => {
     options = options.map(o => typeof o === 'string' ? { label: o } : o);
     if (headless) return res(P.bot(options));
     tapWaits = []; // (a tap someone was waiting for no longer counts: this menu gets it)
-    menu = { options, x, y, w: mw, step, at: Math.max(0, options.findIndex((o, i) => i >= pick && !o.off)), born: P.t, res };
+    menu = { options, x, y, w: mw, step, cells, at: Math.max(0, options.findIndex((o, i) => i >= pick && !o.off)), born: P.t, res };
   });
   const choose = i => { const m = menu; if (!m || m.options[i]?.off) return P.sfx('no'); if (!m.options[i]) return; menu = null; P.sfx('ok'); m.res(i); };
+  P.at = () => menu ? menu.at : -1; // the option under the finger; P.menuRow = (option, x, y, w, h, on, i) => {} draws rows a game's own way
   // Waits for a tap or a key.
   P.tap = () => headless ? Promise.resolve() : new Promise(r => tapWaits.push(r));
   function drawMenu() {
     if (!menu) return;
     const m = menu;
     m.options.forEach((o, i) => {
-      const y = m.y + i * m.step, on = i === m.at;
+      const k = m.cells?.[i], y = k ? k[1] : m.y + i * m.step, on = i === m.at; if (P.menuRow) return P.menuRow(o, k ? k[0] : m.x, y, k ? k[2] : m.w, k ? k[3] : m.step, on, i);
       if (on) { P.rect(m.x, y, m.w, m.step - 2, 2); P.rect(m.x + 1, y - 1, m.w - 2, m.step, 2); }
       const c = o.off ? 1 : on ? 0 : 3, ty = y + ((m.step - 14) >> 1);
       P.text(o.label, m.x + 6, ty, { c }); if (o.note) P.text(o.note, m.x + m.w - 6, ty, { c, align: 'right' });
@@ -145,7 +147,7 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
     const fit = () => { const r = devicePixelRatio || 1, box = canvas.parentElement.getBoundingClientRect(); const s = Math.min(box.width * r / w, box.height * r / h), k = s >= 2 ? Math.floor(s) : s; canvas.style.width = w * k / r + 'px'; canvas.style.height = h * k / r + 'px'; };
     addEventListener('resize', fit); fit();
     const where = e => { const b = canvas.getBoundingClientRect(); P.pointer.x = (e.clientX - b.left) / b.width * w; P.pointer.y = (e.clientY - b.top) / b.height * h; };
-    const row = () => menu ? Math.floor((P.pointer.y - menu.y + 1) / menu.step) : -1;
+    const row = () => !menu ? -1 : menu.cells ? menu.cells.findIndex(c => P.pointer.x >= c[0] && P.pointer.x < c[0] + c[2] && P.pointer.y >= c[1] && P.pointer.y < c[1] + c[3]) : Math.floor((P.pointer.y - menu.y + 1) / menu.step);
     canvas.addEventListener('pointerdown', e => { e.preventDefault(); P.wake(); where(e); P.pointer.down = true; P.pointer.hit = true; if (menu) { const i = row(); if (i >= 0 && i < menu.options.length) menu.at = menu.options[i].off ? menu.at : i; } });
     canvas.addEventListener('pointermove', e => { where(e); if (menu && (P.pointer.down || e.pointerType === 'mouse')) { const i = row(); if (i >= 0 && i < menu.options.length && i !== menu.at && !menu.options[i].off) { menu.at = i; P.sfx('move'); } } });
     addEventListener('pointerup', e => { if (!P.pointer.down) return; where(e); P.pointer.down = false; const wait = tapWaits; tapWaits = []; if (wait.length) return wait.forEach(r => r()); if (menu && P.t - menu.born > 120) { const i = row(); if (i >= 0 && i < menu.options.length) choose(i); } });
@@ -153,7 +155,7 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
       P.wake(); const k = e.key;
       if (tapWaits.length && (k === 'Enter' || k === ' ')) { e.preventDefault(); const t = tapWaits; tapWaits = []; return t.forEach(r => r()); }
       if (!menu) return;
-      const d = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0, n = menu.options.length;
+      const side = menu.cells ? 1 : 0, d = k === 'ArrowDown' || (side && k === 'ArrowRight') ? 1 : k === 'ArrowUp' || (side && k === 'ArrowLeft') ? -1 : 0, n = menu.options.length;
       if (d) { e.preventDefault(); let i = menu.at; do i = (i + d + n) % n; while (menu.options[i].off && i !== menu.at); menu.at = i; P.sfx('move'); }
       else if (k === 'Enter' || k === ' ') { e.preventDefault(); choose(menu.at); } else if (k >= '1' && k <= '9') choose(k - 1);
     });
