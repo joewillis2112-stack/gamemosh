@@ -24,7 +24,26 @@ def build(film):
 | `fire(at, size, height, res)`, `sparks(at, count, height)` | simulated flames (minutes the first time, then cached), embers |
 | `camera(keys, lens, fstop, focus, shake)` | keys: (seconds, from, look at) |
 
-Sound is made too: `--cut --sound "wind=.4 fire=.8 crickets=.3 rain=0 surf=0"`.
+Sound is made too: `--cut --sound "wind=.4 fire=.8 crickets=.3 rain=0 surf=0"`, or `--cut --sound film` when the film has its own cues.
+
+Several shots: call `film.camera(..., cut=6.2)` once each; `cut` is the second that camera takes over. A film can use another's set (`import long_dusk as L`, then `L.wagon(film)`).
+
+## Something alive: `beast.py`
+
+```python
+m = beast.Mule(film, path=[(8, 5), (4, 1)], walk=(0, 5.4), height=ground_height, halter=True, fur={'body': 1, 'head': 2.2, 'eyes': 7},
+               puffs=[(8.5, 1, .5)], keys=dict(neck=[(0, -13), (6, 7)], look=[(6, 0), (7, 20)], earL=[(6, 6), (6.6, 88)], blink=[...], flare=..., swish=...))
+```
+
+- `path`, `walk`: it walks the path from the first second to the second and stops with its feet square. Planted hooves never slide, whatever the path or ground.
+- `keys`: `[(second, value), ...]`, eased. Degrees: `neck` up, `look` left, `nose`, `tilt`, `jaw`; ears 0 forward, 90 out and back, below 0 pricked. 0 to 1: `blink`, `flare`, `swish`, `chew`. Left out, it breathes, blinks, flicks and shifts by itself.
+- `fur`: 1 with the whole animal in view; `eyes: 7` for a close-up. 470,000 strands add about 5 s a frame.
+- `coat=dict(body=(r, g, b), pale=, dark=)` for another mule. `seed` changes its habits.
+- `m.steps(end)` lists every hoof fall, so the sound can't miss one.
+
+`gaits.json` is a real walk, measured. Another animal is a new body and its own measured stride; the free models at Objaverse (800,000, on Hugging Face, no login) had both.
+
+**Its sound (`foley.py`).** The film's `sound()` returns beds and cues. Breath and snorts are real mules and horses (free recordings); hooves, grass, rope and the music box are made here. Give every living thing breath, feet and a voice from the first version (user, 2026-12-24), and tie each to the movement: the snort, the head toss, the nostrils and the breath in the air start on the same frame.
 
 ## Learned the hard way
 - **Turn a scattered thing about its own foot.** Done inside `scatter`; turning about the world's centre lifts far bushes off the ground.
@@ -33,4 +52,7 @@ Sound is made too: `--cut --sound "wind=.4 fire=.8 crickets=.3 rain=0 surf=0"`.
 - **10 samples plus the denoiser looks the same as 18** in a dusk scene, in 19 s instead of 30 (1280x536, 4 cores).
 - **Motion blur triples a frame's time** with thousands of scattered things. Off by default.
 - Blender's own fluid solver crashes in the pip build (5.2.6 and 5.3.1). `fire.py` replaces it for flames.
+- **Check movement with numbers, then pictures.** Stills hid a hoof slamming to a stop and a jerk as it halted; the worst change of speed between frames showed both, next to the same number from a real walk.
+- **A leg's reach forward is measured against the body, and the body is moving.** Mixing the two up is what makes a walk look like skating.
+- **What an animal is thinking is in its ears.** Frame them.
 - Look for: things that hover, grass taller than the props, white-hot surfaces near a lamp, pale far ground.
