@@ -32,13 +32,30 @@ def screw(film, mat, at, turn, L=.038, R=.0019):
     f = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(S) - 1) for j in range(n)] + [tuple(range(n))[::-1]]; o = film.mesh('screw', v, f, mat, smooth=True); z = film.under(*at); o.location, o.rotation_euler = (*at, z + .0030), (0, math.radians(3.2), math.radians(turn)); return o
 
 
+def strap(film, tape):
+    """The tape's wrist strap, as webbing that hangs and lies down. The scanned one stood out stiff ("they typically dont stick out without intervention", the user)."""
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(tape.data); bm.verts.ensure_lookup_table(); M = tape.matrix_world; seed = max(bm.verts, key=lambda v: v.co.dot(Vector((0, 1, 0))) if abs(v.co.y) > abs(v.co.z) else -9); far = max(bm.verts, key=lambda v: v.co.y); pile, seen = [far], {far}
+    while pile: v = pile.pop(); [(seen.add(w), pile.append(w)) for e in v.link_edges for w in [e.other_vert(v)] if w not in seen]
+    foot = min((v.co.y for v in seen)); foot = Vector((-.0025, foot + .006, min(v.co.z for v in seen) + .003)); bmesh.ops.delete(bm, geom=list(seen), context='VERTS'); bm.to_mesh(tape.data); bm.free()
+    film.foot = (M.copy(), foot); return webbing(film, *film.foot)
+
+
+def webbing(film, M, foot, lean=-.045, reach=.056):
+    n, W = 120, .0050; u = np.linspace(0, 1, n); y = reach * np.sin(math.pi * u) ** .85; x = np.interp(u, [0, .5, 1], [-.0012, .004, .0012]) + .0085 * np.sin(2 * math.pi * u) * np.sin(math.pi * u) ** .6 + lean * np.sin(math.pi * u) ** 2  # a loop of webbing lying on its edge, which is how one comes to rest
+    A = [M @ (foot + Vector((x[i], y[i], 0))) for i in range(n)]; lie = np.array([film.under(a.x, a.y) for a in A]); lie = np.convolve(np.pad(lie, 6, 'edge'), np.ones(13) / 13, 'valid') + .0004; rise = np.clip(1 - np.sin(math.pi * u) / .30, 0, 1) ** 2 * .0022; v = [(a.x + .0009 * (j / 3 - .5) * math.sin(9 * u[i]), a.y + .0014 * (j / 3 - .5), lie[i] + rise[i] + W * j / 3) for i, a in enumerate(A) for j in range(4)]; f = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(n - 1) for j in range(3)]
+    web = film.paint((.014, .014, .015), .8, name='webbing'); o = film.mesh('strap', v, f, web, smooth=True); t = o.modifiers.new('t', 'SOLIDIFY'); t.thickness = .0009; film.weather([o], dust=.5, specks=.6, scuffs=0, chips=0, seed=7); return o
+
+
 def build(film):
-    film.photo(samples=130, ev=1.6, camera='compact', width=1024, contrast=.93, iso=420, sharpen=1.0)
-    film.sky('small_workshop', '8k', strength=.26, turn=-207)
-    wood = film.material('wood_planks_dirt', 1.0, '4k', bump=1.0); top = film.box((2.0, .74, .045), (.1, .06, TOP - .0225), (0, 0, 0), wood, bevel=.004); bpy.context.view_layer.update(); big = [top]
-    def put(id, x, y, turn, tilt=(0, 0)): o = film.model(id, (x, y, film.under(x, y)), turn=turn, tilt=tilt, res='4k'); bpy.context.view_layer.update(); big.extend(q for q in o.children_recursive if q.type == 'MESH')
-    put('hand_plane_no4', -.02, .03, 24); put('can_rusted', .235, .225, 200); put('small_oil_can_01', -.30, .27, 40); put('measuring_tape_01', .265, -.045, 52); tool = film.model('flathead_screwdriver', (-.20, -.115, TOP + .012), turn=80, res='4k')
-    g = np.random.default_rng(11); m = pine(film); zinc = film.paint((.62, .56, .42), .30, 1, name='zinc'); film.set_down(); small = [q for q in tool.children_recursive if q.type == 'MESH']; driver = small[0]
+    film.photo(samples=100, ev=.25, camera='slr', width=1536, iso=1000, black=.03, colour=.95, contrast=.95)
+    film.sky('small_workshop', '8k', strength=.42, turn=-207); film.window((1.05, .80, TOP + .62), (0, 0, TOP), (.8, 1.0), power=62)
+    top, feel = film.slab('wood_planks_dirt', (1.7, .74), at=(.1, .06, TOP), thick=.045, deep=.0055); film.weather([top], dust=.22, specks=.5, scuffs=.25, chips=0, soft=.8); big = [feel]; got = {}
+    def put(id, x, y, turn, **wear):
+        o = film.model(id, (x, y, film.under(x, y)), turn=turn, res='4k'); bpy.context.view_layer.update(); got[id] = q = [q for q in o.children_recursive if q.type == 'MESH']; big.extend(q); film.weather(q, seed=len(got), **wear)
+    put('hand_plane_no4', -.02, .03, 24, dust=.25, specks=.6, scuffs=.35, chips=.15, under=(.30, .29, .28), metal=1); put('can_rusted', .235, .225, 200, dust=.4, specks=.4, scuffs=.2, chips=0); put('small_oil_can_01', -.30, .25, 40, dust=.5, specks=.6, scuffs=.7, chips=.75, under=(.34, .32, .30), metal=1); put('measuring_tape_01', .265, -.045, 52, dust=.35, specks=.8, scuffs=.8, chips=.35, under=(.09, .09, .09), soft=.4)
+    strap(film, got['measuring_tape_01'][0]); tool = film.model('flathead_screwdriver', (-.27, -.07, TOP + .014), turn=68, res='4k')
+    g = np.random.default_rng(11); m = pine(film); zinc = film.paint((.62, .56, .42), .30, 1, name='zinc'); film.set_down(); small = [q for q in tool.children_recursive if q.type == 'MESH']; driver = small[0]; film.weather([driver], dust=.2, scuffs=.5, chips=.4, under=(.20, .10, .05))
     for (cx, cy), (sx, sy), k in (((.15, .10), (.09, .07), 22), ((.07, -.07), (.10, .035), 13), ((-.17, .11), (.10, .08), 8), ((-.10, -.12), (.10, .03), 4)):  # let go of above the bench, any way up
         for _ in range(k): o = shaving(film, m, g, (cx + g.normal() * sx, cy + g.normal() * sy), *((g.uniform(.05, .30), g.uniform(.020, .050), g.uniform(.0060, .0140)) if g.random() < .6 else (g.uniform(.02, .09), g.uniform(.006, .030), g.uniform(.014, .040)))); o.modifiers.clear(); o.location.z += .02 + .022 * len(small); o.rotation_euler = g.uniform(0, 6.3, 3); small.append(o)
     for _ in range(9): o = screw(film, zinc, (.15 + g.normal() * .035, -.11 + g.normal() * .03), 0); o.location.z += .02 + .022 * len(small); o.rotation_euler = g.uniform(0, 6.3, 3); small.append(o)
@@ -48,5 +65,5 @@ def build(film):
         if o not in fallen or o.name in wrong: bpy.data.objects.remove(o)
         elif o.data.name.startswith('shaving'): t = o.modifiers.new('t', 'SOLIDIFY'); t.thickness = .00009
     left = [o for o in film.scene.objects if o.type == 'MESH' and o is not driver and o.data.name.startswith(('shaving', 'screw'))]; film.physical([driver, *left], big)
-    dust = ((.50, .30, .13), (.80, .60, .36)); B.crumbs(film, (.05, .03), 2200, np.array([.15, .09]), 5, dust, .00036, .0040); B.crumbs(film, (-.05, -.08), 1200, np.array([.22, .07]), 6, dust, .00030, .0030)
-    film.camera([(0, (.10, -.47, TOP + .50), (.045, .045, TOP))], lens=30, fstop=14, focus=(.0, -.01, TOP + .04), roll=2.3); film.flash(2.2)
+    for k, (mid, n, wide, size, most) in enumerate((((.05, .03), 1500, (.15, .09), .00022, .0030), ((-.05, -.08), 900, (.24, .08), .00018, .0022), ((.02, .06), 260, (.10, .06), .0006, .0060))): B.crumbs(film, mid, n, np.array(wide), 5 + k, ((.42, .23, .09), (.84, .66, .42)), size, most)
+    film.camera([(0, (.12, -.55, TOP + .42), (.055, .04, TOP + .005))], lens=35, fstop=5.6, focus=(.0, -.01, TOP + .04), roll=1.2)

@@ -266,6 +266,65 @@ class Film:
             l(h, b.inputs['Height']); l(b.outputs[0], bsdf.inputs['Normal'])
         return m
 
+    def slab(self, id, size, at=(0, 0, 0), thick=.04, tile=1.0, deep=.006, step=.001, res='4k', shift=(0, 0), **material):
+        """A flat surface with its cracks and gaps really cut into it, so they hold shadow (a bump map only paints them: "plasticky", the user, 2026-12-24). size: metres. deep: from the highest point to the lowest.
+        Returns (what is seen, a coarser copy that is never drawn, for things to fall on)."""
+        mat = self.material(id, 1.0, res, space='UV', bump=material.pop('bump', .5), **material); f = _files(id); maps = next(f[k] for k in f if k.lower() == 'displacement'); r = _size(maps, res); ext = 'jpg' if 'jpg' in maps[r] else 'png'; i = bpy.data.images.load(_get(maps[r][ext]['url'], os.path.join(CACHE, id, f'displacement_{r}.{ext}')), check_existing=True); i.colorspace_settings.name = 'Non-Color'
+        w, h = i.size; a = np.empty(w * h * 4, np.float32); i.pixels.foreach_get(a); a = a.reshape(h, w, 4)[..., 0]; a = (a + np.roll(a, 1, 0) + np.roll(a, 1, 1) + np.roll(a, (1, 1), (0, 1))) / 4; lo, hi = np.percentile(a, [.2, 99.8]); a = (np.clip((a - lo) / (hi - lo), 0, 1.05) - 1) * deep; out = []
+        for st, seen in ((step, True), (max(step, .006), False)):
+            nx, ny = int(size[0] / st) + 1, int(size[1] / st) + 1; X_, Y_ = np.meshgrid(np.linspace(0, size[0], nx), np.linspace(0, size[1], ny)); U, V = (X_ + shift[0]) / tile, (Y_ + shift[1]) / tile; k = max(1, int(st / tile * w / 2)); H = a if seen else np.maximum.reduce([np.roll(a, (j * k, q * k), (0, 1)) for j in (-1, 0, 1) for q in (-1, 0, 1)]); Z = H[(V * h).astype(int) % h, (U * w).astype(int) % w]
+            rim = np.minimum.reduce([X_, size[0] - X_, Y_, size[1] - Y_]); Z = Z - .003 * np.clip(1 - rim / .004, 0, 1) ** 2; P = np.c_[(X_ - size[0] / 2).ravel(), (Y_ - size[1] / 2).ravel(), Z.ravel()]; idx = np.arange(nx * ny).reshape(ny, nx); F = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4); ring = np.r_[idx[0, :-1], idx[:-1, -1], idx[-1, :0:-1], idx[:0:-1, 0]]; m = len(ring); n = len(P); low = P[ring].copy(); low[:, 2] = -thick; P = np.r_[P, low]; F = np.r_[F, np.stack([ring, n + np.arange(m), n + (np.arange(m) + 1) % m, np.roll(ring, -1)], -1)]
+            me = bpy.data.meshes.new(f'slab_{id}'); me.vertices.add(len(P)); me.vertices.foreach_set('co', P.astype(np.float32).ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.astype(np.int32).ravel()); me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 4, dtype=np.int32)); me.polygons.foreach_set('loop_total', np.full(len(F), 4, np.int32)); me.update(); me.polygons.foreach_set('use_smooth', np.ones(len(F), bool)); uv = np.r_[np.c_[U.ravel(), V.ravel()], np.c_[U.ravel(), V.ravel()][ring] + [0, thick / tile]]; L = me.uv_layers.new(name='uv'); L.data.foreach_set('uv', uv[F.ravel()].astype(np.float32).ravel()); me.materials.append(mat); o = self.add(bpy.data.objects.new(f'slab_{id}', me)); o.location = at; out.append(o)
+        out[1].hide_render = True; out[0]['skip'] = out[1]['feel'] = 1; bpy.context.view_layer.update(); return out
+
+    def weather(self, things, dust=.35, specks=.4, scuffs=.4, chips=.35, under=(.32, .30, .28), metal=0.0, dirt=(.42, .37, .30), soft=.6, near=.006, seed=0):
+        """What years do to a surface, over whatever material a thing already has: dust that settles on top and packs into corners, single specks, scuffs that change the shine, edges worn through to what is `under`.
+        0 to 1 each. metal: 1 if what shows through is bare metal. soft: how much light scatters in the surface instead of sitting on it like on new plastic. Clean, even surfaces are what looks computer-made."""
+        done = {}
+        for o in things:
+            for slot in o.material_slots:
+                m = slot.material
+                if not m or not m.node_tree: continue
+                if m.name in done: slot.material = done[m.name]; continue
+                name = m.name; m = slot.material = done[name] = m.copy(); t = m.node_tree; b = next((x for x in t.nodes if x.type == 'BSDF_PRINCIPLED'), None)
+                if not b: continue
+                n, l = t.nodes.new, t.links.new; I = b.inputs
+                def mth(op, a, c=0.0, e=0.0):
+                    x = n('ShaderNodeMath'); x.operation = op; x.use_clamp = op in ('MULTIPLY', 'ADD') and False
+                    for i, v in enumerate((a, c, e)): l(v, x.inputs[i]) if hasattr(v, 'links') else setattr(x.inputs[i], 'default_value', v)
+                    return x.outputs[0]
+                def ramp(v, lo, hi): x = n('ShaderNodeMapRange'); l(v, x.inputs[0]); x.inputs[1].default_value, x.inputs[2].default_value = lo, hi; return x.outputs[0]
+                def mix(f, a, c, kind='RGBA'):
+                    x = n('ShaderNodeMix'); x.data_type = kind; i, j, k = (6, 7, 2) if kind == 'RGBA' else (2, 3, 0); l(f, x.inputs[0]) if hasattr(f, 'links') else setattr(x.inputs[0], 'default_value', f)
+                    for v, q in ((a, i), (c, j)): l(v, x.inputs[q]) if hasattr(v, 'links') else setattr(x.inputs[q], 'default_value', (*v, 1) if kind == 'RGBA' else v)
+                    return x.outputs[k]
+                val = lambda s_: I[s_].links[0].from_socket if I[s_].links else (tuple(I[s_].default_value)[:3] if s_ == 'Base Color' else I[s_].default_value); geo = n('ShaderNodeNewGeometry'); co = n('ShaderNodeTexCoord').outputs['Object']; sh = n('ShaderNodeVectorMath'); l(co, sh.inputs[0]); sh.inputs[1].default_value = (seed * 1.7, seed * .9, seed * 2.3); co = sh.outputs[0]
+                def noise_(scale, detail=4, stretch=None, turn=0):
+                    v = co
+                    if stretch: q = n('ShaderNodeMapping'); q.inputs['Scale'].default_value, q.inputs['Rotation'].default_value = stretch, (turn * .7, turn * 1.3, turn); l(co, q.inputs[0]); v = q.outputs[0]
+                    x = n('ShaderNodeTexNoise'); x.inputs['Scale'].default_value, x.inputs['Detail'].default_value = scale, detail; l(v, x.inputs[0]); return x.outputs[0]
+                z = n('ShaderNodeSeparateXYZ'); l(geo.outputs['Normal'], z.inputs[0]); up = ramp(z.outputs[2], .15, .95); ao = n('ShaderNodeAmbientOcclusion'); ao.samples, ao.inputs['Distance'].default_value = 3, near; pit = ramp(ao.outputs['AO'], .92, .45); big = noise_(26, 6); mid = noise_(140, 5); fine = noise_(900, 3); col, ro, me = val('Base Color'), val('Roughness'), val('Metallic')
+                # worn edges: where a rounded copy of the surface disagrees with the real one
+                bv = n('ShaderNodeBevel'); bv.samples, bv.inputs['Radius'].default_value = 4, near * .28; dt = n('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'; l(bv.outputs[0], dt.inputs[0]); l(geo.outputs['Normal'], dt.inputs[1]); edge = mth('MULTIPLY', ramp(dt.outputs['Value'], .995, .90), mth('SUBTRACT', 1, pit)); worn = ramp(mth('ADD', mth('MULTIPLY', edge, .55 * chips + .12), mth('ADD', mth('MULTIPLY', mid, .55), mth('MULTIPLY', big, .30))), .66 - .10 * chips, .70 - .10 * chips); spot = ramp(mth('ADD', mth('MULTIPLY', noise_(330, 4), .7), mth('MULTIPLY', big, .3)), .745 - .07 * chips, .765 - .07 * chips); worn = mth('MAXIMUM', worn, spot); worn = mth('MULTIPLY', worn, 1.0 if chips else 0.0)
+                # scuffs: long thin lines, several ways
+                sc = [ramp(noise_(70, 2, (1, 34, 34), k * 1.1 + .3), .70 - .05 * scuffs, .73 - .05 * scuffs) for k in range(3)]; sc = mth('MULTIPLY', mth('MAXIMUM', mth('MAXIMUM', sc[0], sc[1]), sc[2]), ramp(big, .42, .60)); sc = mth('MULTIPLY', sc, min(1, scuffs * 1.6))
+                # dust: a film on what faces up, packed in what is hidden, and grains one by one
+                film_ = mth('MULTIPLY', mth('ADD', mth('MULTIPLY', up, mth('MULTIPLY', ramp(big, .30, .72), .55)), mth('MULTIPLY', pit, .8)), dust); film_ = mth('MULTIPLY', film_, ramp(fine, .25, .62)); vo = n('ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 900; l(co, vo.inputs[0]); pk = n('ShaderNodeSeparateColor'); l(vo.outputs['Color'], pk.inputs[0]); grain = mth('LESS_THAN', vo.outputs['Distance'], mth('MULTIPLY', ramp(pk.outputs[0], 1 - .16 * specks, 1), .55)); grain = mth('MULTIPLY', grain, mth('MULTIPLY', ramp(z.outputs[2], .0, .5), ramp(big, .38, .60)))
+                col = mix(worn, col, under); lum = mth('MULTIPLY', sc, .30); col = mix(lum, col, (.55, .53, .50)); stain = n('ShaderNodeHueSaturation'); l(col, stain.inputs['Color']); l(mth('ADD', .86, mth('MULTIPLY', mid, .28)), stain.inputs['Value']); l(mth('ADD', .80, mth('MULTIPLY', big, .30)), stain.inputs['Saturation']); col = mix(film_, stain.outputs[0], dirt); col = mix(mth('MULTIPLY', grain, .85), col, tuple(min(1, 1.5 * c) for c in dirt)); l(col, I['Base Color'])
+                r = mth('ADD', ro, mth('MULTIPLY', mth('SUBTRACT', mid, .5), .30)); r = mth('ADD', r, mth('MULTIPLY', mth('SUBTRACT', big, .5), .25)); r = mix(sc, r, .30, 'FLOAT'); r = mix(worn, r, .38 if metal else .7, 'FLOAT'); r = mix(mth('MAXIMUM', film_, grain), r, .95, 'FLOAT'); l(mth('MINIMUM', mth('MAXIMUM', r, .08), 1), I['Roughness'])
+                me = mix(worn, me, metal, 'FLOAT'); l(mix(mth('MAXIMUM', film_, grain), me, 0.0, 'FLOAT'), I['Metallic']); I['Diffuse Roughness'].default_value = soft
+                bp = n('ShaderNodeBump'); bp.inputs['Strength'].default_value, bp.inputs['Distance'].default_value = .6, .0002; hgt = mth('ADD', mth('MULTIPLY', fine, .55), mth('ADD', mth('MULTIPLY', grain, 1.5), mth('MULTIPLY', worn, -1.2))); hgt = mth('SUBTRACT', hgt, mth('MULTIPLY', sc, .5)); l(hgt, bp.inputs['Height'])
+                if I['Normal'].links: l(I['Normal'].links[0].from_socket, bp.inputs['Normal'])
+                l(bp.outputs[0], I['Normal'])
+
+    def window(self, at, facing, size=(1.0, 1.2), power=60, color=(.86, .93, 1), panes=(2, 3), bar=.03):
+        """A real window at a real distance: brighter near it than far from it, shadows sharp at the foot of a thing and soft at their end, and its bars in every reflection. at: its middle. facing: a point it looks at.
+        A photographed room alone (`sky`) lights everything evenly from very far away; turn it down to about a quarter and let this do the work."""
+        g = self.group('window', at); q = (Vector(facing) - Vector(at)).to_track_quat('-Z', 'Y'); g.rotation_mode = 'QUATERNION'; g.rotation_quaternion = q; nx, ny = panes; w, h = (size[0] - bar * (nx + 1)) / nx, (size[1] - bar * (ny + 1)) / ny
+        for i in range(nx):
+            for j in range(ny): d = bpy.data.lights.new('pane', 'AREA'); d.shape, d.size, d.size_y = 'RECTANGLE', w, h; k = .75 + .5 * j / max(1, ny - 1); d.energy = power * k / (nx * ny); d.color = tuple(c * (1 if c > .9 else .97 + .03 * k) for c in color); o = self.add(bpy.data.objects.new('pane', d), g); o.location = (-size[0] / 2 + bar + w / 2 + i * (w + bar), -size[1] / 2 + bar + h / 2 + j * (h + bar), 0); o.visible_camera = False
+        return g
+
     def paint(self, color, rough=.6, metal=0.0, glow=None, name='paint'):
         m = bpy.data.materials.new(name)
         m.use_nodes = True
@@ -279,7 +338,7 @@ class Film:
         from mathutils.bvhtree import BVHTree
         bpy.context.view_layer.update(); V, F, k = [], [], 0
         for o in self.scene.objects:
-            if o.type != 'MESH' or not o.data.polygons or o.hide_render: continue
+            if o.type != 'MESH' or not o.data.polygons or o.get('skip') or (o.hide_render and not o.get('feel')): continue
             m, n = o.data, len(o.data.vertices); m.calc_loop_triangles(); v = np.empty(n * 3); m.vertices.foreach_get('co', v); t = np.empty(len(m.loop_triangles) * 3, int); m.loop_triangles.foreach_get('vertices', t); M = np.array(o.matrix_world); V.append(v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]); F.append(t.reshape(-1, 3) + k); k += n
         self.resting = BVHTree.FromPolygons(np.vstack(V).tolist(), np.vstack(F).tolist())
 
@@ -295,18 +354,23 @@ class Film:
     def drop(self, things, onto, seconds=3.0, bounce=.12, grip=.7, loose=()):
         """Lets things fall, knock into each other and come to rest where physics puts them (cached). Place them above the table, apart, turned any way; `onto` is what they land on. Never set small things down by hand:
         most would be standing on an edge or passing through a neighbour, and that is the first thing people see (user, 2026-12-24)."""
-        K = 25; key = os.path.join(CACHE, 'drop', hash_of(*[self._points(o)[::7] for o in [*things, *onto]], seconds, bounce, grip) + '.npy')  # (the solver likes things a metre wide: everything is sized up and gravity with it)
+        K = 25; key = os.path.join(CACHE, 'drop', hash_of(*[self._points(o)[::7] for o in [*things, *onto]], seconds, bounce, grip, 'outer 140') + '.npy')  # (the solver likes things a metre wide: everything is sized up and gravity with it)
         if not os.path.exists(key):
-            sc = self.scene; keep = sc.gravity.copy(), sc.frame_start, sc.frame_end; bpy.ops.rigidbody.world_add() if not sc.rigidbody_world else None; w = sc.rigidbody_world; w.collection = bpy.data.collections.new('falling'); w.substeps_per_frame, w.solver_iterations = 24, 60; rate = 60; end = int(seconds * rate) + 1
-            sc.gravity = (0, 0, -9.81 * K); fps = sc.render.fps; sc.render.fps = rate; sc.frame_start, sc.frame_end = 1, end; w.point_cache.frame_start, w.point_cache.frame_end = 1, end; twins = []
+            sc = bpy.data.scenes.new('falling')  # (a scene of its own, so nothing else is worked out again at every tick)
+            with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]): bpy.ops.rigidbody.world_add()
+            w = sc.rigidbody_world; w.collection = bpy.data.collections.new('falling'); w.substeps_per_frame, w.solver_iterations = 14, 40; rate = 60; end = int(seconds * rate) + 1; sc.gravity = (0, 0, -9.81 * K); sc.render.fps = rate; sc.frame_start, sc.frame_end = 1, end; w.point_cache.frame_start, w.point_cache.frame_end = 1, end; twins = []
             for o, moving in [(o, True) for o in things] + [(o, False) for o in onto]:
-                V = self._points(o); c = V.mean(0) if moving else np.zeros(3); m = bpy.data.meshes.new('twin'); o.data.calc_loop_triangles(); m.from_pydata(((V - c) * K).tolist(), [], [tuple(t.vertices) for t in o.data.loop_triangles]); t = bpy.data.objects.new('twin', m); t.location = c * K; sc.collection.objects.link(t); w.collection.objects.link(t); r = t.rigid_body; r.type, r.collision_shape = ('ACTIVE', 'CONVEX_HULL') if moving else ('PASSIVE', 'MESH'); r.friction, r.restitution, r.use_margin, r.collision_margin = grip, bounce, True, .0
+                V = self._points(o); c = V.mean(0) if moving else np.zeros(3); m = bpy.data.meshes.new('twin')
+                if moving:  # its outermost points only: that is all it can ever rest on, and it falls a hundred times faster
+                    k = np.arange(140) + .5; ph, th = np.arccos(1 - 2 * k / 140), np.pi * (1 + 5 ** .5) * k; Q = np.c_[np.cos(th) * np.sin(ph), np.sin(th) * np.sin(ph), np.cos(ph)]; _, sv, ax = np.linalg.svd(V[::max(1, len(V) // 3000)] - c, full_matrices=False); W = V[np.unique(((V - c) @ ax.T / np.maximum(sv, 1e-6 * sv[0]) @ Q.T).argmax(0))]; from scipy.spatial import ConvexHull; m.from_pydata(((W - c) * K).tolist(), [], ConvexHull(W, qhull_options='QJ').simplices.tolist())
+                else: o.data.calc_loop_triangles(); m.from_pydata((V * K).tolist(), [], [tuple(t.vertices) for t in o.data.loop_triangles])
+                t = bpy.data.objects.new('twin', m); t.location = c * K; sc.collection.objects.link(t); w.collection.objects.link(t); r = t.rigid_body; r.type, r.collision_shape = ('ACTIVE', 'CONVEX_HULL') if moving else ('PASSIVE', 'MESH'); r.friction, r.restitution, r.use_margin, r.collision_margin = grip, bounce, True, .0
                 if moving: r.mass, r.linear_damping, r.angular_damping = .05, .12, .35; twins.append((t, c))
             for f in range(1, end + 1): sc.frame_set(f)
-            D = bpy.context.evaluated_depsgraph_get(); out = []
+            D = sc.view_layers[0].depsgraph; out = []
             for t, c in twins: M = np.array(t.evaluated_get(D).matrix_world); R = M[:3, :3]; T = np.eye(4); T[:3, :3] = R; T[:3, 3] = M[:3, 3] / K - R @ c; out.append(T)
             for t in list(w.collection.objects): bpy.data.objects.remove(t)
-            bpy.ops.rigidbody.world_remove(); sc.gravity, sc.frame_start, sc.frame_end = keep; sc.render.fps = fps; os.makedirs(os.path.dirname(key), exist_ok=True); np.save(key, np.array(out)); sc.frame_set(1)
+            bpy.data.scenes.remove(sc); os.makedirs(os.path.dirname(key), exist_ok=True); np.save(key, np.array(out))
         for o, T in zip(things, np.load(key)): o.matrix_world = Matrix(T.tolist()) @ (o.matrix_basis if not o.parent else o.matrix_world)
         bpy.context.view_layer.update(); return [o for o in things if self._points(o)[:, 2].min() > min(self._points(x)[:, 2].min() for x in onto) - .01]
 
@@ -317,9 +381,10 @@ class Film:
         for o in [*things, *onto]: o.data.calc_loop_triangles(); w = self._points(o); f = [tuple(t.vertices) for t in o.data.loop_triangles]; c = w.mean(0); T.append((o, w, BVHTree.FromPolygons(w.tolist(), f), BVHTree.FromPolygons((c + (w - c) * .97).tolist(), f)))
         for i, (o, w, b, inner) in enumerate(T[:len(things)]):
             for j, (q, v, c, _) in enumerate(T[i + 1:], i + 1):  # (touching isn't passing through: the thing is drawn in by 3% first)
+                if (v.min(0) > w.max(0)).any() or (v.max(0) < w.min(0)).any(): continue
                 n = len(inner.overlap(T[j][3] if j < len(things) else c))
                 if n: bad.append((o.name, 'passes through', q.name, n))
-            low = w[w[:, 2] < w[:, 2].min() + .0012]; near = [p for p in w[::max(1, len(w) // 400)] if any((lambda h: h[3] is not None and h[3] < .0012)(c.find_nearest(Vector(p))) for _, _, c, _ in T if c is not b)]
+            low = w[w[:, 2] < w[:, 2].min() + .0012]; look = np.r_[w[::max(1, len(w) // 400)], w[np.argsort(w[:, 2])[:120]]]; lo, hi = w.min(0) - .002, w.max(0) + .002; by = [c for _, v, c, _ in T if c is not b and (v.min(0) < hi).all() and (v.max(0) > lo).all()]; near = [p for p in look if any(c.find_nearest(Vector(p), .0012)[0] is not None for c in by)]
             touch = np.array(near) if near else np.empty((0, 3)); mid = w.mean(0)
             if not len(touch): bad.append((o.name, 'floats', '', 0)); continue
             a = np.sort(np.arctan2(*(touch - mid)[:, :2].T)); gap = np.max(np.diff(np.r_[a, a[0] + 2 * np.pi])) if len(a) > 1 else 7
@@ -327,17 +392,18 @@ class Film:
         if say: print(f'physics: {len(things)} things, {len(bad)} wrong', *bad[:12], flush=True)
         return bad
 
-    def settle(self, o, frames=45, on=(), **cloth):
+    def settle(self, o, frames=45, on=(), hold=(), **cloth):
         """Lets a mesh fall as cloth onto the things in `on`, then keeps it as it landed (cached: the fall takes a minute, the second time none). cloth: Blender's cloth settings, to change how it hangs."""
         n = len(o.data.vertices); P = np.empty(n * 3, np.float32); o.data.vertices.foreach_get('co', P); Q = []
         for x in on: q = np.empty(len(x.data.vertices) * 3, np.float32); x.data.vertices.foreach_get('co', q); Q.append(hash_of(q, np.array(x.matrix_world)))
-        key = os.path.join(CACHE, 'cloth', hash_of(P, np.array(o.matrix_world), frames, sorted(cloth.items()), Q) + '.npy')
+        key = os.path.join(CACHE, 'cloth', hash_of(P, np.array(o.matrix_world), frames, sorted(cloth.items()), Q, list(hold)) + '.npy')
         if not os.path.exists(key):
             hits = [(x, x.modifiers.new('hit', 'COLLISION')) for x in on]; m = o.modifiers.new('cloth', 'CLOTH'); s, c = m.settings, m.collision_settings
             for x, _ in hits: x.collision.thickness_outer, x.collision.cloth_friction = .0006, 12
             s.quality, s.mass, s.tension_stiffness, s.compression_stiffness, s.shear_stiffness, s.bending_stiffness, s.air_damping = 9, .22, 18, 18, 6, .35, 2
             c.use_self_collision, c.self_distance_min, c.distance_min, c.collision_quality = True, .0016, .0012, 3
             for k, v in cloth.items(): setattr(s, k, v)
+            if len(hold): vg = o.vertex_groups.new(name='hold'); vg.add([int(i) for i in hold], 1.0, 'REPLACE'); s.vertex_group_mass = 'hold'
             m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
             for f in range(1, frames + 1): self.scene.frame_set(f)
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; e.vertices.foreach_get('co', P); os.makedirs(os.path.dirname(key), exist_ok=True); np.save(key, P); o.modifiers.remove(m); [x.modifiers.remove(h) for x, h in hits]; self.scene.frame_set(1)

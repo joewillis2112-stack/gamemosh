@@ -7,6 +7,7 @@ python real/gather.py SUBJECT "words" ...            good photographs (25,000, w
 python real/gather.py SUBJECT "mug,table" --snap     ordinary snapshots (149,500), the better guide to "real"; LABELS prints what can be asked for
 python real/gather.py ALL                            fetch every subject again on a new machine (subjects.json); then look at .cache/real/SUBJECT.jpg
 python real/measure.py picture.jpg --of table,room   where a picture sits among them; ! marks what few real pictures do
+python film/patch.py film/films/x.py 950,555,1290,800     one corner of a finished picture again, in under a minute
 python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the camera step alone, in seconds, without rendering again
 ```
 (Python: `.cache/film/venv/bin/python`.) A photographic still is a film with `film.photo(samples=170, ev=, iso=, warm=, black=, colour=)`; copy `film/films/breakfast.py`. 1500x1000 takes about five minutes; a look at `--size 60 --samples 24` takes 45 s.
@@ -15,8 +16,17 @@ python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the came
 
 1. **"Tape measurer makes it obvious ... everything else about it looks not quite like one."** I had shown its back: no button, no steel hook. Things everybody owns are judged hardest. `python film/turn.py ID` shows a scanned thing from eight sides; pick the one a child would draw.
 2. **"1 wood curl is defying physics ... others also are merging into each other."** 19 of 22 would have fallen over. Nothing small is ever set down by hand: `film.drop(things, onto)` lets it fall, `film.physical(things, onto)` must print `0 wrong`.
-3. **"If that wasnt taken on an at least $10,000 camera with studio lighting (which that scene never would be) then the quality and lighting are obvious giveaways."** The camera and light must be the ones that would really have been there. A shed gets a pocket camera and its flash: `film.photo(camera='compact')` (or `phone`, `old`), `film.flash(2.2)`, the room dimmed to about a quarter, `lens=28..32`, `fstop=14` (a small sensor has nearly everything in focus), held by someone standing up. Keep `slr` for places where someone would bring one.
+3. **"If that wasnt taken on an at least $10,000 camera with studio lighting (which that scene never would be) then the quality and lighting are obvious giveaways."** I first took this to mean "use a bad camera". It doesn't: "the goal is not at all to turn it into something crappy". The light must be one that could be there, near enough to be brighter on one side, and strong enough to throw shadows: `film.window()` at arm's length, the photographed room (`sky`) turned down to about .4. `film.flash()` and `camera='phone' | 'compact' | 'old'` are there for when the picture is meant to be a snapshot.
 4. **"Absolutely 0 grain to it ... every other image contains some."** It had been added at full size and lost in shrinking. Always give `width=`, the size it will be seen at. The grain measurement had called it fine because it counted the wood's texture; it now looks only at the calmest patches.
+
+## The big three (user, after seeing it redone): lighting, shadows, surfaces
+
+"A lot of stuff had a plasticy look." Put crops of ours beside crops of real things and it's plain why: a real surface is never one even gradient. It is chips, scuffs, dust in the corners and specks that catch the light.
+
+- **Surfaces:** `film.weather(things, dust=, specks=, scuffs=, chips=, under=, metal=)` goes over whatever a scanned thing already has. Use it on everything; scans arrive clean. Old painted metal: chips .75, metal 1. Plastic that has been in a pocket: scuffs .8, chips .35.
+- **Relief:** `film.slab(id, size, deep=.0055)` cuts the cracks in for real, so they hold shadow. A bump map only paints them.
+- **Light and shadow:** one window, close (about 1.3 m), about eight times stronger than the room. Shadows are then sharp at a thing's foot and soft at their end, and one side of the table is brighter than the other. A photographed room by itself lights everything evenly from far away, and nothing sits.
+- **Soft things obey too:** a scanned strap or cord is frozen in mid-air. Cut it off and lay your own: cloth through `film.settle(..., hold=[...])`, a strap as a loop resting on its edge (`webbing()` in `films/bench.py`), tried in thirty positions against `film.physical()` until one was clear.
 
 ## What makes it real, most important first
 
