@@ -771,6 +771,9 @@ A working log for this repo. It records common themes, what has been learned, mi
 - [Studio] **I can't hear, so I measure three ways:** a spectrogram for what is where; loudness with everything under 300 Hz removed, which is what a phone plays (it showed hoofbeats buried and a dread tone that would have been silent); and a speech recogniser that writes down each spoken line.
 - [Studio] **Check a tool's timings against the sound itself.** The speech engine reported every sound 75 ms late, and gave stressed vowels' time to the stress mark; its half-size model returned broken sound for one line in eighteen. The listener then caught "sensible" turning into "fenceable", and testing one step at a time showed it was my own 4-bit roughening, not the voice. Printing loudness above the sounds, one character per 20 ms, showed all of it at a glance.
 
+- [Studio] **A weak close-up is missing detail, not missing light (user on Regret, 2026-12-24: "The close up definitely was lacking").** The same frame with 16 times the samples (160 against 10, 122 s against 33 s) looks nearly identical. What a real eye has and this doesn't: lid creases, a wet line along the lower lid, visible iris fibres, a reflection of the surroundings, pores under the hair. Close-ups need scanned or sculpted skin; more rendering time buys nothing.
+- [Studio] **YouTube from this container (tested 2026-12-24):** search, titles, lengths and thumbnails work (`yt-dlp --flat-playlist "ytsearch6:..."`); transcripts are refused (IpBlocked, "confirm you're not a bot"). Don't try to get round it. It needs the user's own computer or a pasted transcript. Blender's manual and studio.blender.org open fine here.
+
 ## 5. Ways to work that held up
 
 **Research pipeline**

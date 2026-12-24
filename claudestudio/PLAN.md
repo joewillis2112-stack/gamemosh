@@ -14,7 +14,7 @@
 |---|---|---|
 | 1 | A 2-bit game, playable start to finish on a phone | *The Long Dusk*, 2026-12-22 (`pixel/`) |
 | 2 | A realistic film shot with sound | *The Long Dusk*, wagon camp, 5 s, 2026-12-22 (`film/films/long_dusk.mp4`) |
-| 3 | A film with a living thing in it (a person or an animal) that moves believably. The hardest one: hair, skin, gait | *Regret*, a mule, 12.5 s with its own sound, 2026-12-24 (`film/films/regret.mp4`). Waiting on the user's verdict |
+| 3 | A film with a living thing in it (a person or an animal) that moves believably. The hardest one: hair, skin, gait | *Regret*, a mule, 12.5 s with its own sound, 2026-12-24 (`film/films/regret.mp4`). User, same day: "The close up definitely was lacking but for a game thats supposed to look realistic its a good start." Asked next whether "realistic realistic" is possible |
 | 4 | A small 3D game with high-end looks: one place, scanned assets, light baked in Blender, 60 fps on a PC and 30 on a phone | *The Long Dusk: First Watch*, 2026-12-22 (`world/`). Done: the user measured 60 fps on an iPhone (picture 60%) on 2026-12-22, "more than a good enough test". A PC is still unmeasured |
 | 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | Made 2026-12-23: both games' screens rebuilt (`ui/README.md`). User: both have personality now, *The Long Dusk* (2-bit) is "a much better example", First Watch "a little exaggerated"; toned down the same day |
 | 6 | Another Claude, given only the `claude-studio` skill and one sentence, makes a film and a game that pass, with no help | not started |
