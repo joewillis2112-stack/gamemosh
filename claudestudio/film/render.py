@@ -6,7 +6,7 @@
   --out dir         default: build/film/<name>
 Prints the time each frame took. film/cut.sh turns the frames into a video."""
 import argparse, importlib.util, os, sys, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'films')]  # (a film can use another film's set)
 import bpy
 import studio
 

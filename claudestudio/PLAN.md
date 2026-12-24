@@ -19,6 +19,8 @@
 | 5 | A designed piece: a poster or a full game UI set, with type and layout a designer would sign | Made 2026-12-23: both games' screens rebuilt (`ui/README.md`). User: both have personality now, *The Long Dusk* (2-bit) is "a much better example", First Watch "a little exaggerated"; toned down the same day |
 | 6 | Another Claude, given only the `claude-studio` skill and one sentence, makes a film and a game that pass, with no help | not started |
 
+**After row 3 (user, 2026-12-24):** "life needs sound as well, and eventually intelligent life will need to speak in them." So: anything alive gets its own sounds from the first version (breath, feet, voice), and a voice kit comes next (free speech, run here; mouths that move with the words) before any film with a person in it.
+
 **Scored every time** (`BENCH.md`): tokens written, rendering speed, and what still looks wrong. Each piece beats the last of its kind on at least one.
 
 **Rules that keep this from looping again** (RESEARCH.md §2 #17 and #21):

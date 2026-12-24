@@ -4,7 +4,7 @@
 export const DUSK = 78, FALL = 44, LIFT = 330, END = 348, NIGHT = DUSK + FALL; // seconds: an evening to find your feet in; then the Dark starts, takes this long to come, lifts, is gone
 export const STARE = .55; // seconds of holding one in the middle of your view before it goes
 export const CARRY = 4, FUEL_MAX = 100, REACH = { stick: 1.05, fire: 2.3, wagon: 1.7, grave: 2.2 };
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, turnTo = (a, b) => { const d = (b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI; return d; };
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, turnTo = (a, b) => { const T = Math.PI * 2, d = (b - a) % T; return d > Math.PI ? d - T : d < -Math.PI ? d + T : d; } /* (however many times you've turned round: user, 2026-12-24) */;
 
 export function newNight({ fire, wagon, rand = Math.random }) {
   const rnd = (a, b) => a + rand() * (b - a), a = wagon[2] * Math.PI / 180, wx = (l, m) => [wagon[0] + l * Math.cos(a) - m * Math.sin(a), wagon[1] + l * Math.sin(a) + m * Math.cos(a)];

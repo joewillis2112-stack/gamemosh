@@ -421,8 +421,9 @@ class Film:
 
     # -- camera
 
-    def camera(self, keys, lens=35, fstop=2.8, focus=None, shake=0.0):
-        """keys: [(seconds, position, look at)], eased between. focus: a point in sharp focus. shake: metres of hand sway."""
+    def camera(self, keys, lens=35, fstop=2.8, focus=None, shake=0.0, cut=None):
+        """keys: [(seconds, position, look at)], eased between. focus: a point in sharp focus. shake: metres of hand sway.
+        cut: the second this camera takes over; call once a shot."""
         d = bpy.data.cameras.new('camera')
         d.lens, d.sensor_width = lens, 36
         d.clip_end = 20000
@@ -432,6 +433,9 @@ class Film:
         o = self.add(bpy.data.objects.new('camera', d))
         o.rotation_mode = 'QUATERNION'
         self.scene.camera = o
+        if cut is not None:
+            if not hasattr(self, 'cuts'): self.cuts = []; bpy.app.handlers.frame_change_post.append(lambda sc, dg=None: setattr(sc, 'camera', [c for t, c in self.cuts if t <= (sc.frame_current - 1) / self.fps + 1e-6][-1]))
+            self.cuts.append((cut, o))
         last = None
         for f in range(0, self.frames + 2):
             t = (f - 1) / self.fps
