@@ -45,4 +45,6 @@ Darkest tone about 16 of 255, not 0. Half of all pictures blow nothing out to wh
 3. Next: surfaces close up (cloth, skin, wet things, glass with water), each against its own photographs. The mule's eye again, as the test.
 4. Outdoors in daylight. 5. The same quality moving: hand-held camera, motion blur, grain that changes every frame. 6. A person.
 
+**Results.** Round 1 spoiled. Round 2 (the workbench, 2026-12-24): the user picked ours, first try, reason not given yet. The lineup was partly to blame: ours was the only arranged scene with a room behind it, the other five were close shots of one thing. Next time ours must share their framing, or the odd one out is found by its style, not by its realism.
+
 **Running the test:** six pictures, one ours, same size, same subject, all put through the same JPEG. Say nothing about the picture while making it, not in messages and not in the names of steps: the first test was spoiled that way. Pick snapshots for the other five, with their makers' names in the message.
