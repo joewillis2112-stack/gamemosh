@@ -25,7 +25,9 @@ python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the came
 
 - **Surfaces:** `film.weather(things, dust=, specks=, scuffs=, chips=, under=, metal=)` goes over whatever a scanned thing already has. Use it on everything; scans arrive clean. Old painted metal: chips .75, metal 1. Plastic that has been in a pocket: scuffs .8, chips .35.
 - **Relief:** `film.slab(id, size, deep=.0055)` cuts the cracks in for real, so they hold shadow. A bump map only paints them.
-- **Light and shadow:** one window, close (about 1.3 m), about eight times stronger than the room. Shadows are then sharp at a thing's foot and soft at their end, and one side of the table is brighter than the other. A photographed room by itself lights everything evenly from far away, and nothing sits.
+- **Light and shadow:** one window, close (about 1.4 m) and not too big (.5 x .75 m). Shadows are then sharp at a thing's foot and soft at their end, and one side of the table is brighter than the other. A photographed room by itself lights everything from far away, and nothing sits.
+- **One story.** "The light is coming from the right and the tool and bucket are lit as if its from the left. They actually have the shadows but are still lit up." A photographed room has lamps of its own; ours had one on the left, 30% of all its light, and it lit the side the window left dark. With any main light, the room only fills: `film.sky(..., cap=4)`, its background kept bright with `seen=`. `film.agree(at)` adds up the light on each side and says so when two lights disagree; the far side should get 5 to 15%.
+- **Judge light in clay.** `render.py ... --clay --size 50 --samples 16` draws everything plain grey in under 20 s. Paint and rust hide a wrong light; grey doesn't.
 - **Soft things obey too:** a scanned strap or cord is frozen in mid-air. Cut it off and lay your own: cloth through `film.settle(..., hold=[...])`, a strap as a loop resting on its edge (`webbing()` in `films/bench.py`), tried in thirty positions against `film.physical()` until one was clear.
 
 ## What makes it real, most important first

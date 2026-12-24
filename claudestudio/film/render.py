@@ -23,7 +23,7 @@ if sys.argv[1] == 'develop':  # python film/render.py develop raw.exr out.jpg ev
     develop_exr(sys.argv[2], sys.argv[3], **{k: float(v) if k != 'camera' else v for k, v in (x.split('=') for x in sys.argv[4:])}); sys.exit()
 a = argparse.ArgumentParser()
 a.add_argument('film'); a.add_argument('--still'); a.add_argument('--size', type=int, default=100); a.add_argument('--samples', type=int)
-a.add_argument('--frames'); a.add_argument('--out'); a.add_argument('--save'); a.add_argument('--again', action='store_true')
+a.add_argument('--frames'); a.add_argument('--out'); a.add_argument('--save'); a.add_argument('--again', action='store_true'); a.add_argument('--clay', action='store_true')
 a = a.parse_args()
 name = os.path.splitext(os.path.basename(a.film))[0]
 spec = importlib.util.spec_from_file_location(name, a.film)
@@ -33,6 +33,7 @@ film = studio.Film(name, **getattr(mod, 'FILM', {}))
 mod.build(film)
 s = film.scene
 if a.samples: s.cycles.samples = a.samples
+if a.clay: s.view_layers[0].material_override = film.paint((.18, .18, .18), .75)  # (as dark as things really are, or the table throws up light it never would) everything plain grey: only the light is left to look at. Do this before judging any scene's light by eye
 s.render.resolution_percentage = a.size
 out = os.path.abspath(a.out or os.path.join(os.path.dirname(__file__), '..', 'build', 'film', name))
 os.makedirs(out, exist_ok=True)

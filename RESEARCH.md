@@ -781,6 +781,7 @@ A working log for this repo. It records common themes, what has been learned, mi
 
 - [Studio] **The user's eye beat fourteen measurements (2026-12-24).** They named four faults in one look: a tape measure shown from its featureless side, curls standing and merging where physics wouldn't allow, light and quality no one would have had in a shed, and no grain. All four were real, and my grain number had passed the picture because it measured wood. A measurement that disagrees with a person's eye is the first thing to doubt.
 - [Studio] **Believable is not the same as bad (user, 2026-12-24):** "the goal is not at all to turn it into something crappy". I had answered "too good" with a cheap camera and a flash, which hid the problem. The real three were lighting, shadows and surfaces: one near window instead of light from everywhere, cracks that are really cut in, wear and dust on everything.
+- [Studio] **Two lights, two stories (user, 2026-12-24):** they saw shadows from one side and lit faces on the other. My fill light was a photograph of a room with its own lamp in it, brighter on exactly the wrong side by nearly four to one. Now capped, checked by numbers (`film.agree`) and looked at in grey clay before any colour.
 - [Studio] **Crops beside crops.** Sixteen small squares, mine above and real ones below, showed in one look what two days of whole pictures hadn't: my surfaces were single gradients.
 
 ## 5. Ways to work that held up

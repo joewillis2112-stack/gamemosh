@@ -83,8 +83,10 @@ class Film:
 
     # -- light
 
-    def sky(self, id, res='4k', strength=1.0, turn=0.0, seen=1.0, tint=(1, 1, 1)):
-        """A photographed sky that lights the scene. turn: degrees. seen: how bright the camera sees it, against its light."""
+    def sky(self, id, res='4k', strength=1.0, turn=0.0, seen=1.0, tint=(1, 1, 1), cap=0.0):
+        """A photographed sky that lights the scene. turn: degrees. seen: how bright the camera sees it, against its light.
+        cap: its own lamps and windows, held down to this many times its middle tone (4 is good), so it only fills. Always give it when something else (`window`, `sun`, `lamp`) is the main light: a photographed room has
+        lamps of its own, and they light the wrong side of things ("the shadows, but still lit up as if they are in the light", the user, 2026-12-24). `agree()` checks."""
         f = _files(id)['hdri']
         r = _size(f, res)
         path = _get(f[r]['hdr']['url'], os.path.join(CACHE, id, f'{id}_{r}.hdr'))
@@ -101,10 +103,35 @@ class Film:
         for b, k in ((light, strength), (view, strength * seen)):
             tn = n('ShaderNodeMix'); tn.data_type, tn.blend_type = 'RGBA', 'MULTIPLY'
             tn.inputs[0].default_value = 1
-            l(env.outputs[0], tn.inputs[6]); tn.inputs[7].default_value = (*tint, 1)
+            src = env.outputs[0]
+            if cap and b is light:
+                c = n('ShaderNodeMix'); c.data_type, c.blend_type = 'RGBA', 'DARKEN'; c.inputs[0].default_value = 1; l(src, c.inputs[6]); v = cap * self._room(env.image, turn, strength, cap)['middle']; c.inputs[7].default_value = (v, v, v, 1); src = c.outputs[2]
+            l(src, tn.inputs[6]); tn.inputs[7].default_value = (*tint, 1)
             l(tn.outputs[2], b.inputs[0]); b.inputs[1].default_value = k
+        self._sky = dict(image=env.image, turn=turn, strength=strength, cap=cap)
         l(ray.outputs['Is Camera Ray'], mix.inputs[0]); l(light.outputs[0], mix.inputs[1]); l(view.outputs[0], mix.inputs[2])
         l(mix.outputs[0], out.inputs[0])
+
+    def _room(self, image, turn, strength, cap=0.0):
+        """How much light a photographed sky puts on a surface facing each way."""
+        w, h = image.size; a = np.empty(w * h * 4, np.float32); image.pixels.foreach_get(a); k = max(1, h // 256); a = a.reshape(h, w, 4)[..., :3][:h // k * k, :w // k * k].reshape(h // k, k, w // k, k, 3).mean((1, 3)) @ [.2126, .7152, .0722]; H, W = a.shape; mid = float(np.median(a)); a = np.minimum(a, cap * mid) if cap else a
+        el = (np.arange(H) + .5) / H * np.pi - np.pi / 2; az = (.5 - (np.arange(W) + .5) / W) * 2 * np.pi - math.radians(turn); D = np.stack([np.cos(el)[:, None] * np.cos(az), np.cos(el)[:, None] * np.sin(az), np.repeat(np.sin(el)[:, None], W, 1)], 2); q = np.where(D[..., 2] > -.02, a * (np.cos(el) * np.pi / H * 2 * np.pi / W)[:, None], 0) * strength; self._sky = dict(image=image, turn=turn, strength=strength, cap=cap); return dict(middle=mid, falls=lambda n: float((q * np.maximum(D @ np.asarray(n, float), 0)).sum()))
+
+    def agree(self, at=(0, 0, 0), say=True):
+        """Do the lights tell one story? Adds up what reaches each side of a small thing at `at`, main lights and photographed room apart. The side away from the shadow must be the bright one. Returns True if it holds."""
+        bpy.context.view_layer.update(); S = dict(right=(1, 0, 0), left=(-1, 0, 0), front=(0, -1, 0), back=(0, 1, 0), top=(0, 0, 1)); key = dict.fromkeys(S, 0.0); way = np.zeros(3)
+        for o in self.scene.objects:
+            if o.type != 'LIGHT' or o.name.startswith('flash'): continue
+            M = np.array(o.matrix_world); d = o.data
+            if d.type == 'SUN': v, e = M[:3, 2], d.energy
+            else: r = M[:3, 3] - np.asarray(at, float); q = np.linalg.norm(r); v = r / q; e = d.energy / (math.pi * q * q) * (max(0.0, float(M[:3, 2] @ v)) if d.type == 'AREA' else .25)
+            way += v * e
+            for n, f in S.items(): key[n] += e * max(0.0, float(np.dot(v, f)))
+        k = getattr(self, '_sky', None); R = self._room(**k) if k else None; fill = {n: R['falls'](f) if R else 0.0 for n, f in S.items()}; full = {n: key[n] + fill[n] for n in S}; ok = True; sides = [n for n in S if n != 'top']
+        lit = max(sides, key=(key if np.linalg.norm(way) > 0 else fill).get); dark = dict(right='left', left='right', front='back', back='front')[lit]
+        if np.linalg.norm(way) > 0: ok = fill[dark] < 1.35 * max(fill[lit], 1e-6) and full[dark] < .4 * full[lit]
+        if say: print('light:', ' '.join(f'{n} {full[n]:.1f}' for n in S), f"| main light from the {lit}; the far side gets {100 * full[dark] / max(full[lit], 1e-6):.0f}% of it; the room alone puts {fill[dark] / max(fill[lit], 1e-6):.1f} times as much there", '| agrees' if ok else '| THE LIGHTS DISAGREE: cap the sky, or turn it', flush=True)
+        return ok
 
     def sun(self, elevation, heading, strength=3, color=(1, .9, .8), size=.5):
         d = bpy.data.lights.new('sun', 'SUN')
