@@ -21,6 +21,8 @@
 
 **After row 3 (user, 2026-12-24):** "life needs sound as well, and eventually intelligent life will need to speak in them." So: anything alive gets its own sounds from the first version (breath, feet, voice), and a voice kit comes next (free speech, run here; mouths that move with the words) before any film with a person in it. **Done 2026-12-24:** `voice/voice.py` (Kokoro, free, run here; the time of every sound; mouth shapes from it), first used by the three shopkeepers in the 2-bit game. Still missing: a face with a real mouth, which is the next living thing.
 
+**Real, not game-real (user, 2026-12-24):** "When it comes to actual realistic generation you are going to need many more research/build passes. You have to be able to understand what makes something realistic, you have to build galleries of references ... organizing and cataloging this trove of information into an efficient and effective library for you." And: no outside video or image model, and nothing that needs the PC ("i cant always be there", "I am trying to cut the need for an ai video model out"). The library is `real/`; its README lists the passes. Pass 1 done 2026-12-24.
+
 **Scored every time** (`BENCH.md`): tokens written, rendering speed, and what still looks wrong. Each piece beats the last of its kind on at least one.
 
 **Rules that keep this from looping again** (RESEARCH.md §2 #17 and #21):

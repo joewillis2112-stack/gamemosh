@@ -26,6 +26,8 @@ def build(film):
 
 Sound is made too: `--cut --sound "wind=.4 fire=.8 crickets=.3 rain=0 surf=0"`, or `--cut --sound film` when the film has its own cues.
 
+**Meant to pass for a photograph?** Start from `../real/README.md`: `film.photo()`, a real room as the light, `film.under(x, y)` to seat things, `film.settle(mesh, on=[...])` for cloth, `camera(..., roll=1)`.
+
 Several shots: call `film.camera(..., cut=6.2)` once each; `cut` is the second that camera takes over. A film can use another's set (`import long_dusk as L`, then `L.wagon(film)`).
 
 ## Something alive: `beast.py`

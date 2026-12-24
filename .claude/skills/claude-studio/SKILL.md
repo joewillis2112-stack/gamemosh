@@ -11,6 +11,7 @@ One command, run from the repo root: `node claudestudio/studio.mjs` (prints its 
 | Asked for | Use | Read first | Example to copy from |
 |---|---|---|---|
 | Realistic video, a still, a product or place shot | film kit | `claudestudio/film/README.md` | `claudestudio/film/films/long_dusk.py` |
+| A picture or shot meant to pass for a real photograph | film kit with `film.photo()`, checked against real photographs | `claudestudio/real/README.md` | `claudestudio/film/films/breakfast.py` |
 | 2-bit game, pixel art, a text or menu game | pixel console | `claudestudio/pixel/README.md` | `claudestudio/pixel/games/long_dusk/` |
 | 3D game, first person, high-end look, on a phone or PC | world kit | `claudestudio/world/README.md` | `claudestudio/world/games/long_dusk/` |
 | Someone who speaks, in any of these | voice kit: `studio.mjs say "..."`, `voices` | the top of `claudestudio/voice/voice.py` | the shopkeepers in `claudestudio/pixel/games/long_dusk/` |

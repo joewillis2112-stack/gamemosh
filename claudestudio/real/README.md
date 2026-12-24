@@ -1,0 +1,44 @@
+# Real
+
+How to make a picture people take for a photograph. The user's order (2026-12-24): research, build galleries, observe, edit, catalogue, over many passes. This page is the catalogue; read it before any picture meant to look real. **Every pass ends with a picture hidden among real ones for the user to find.**
+
+```
+python real/gather.py SUBJECT "words" ...            good photographs (25,000, with camera settings)      --phone: taken on phones
+python real/gather.py SUBJECT "mug,table" --snap     ordinary snapshots (149,500), the better guide to "real"; LABELS prints what can be asked for
+python real/gather.py ALL                            fetch every subject again on a new machine (subjects.json); then look at .cache/real/SUBJECT.jpg
+python real/measure.py picture.jpg --of table,room   where a picture sits among them; ! marks what few real pictures do
+python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the camera step alone, in seconds, without rendering again
+```
+(Python: `.cache/film/venv/bin/python`.) A photographic still is a film with `film.photo(samples=170, ev=, iso=, warm=, black=, colour=)`; copy `film/films/breakfast.py`. 1500x1000 takes about five minutes; a look at `--size 60 --samples 24` takes 45 s.
+
+## What makes it real, most important first
+
+| What the eye believes | How it goes wrong | How to do it here |
+|---|---|---|
+| **Light from a real room.** Every reflection and shadow comes from a place with windows, mess and corners | Lamps placed by hand, a painted sky, black nothing behind | An indoor HDRI (`film.sky('kiara_interior', '8k', turn=)`) lights the scene and stands out of focus behind it. Draw what the camera will see for six `turn`s before choosing: side light and a readable background |
+| **A camera took it.** Soft lens, grain, a little glare, darks that never reach black | Razor-clean, or a film look laid over the top | `develop.py`, in a camera's own order: lens, sensor, tone. Render to EXR and leave Blender's tone curve out |
+| **Things sit on things.** Weight, contact, a dark line underneath | Sunk 20 mm into the board; hovering | `film.under(x, y)` gives the height to set a thing on |
+| **Scanned objects, in the middle of use** | One perfect object, centred | Poly Haven at 4k. Cut some off with the frame, turn each its own way |
+| **Someone was here.** Crumbs in every size (few big, very many tiny) where the eating was, a cup's ring, wipe marks in the shine, scratches | An even sprinkle; clean surfaces | `crumbs()` and `used()` in `breakfast.py`: wear goes in the shine more than in the colour |
+| **Nothing is flat, round or straight.** A mug out of true by half a millimetre, glaze that ripples | Lathe-perfect, one roughness all over | Noise in the shape, the bump and the roughness, each at its own size |
+| **Cloth is bent, never squeezed** | Tight buckles all over, like crêpe | Start from a sheet that is only curved, let `film.settle()` drop it, bending stiffness about 4 |
+| **Sharpness varies.** One place crisp, the rest falling away | Even detail everywhere, or none (the mule's eye) | f/2 to f/2.8 indoors; keep the busiest detail at the focus |
+| **Held by a hand** | Dead level, dead centre | `roll=1` or so, subject off centre, camera at a sitting person's height |
+
+## What the numbers say (163 real pictures of tables, rooms and glass)
+
+Darkest tone about 16 of 255, not 0. Half of all pictures blow nothing out to white; nine in ten under 2.5%. Middling colour (saturation .2), loud in one small place. Grain about 1 level at 1280 wide. Sharpest edges 2 to 4 pixels wide. *Regret*'s eye close-up was more saturated and more even than every one of 227 pictures; its wide shots were short of fine detail. Inside the range proves nothing by itself; outside it is a reason to look.
+
+## Noticed in the pictures
+
+- Snapshots: one colour of light spills over everything (yellow bulbs, blue window), and nobody corrected it. Windows are pure white. Half the frame is something that wasn't the subject.
+- Used cups have a brown drip under the lip and a tide line inside. Old wood has chips and filled cracks that catch light. Pastry shines only where the glaze pooled.
+- White china isn't white: six pieces sampled ran from about 90 to 200 of 255, tinted by the room, with only the highlight near 255. Its highlight has the window's shape. (My first mug came out at 243 and looked rendered; `room=` in `develop.py` fixed it.)
+- Glass is drawn by its dark edges, not its shine. Water climbs where it meets the glass.
+- One "real" kitchen among Google's snapshots carries a rendering program's watermark. People already take good renders for photographs.
+
+## Passes
+
+1. **Still life indoors** (2026-12-24): gallery of 15 subjects, measuring, the camera step, `film/films/breakfast.jpg`. Known weak: the cloth has no weave you can see and one odd knot, the knife is too simple, the table's grain is soft close up.
+2. Next: surfaces close up (cloth, skin, wet things, glass with water), each against its own photographs. The mule's eye again, as the test.
+3. Outdoors in daylight. 4. The same quality moving: hand-held camera, motion blur, grain that changes every frame. 5. A person.

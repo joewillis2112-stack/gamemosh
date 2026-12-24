@@ -1,0 +1,17 @@
+{
+"table": {"searches": [["table cup window", 9, ""], ["coffee table wood", 9, ""], ["breakfast table", 9, ""]], "avoid": ["text", "screen", "laptop", "person"], "drop": [6, 24]},
+"room": {"searches": [["room window sofa", 9, ""], ["kitchen counter", 9, ""], ["desk lamp room", 9, ""], ["living room", 9, ""], ["bedroom window", 9, ""], ["kitchen", 9, ""]], "avoid": ["text", "person", "screen", "logo"], "drop": []},
+"phone": {"searches": [["table", 8, "phone"], ["room", 8, "phone"], ["kitchen", 8, "phone"], ["street", 8, "phone"]], "avoid": ["text", "logo"], "drop": []},
+"horse": {"searches": [["horse head", 8, ""], ["horse field", 8, ""]], "avoid": ["carousel", "statue", "text"], "drop": []},
+"eye": {"searches": [["eye close", 7, ""], ["animal eye", 7, ""], ["eyelash", 7, ""]], "avoid": ["text", "drawing"], "drop": []},
+"face": {"searches": [["portrait man face", 7, ""], ["portrait woman face", 7, ""], ["wrinkle face", 7, ""]], "avoid": ["statue", "mask", "drawing", "text"], "drop": []},
+"hands": {"searches": [["hands holding", 7, ""], ["hand close skin", 7, ""]], "avoid": ["text"], "drop": []},
+"street": {"searches": [["wet street night", 7, ""], ["street rain", 7, ""], ["alley", 7, ""]], "avoid": ["text"], "drop": []},
+"ground": {"searches": [["forest path", 7, ""], ["dirt road grass", 7, ""], ["gravel", 7, ""]], "avoid": ["text"], "drop": []},
+"metal": {"searches": [["rust metal", 7, ""], ["steel kitchen", 7, ""], ["old tool", 7, ""]], "avoid": ["text"], "drop": []},
+"cloth": {"searches": [["fabric", 7, ""], ["linen blanket", 7, ""], ["wool", 7, ""]], "avoid": ["text"], "drop": []},
+"glass": {"searches": [["glass water table", 7, ""], ["bottle window", 7, ""]], "avoid": ["text"], "drop": []},
+"fire": {"searches": [["campfire", 7, ""], ["candle table", 7, ""]], "avoid": ["text"], "drop": []},
+"snap_table": {"searches": [["mug,table", 9, "snap"], ["coffee cup,saucer", 9, "snap"], ["croissant", 9, "snap"], ["kitchen & dining room table,plate", 9, "snap"]], "avoid": ["person", "man", "woman", "girl", "boy"], "drop": []},
+"snap_room": {"searches": [["couch,window", 9, "snap"], ["kitchen appliance,countertop", 9, "snap"], ["bed,window", 9, "snap"], ["desk,chair", 9, "snap"]], "avoid": ["person", "man", "woman", "girl", "boy"], "drop": [18, 25]}
+}

@@ -10,6 +10,17 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path
 import bpy
 import studio
 
+def develop_exr(exr, out, **camera):
+    import numpy as np
+    from PIL import Image
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'real'))
+    import develop
+    i = bpy.data.images.load(exr); i.colorspace_settings.name = 'Non-Color'; w, h = i.size; a = np.empty(w * h * 4, np.float32); i.pixels.foreach_get(a); bpy.data.images.remove(i); a = a.reshape(h, w, 4)[::-1, :, :3]
+    Image.fromarray(develop.develop(a, **camera)).save(out, quality=95, subsampling=0)
+
+
+if sys.argv[1] == 'develop':  # python film/render.py develop raw.exr out.jpg ev=.3 iso=800
+    develop_exr(sys.argv[2], sys.argv[3], **{k: float(v) for k, v in (x.split('=') for x in sys.argv[4:])}); sys.exit()
 a = argparse.ArgumentParser()
 a.add_argument('film'); a.add_argument('--still'); a.add_argument('--size', type=int, default=100); a.add_argument('--samples', type=int)
 a.add_argument('--frames'); a.add_argument('--out'); a.add_argument('--save'); a.add_argument('--again', action='store_true')
@@ -36,6 +47,12 @@ for f in frames:
     if kind == 'frame' and os.path.exists(path) and not a.again: continue
     t = time.time()
     s.frame_set(f)
+    if getattr(film, 'camera_faults', None) is not None:  # a photograph: keep the raw light beside it, so the camera's settings can be tried again without rendering (real/develop.py)
+        s.render.filepath = path[:-4] + '.exr'
+        bpy.ops.render.render(write_still=True)
+        develop_exr(path[:-4] + '.exr', path[:-4] + '.jpg', **film.camera_faults)
+        print(f"{kind} {f}: {time.time() - t:.1f}s  {path[:-4]}.jpg", flush=True)
+        continue
     s.render.filepath = path + '.part.png'
     bpy.ops.render.render(write_still=True)
     os.replace(path + '.part.png', path)

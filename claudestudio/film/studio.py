@@ -7,7 +7,8 @@ downloaded on first use into .cache/film/assets.
 import json, math, os, random, urllib.request
 import bpy                                                              # first: the others live inside it
 import addon_utils, bmesh
-from mathutils import Matrix, Vector, noise
+from mathutils import Matrix, Quaternion, Vector, noise
+import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 CACHE = os.path.join(ROOT, '.cache', 'film', 'assets')
@@ -40,6 +41,9 @@ def _size(options, res):
     return min(options, key=lambda k: abs(int(k[:-1]) - want))
 
 
+def hash_of(*things): import hashlib; return hashlib.sha1(b'|'.join(np.round(t, 5).tobytes() if isinstance(t, np.ndarray) else repr(t).encode() for t in things)).hexdigest()[:16]
+
+
 # ---- the film --------------------------------------------------------------------------------
 
 class Film:
@@ -66,6 +70,16 @@ class Film:
         c.use_animated_seed = True
         s.view_settings.view_transform, s.view_settings.exposure = 'AgX', exposure
         s.world = bpy.data.worlds.new('World')
+
+    def photo(self, samples=300, **camera):
+        """For one still meant to pass as a photograph (see ../real/README.md): light kept honest, then a camera's own faults. camera: what develop() takes (ev, iso, warm, ...)."""
+        c = self.scene.cycles
+        c.samples, c.adaptive_threshold, c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces = samples, .012, 14, 6, 6, 12
+        c.sample_clamp_indirect, c.caustics_reflective, c.caustics_refractive, c.blur_glossy = 20, True, True, .3
+        c.denoising_prefilter, c.denoising_input_passes, c.filter_width = 'ACCURATE', 'RGB_ALBEDO_NORMAL', 1.2
+        self.camera_faults = camera
+        i = self.scene.render.image_settings
+        i.file_format, i.color_depth = 'OPEN_EXR', '16'
 
     # -- light
 
@@ -256,6 +270,28 @@ class Film:
         if glow: b.inputs['Emission Color'].default_value, b.inputs['Emission Strength'].default_value = (*glow[0], 1), glow[1]
         return m
 
+    def under(self, x, y, top=3.0):
+        """How high the first thing below (x, y) is: set things on it, not in it."""
+        hit, at, *_ = self.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((x, y, top)), Vector((0, 0, -1)))
+        return at.z if hit else 0.0
+
+    def settle(self, o, frames=45, on=(), **cloth):
+        """Lets a mesh fall as cloth onto the things in `on`, then keeps it as it landed (cached: the fall takes a minute, the second time none). cloth: Blender's cloth settings, to change how it hangs."""
+        n = len(o.data.vertices); P = np.empty(n * 3, np.float32); o.data.vertices.foreach_get('co', P); Q = []
+        for x in on: q = np.empty(len(x.data.vertices) * 3, np.float32); x.data.vertices.foreach_get('co', q); Q.append(hash_of(q, np.array(x.matrix_world)))
+        key = os.path.join(CACHE, 'cloth', hash_of(P, np.array(o.matrix_world), frames, sorted(cloth.items()), Q) + '.npy')
+        if not os.path.exists(key):
+            hits = [(x, x.modifiers.new('hit', 'COLLISION')) for x in on]; m = o.modifiers.new('cloth', 'CLOTH'); s, c = m.settings, m.collision_settings
+            for x, _ in hits: x.collision.thickness_outer, x.collision.cloth_friction = .0006, 12
+            s.quality, s.mass, s.tension_stiffness, s.compression_stiffness, s.shear_stiffness, s.bending_stiffness, s.air_damping = 9, .22, 18, 18, 6, .35, 2
+            c.use_self_collision, c.self_distance_min, c.distance_min, c.collision_quality = True, .0016, .0012, 3
+            for k, v in cloth.items(): setattr(s, k, v)
+            m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
+            for f in range(1, frames + 1): self.scene.frame_set(f)
+            e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; e.vertices.foreach_get('co', P); os.makedirs(os.path.dirname(key), exist_ok=True); np.save(key, P); o.modifiers.remove(m); [x.modifiers.remove(h) for x, h in hits]; self.scene.frame_set(1)
+        o.data.vertices.foreach_set('co', np.load(key)); o.data.update()
+        return o
+
     # -- many things
 
     def scatter(self, ground, objects, density, scale=(.8, 1.2), sway=0.0, wind=(1, 0), mask=None, seed=0, near=None, stand=1.0):
@@ -421,8 +457,8 @@ class Film:
 
     # -- camera
 
-    def camera(self, keys, lens=35, fstop=2.8, focus=None, shake=0.0, cut=None):
-        """keys: [(seconds, position, look at)], eased between. focus: a point in sharp focus. shake: metres of hand sway.
+    def camera(self, keys, lens=35, fstop=2.8, focus=None, shake=0.0, cut=None, roll=0.0):
+        """keys: [(seconds, position, look at)], eased between. focus: a point in sharp focus. shake: metres of hand sway. roll: degrees off level (nobody holds a camera straight).
         cut: the second this camera takes over; call once a shot."""
         d = bpy.data.cameras.new('camera')
         d.lens, d.sensor_width = lens, 36
@@ -447,7 +483,7 @@ class Film:
             if shake:
                 p += Vector([noise.noise((t * .5, i * 9.1, 3)) for i in range(3)]) * shake
                 at += Vector([noise.noise((t * .6, i * 9.1, 40)) for i in range(3)]) * shake
-            q = (at - p).to_track_quat('-Z', 'Y')
+            q = (at - p).to_track_quat('-Z', 'Y') @ Quaternion((0, 0, 1), math.radians(roll))
             if last and q.dot(last) < 0: q.negate()
             last = q
             o.location, o.rotation_quaternion = p, q
