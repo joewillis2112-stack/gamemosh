@@ -61,14 +61,14 @@ def mug(film, at, turn):
     return o
 
 
-def crumbs(film, mid, n, spread, seed):
+def crumbs(film, mid, n, spread, seed, tones=((.30, .115, .028), (.72, .47, .20)), size=.00042, most=.0052):
     """Flakes come in every size, a few big and very many tiny, and lie where the eating was."""
-    g = np.random.default_rng(seed); m = film.paint((.52, .27, .085), .55, name='crumb'); t, b, nn, l = nodes(m); b.inputs['Subsurface Weight'].default_value, b.inputs['Subsurface Scale'].default_value = .25, .002; i = nn('ShaderNodeObjectInfo'); r = nn('ShaderNodeValToRGB'); e = r.color_ramp.elements; e[0].color, e[1].color = (.30, .115, .028, 1), (.72, .47, .20, 1); l(i.outputs['Random'], r.inputs[0]); l(r.outputs[0], b.inputs['Base Color']); kinds = []
+    g = np.random.default_rng(seed); m = film.paint((.52, .27, .085), .55, name='crumb'); t, b, nn, l = nodes(m); b.inputs['Subsurface Weight'].default_value, b.inputs['Subsurface Scale'].default_value = .25, .002; i = nn('ShaderNodeObjectInfo'); r = nn('ShaderNodeValToRGB'); e = r.color_ramp.elements; e[0].color, e[1].color = (*tones[0], 1), (*tones[1], 1); l(i.outputs['Random'], r.inputs[0]); l(r.outputs[0], b.inputs['Base Color']); kinds = []
     for k in range(9):
         c = 7 + k % 4; a = np.sort(g.uniform(0, 2 * math.pi, c)); rad = g.uniform(.45, 1, c) * [1, .6][k % 2]; rim = np.c_[np.cos(a) * rad, np.sin(a) * rad * g.uniform(.5, .9)]; bend = g.uniform(.1, .6); z = lambda p: bend * p[:, 0] ** 2 - .2 * bend * p[:, 1] + g.normal(0, .03, len(p)); top = np.c_[rim, z(rim) + .10]; low = np.c_[rim * .95, z(rim) - .02]; v = [tuple(p) for p in top] + [tuple(p) for p in low] + [(0, 0, .13), (0, 0, 0)]; f = [(j, (j + 1) % c, 2 * c) for j in range(c)] + [((j + 1) % c + c, j + c, 2 * c + 1) for j in range(c)] + [(j + c, (j + 1) % c + c, (j + 1) % c, j) for j in range(c)]; o = film.mesh('flake', v, f, m); kinds.append(o.data); bpy.data.objects.remove(o)
     put = []; bpy.context.view_layer.update()
     for _ in range(n):
-        s = min(.0052, .00042 * (1 - g.random()) ** -.66); p = np.array(mid) + g.normal(0, 1, 2) * spread * (1.25 if s < .0008 else 1); z = film.under(*p); o = film.add(bpy.data.objects.new('crumb', kinds[g.integers(9)])); put.append(o); o.location = (*p, z + s * .05); o.rotation_euler = (g.normal(0, .25), g.normal(0, .25), g.uniform(0, 6.3)); o.scale = (s, s, s * g.uniform(.6, 1.3))
+        s = min(most, size * (1 - g.random()) ** -.66); p = np.array(mid) + g.normal(0, 1, 2) * spread * (1.25 if s < .0008 else 1); z = film.under(*p); o = film.add(bpy.data.objects.new('crumb', kinds[g.integers(9)])); put.append(o); o.location = (*p, z + s * .05); o.rotation_euler = (g.normal(0, .25), g.normal(0, .25), g.uniform(0, 6.3)); o.scale = (s, s, s * g.uniform(.6, 1.3))
 
 
 def linen(film):

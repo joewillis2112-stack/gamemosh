@@ -17,9 +17,10 @@ python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the came
 |---|---|---|
 | **Light from a real room.** Every reflection and shadow comes from a place with windows, mess and corners | Lamps placed by hand, a painted sky, black nothing behind | An indoor HDRI (`film.sky('kiara_interior', '8k', turn=)`) lights the scene and stands out of focus behind it. Draw what the camera will see for six `turn`s before choosing: side light and a readable background |
 | **A camera took it.** Soft lens, grain, a little glare, darks that never reach black | Razor-clean, or a film look laid over the top | `develop.py`, in a camera's own order: lens, sensor, tone. Render to EXR and leave Blender's tone curve out |
-| **Things sit on things.** Weight, contact, a dark line underneath | Sunk 20 mm into the board; hovering | `film.under(x, y)` gives the height to set a thing on |
+| **Things sit on things.** Weight, contact, a dark line underneath | Sunk 20 mm into the board; hovering | `film.under(x, y)` gives the height to set a thing on. Call `film.set_down()` after the big things: scattering two thousand small ones then takes under a second instead of a minute. Test that nothing small landed on top of something it couldn't balance on |
 | **Scanned objects, in the middle of use** | One perfect object, centred | Poly Haven at 4k. Cut some off with the frame, turn each its own way |
 | **Someone was here.** Crumbs in every size (few big, very many tiny) where the eating was, a cup's ring, wipe marks in the shine, scratches | An even sprinkle; clean surfaces | `crumbs()` and `used()` in `breakfast.py`: wear goes in the shine more than in the colour |
+| **Thin things let light through.** Shavings, leaves, paper, ears glow where the light is behind them | Solid all the way: a wood shaving that looks like pasta | Mix half `Translucent` into the surface, real thickness under .1 mm, and the grain strong enough to see (`pine()` in `films/bench.py`) |
 | **Nothing is flat, round or straight.** A mug out of true by half a millimetre, glaze that ripples | Lathe-perfect, one roughness all over | Noise in the shape, the bump and the roughness, each at its own size |
 | **Cloth is bent, never squeezed** | Tight buckles all over, like crêpe | Start from a sheet that is only curved, let `film.settle()` drop it, bending stiffness about 4 |
 | **Sharpness varies.** One place crisp, the rest falling away | Even detail everywhere, or none (the mule's eye) | f/2 to f/2.8 indoors; keep the busiest detail at the focus |
@@ -40,5 +41,8 @@ Darkest tone about 16 of 255, not 0. Half of all pictures blow nothing out to wh
 ## Passes
 
 1. **Still life indoors** (2026-12-24): gallery of 15 subjects, measuring, the camera step, `film/films/breakfast.jpg`. Known weak: the cloth has no weave you can see and one odd knot, the knife is too simple, the table's grain is soft close up.
-2. Next: surfaces close up (cloth, skin, wet things, glass with water), each against its own photographs. The mule's eye again, as the test.
-3. Outdoors in daylight. 4. The same quality moving: hand-held camera, motion blur, grain that changes every frame. 5. A person.
+2. **A workbench** (same day): `film/films/bench.py`, four looks against the first one's ten, because the rules were written down and the room was chosen by drawing six views of it. Every measurement in range.
+3. Next: surfaces close up (cloth, skin, wet things, glass with water), each against its own photographs. The mule's eye again, as the test.
+4. Outdoors in daylight. 5. The same quality moving: hand-held camera, motion blur, grain that changes every frame. 6. A person.
+
+**Running the test:** six pictures, one ours, same size, same subject, all put through the same JPEG. Say nothing about the picture while making it, not in messages and not in the names of steps: the first test was spoiled that way. Pick snapshots for the other five, with their makers' names in the message.

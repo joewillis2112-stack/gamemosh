@@ -270,8 +270,18 @@ class Film:
         if glow: b.inputs['Emission Color'].default_value, b.inputs['Emission Strength'].default_value = (*glow[0], 1), glow[1]
         return m
 
+    def set_down(self):
+        """Remembers everything placed so far as something to rest things on. Call it after the big things, before scattering many small ones: `under` is then quick."""
+        from mathutils.bvhtree import BVHTree
+        bpy.context.view_layer.update(); V, F, k = [], [], 0
+        for o in self.scene.objects:
+            if o.type != 'MESH' or not o.data.polygons or o.hide_render: continue
+            m, n = o.data, len(o.data.vertices); m.calc_loop_triangles(); v = np.empty(n * 3); m.vertices.foreach_get('co', v); t = np.empty(len(m.loop_triangles) * 3, int); m.loop_triangles.foreach_get('vertices', t); M = np.array(o.matrix_world); V.append(v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]); F.append(t.reshape(-1, 3) + k); k += n
+        self.resting = BVHTree.FromPolygons(np.vstack(V).tolist(), np.vstack(F).tolist())
+
     def under(self, x, y, top=3.0):
         """How high the first thing below (x, y) is: set things on it, not in it."""
+        if getattr(self, 'resting', None): at = self.resting.ray_cast(Vector((x, y, top)), Vector((0, 0, -1)))[0]; return at.z if at else 0.0
         hit, at, *_ = self.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((x, y, top)), Vector((0, 0, -1)))
         return at.z if hit else 0.0
 
