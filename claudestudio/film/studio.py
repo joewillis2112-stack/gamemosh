@@ -304,14 +304,14 @@ class Film:
             me = bpy.data.meshes.new(f'slab_{id}'); me.vertices.add(len(P)); me.vertices.foreach_set('co', P.astype(np.float32).ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.astype(np.int32).ravel()); me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 4, dtype=np.int32)); me.polygons.foreach_set('loop_total', np.full(len(F), 4, np.int32)); me.update(); me.polygons.foreach_set('use_smooth', np.ones(len(F), bool)); uv = np.r_[np.c_[U.ravel(), V.ravel()], np.c_[U.ravel(), V.ravel()][ring] + [0, thick / tile]]; L = me.uv_layers.new(name='uv'); L.data.foreach_set('uv', uv[F.ravel()].astype(np.float32).ravel()); me.materials.append(mat); o = self.add(bpy.data.objects.new(f'slab_{id}', me)); o.location = at; out.append(o)
         out[1].hide_render = True; out[0]['skip'] = out[1]['feel'] = 1; bpy.context.view_layer.update(); return out
 
-    def weather(self, things, dust=.35, specks=.4, scuffs=.4, chips=.35, under=(.32, .30, .28), metal=0.0, dirt=(.42, .37, .30), soft=.6, near=.006, seed=0):
+    def weather(self, things, dust=.35, specks=.4, scuffs=.4, chips=.35, under=(.32, .30, .28), metal=0.0, dirt=(.42, .37, .30), soft=.6, near=.006, seed=0, skip=()):
         """What years do to a surface, over whatever material a thing already has: dust that settles on top and packs into corners, single specks, scuffs that change the shine, edges worn through to what is `under`.
         0 to 1 each. metal: 1 if what shows through is bare metal. soft: how much light scatters in the surface instead of sitting on it like on new plastic. Clean, even surfaces are what looks computer-made."""
         done = {}
         for o in things:
             for slot in o.material_slots:
                 m = slot.material
-                if not m or not m.node_tree: continue
+                if not m or not m.node_tree or any(k in m.name for k in skip): continue  # (skip: glass, by part of its material's name)
                 if m.name in done: slot.material = done[m.name]; continue
                 name = m.name; m = slot.material = done[name] = m.copy(); t = m.node_tree; b = next((x for x in t.nodes if x.type == 'BSDF_PRINCIPLED'), None)
                 if not b: continue
