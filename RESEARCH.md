@@ -779,6 +779,9 @@ A working log for this repo. It records common themes, what has been learned, mi
 - [Studio] **Render the light once, develop it many times.** Keeping the raw EXR and doing exposure, grain and tone afterwards turned each colour decision from a minute into seconds.
 - [Studio] **Photo sources that work from here:** Unsplash's open catalogue (study only: keep its pictures and data out of the repo) and Google's Open Images (CC BY, may be shown with credit). Wikimedia Commons and Openverse turn this machine away for asking too often; don't press them.
 
+- [Studio] **The user's eye beat fourteen measurements (2026-12-24).** They named four faults in one look: a tape measure shown from its featureless side, curls standing and merging where physics wouldn't allow, light and quality no one would have had in a shed, and no grain. All four were real, and my grain number had passed the picture because it measured wood. A measurement that disagrees with a person's eye is the first thing to doubt.
+- [Studio] **Too good is a fault.** I had been making the best-looking photograph; a believable one is the photograph that person would have taken, with their camera, in that place.
+
 ## 5. Ways to work that held up
 
 **Research pipeline**
@@ -1067,3 +1070,4 @@ A working log for this repo. It records common themes, what has been learned, mi
 - [Studio] 2026-12-24 (later): the user's verdict on *Regret* ("a good start", the close-up "lacking") and a new direction: genuinely realistic, by study, with no outside video model. New `claudestudio/real/` (gallery, measuring, camera step) and a first photographic still, `film/films/breakfast.jpg`, given to the user hidden among five real photographs. Next: pass 2, surfaces close up.
 - [Studio] 2026-12-24 (evening): the first lineup was spoiled by my own running commentary, so a second picture was made in silence (`film/films/bench.py`) and sent among five other snapshots. Scattering small things is now near instant (`film.set_down()`). Waiting on the user's pick.
 - [Studio] 2026-12-24 (evening): the user picked the made picture out of round two at once. Lineups must match in framing as well as subject (`real/README.md`, Results). Waiting for what gave it away.
+- [Studio] 2026-12-24 (night): the user's four reasons for round two went into `real/README.md` and into tools: falling and a physics check (`film.drop`, `film.physical`), ordinary cameras and a flash, grain at the size seen, `film/turn.py`. The bench redone with them. Next: a fresh blind round with matching framing.

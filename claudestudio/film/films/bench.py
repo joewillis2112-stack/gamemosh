@@ -5,7 +5,7 @@ import numpy as np
 import breakfast as B
 from mathutils import Vector
 
-FILM = dict(size=(1500, 1000), fps=24, seconds=1 / 24)
+FILM = dict(size=(1536, 1024), fps=24, seconds=1 / 24)
 TOP = B.TOP
 
 
@@ -33,20 +33,20 @@ def screw(film, mat, at, turn, L=.038, R=.0019):
 
 
 def build(film):
-    film.photo(samples=130, ev=.85, iso=800, warm=-.12, black=.035, colour=.92, contrast=.95)
-    film.sky('small_workshop', '8k', strength=1, turn=-207)
-    wood = film.material('wood_planks_dirt', 1.0, '4k', bump=1.0); film.box((2.0, .74, .045), (.1, .06, TOP - .0225), (0, 0, 0), wood, bevel=.004); bpy.context.view_layer.update()
-    put = lambda id, x, y, turn, tilt=(0, 0), **k: (film.model(id, (x, y, film.under(x, y)), turn=turn, tilt=tilt, res='4k', **k), bpy.context.view_layer.update())
-    g = np.random.default_rng(11); m = pine(film)
-    put('hand_plane_no4', -.02, .03, 24); put('can_rusted', .235, .235, 200); put('small_oil_can_01', -.30, .27, 40); put('measuring_tape_01', .255, -.055, 118)
-    film.set_down()
-    zinc = film.paint((.62, .56, .42), .30, 1, name='zinc'); [screw(film, zinc, (x, y), a) for x, y, a in ((.150, -.125, 20), (.172, -.098, 75), (.128, -.088, 160), (.196, -.142, 310), (-.225, -.135, 48))]
-    free = lambda x, y, r: all(film.under(x + r * a, y + r * b) < TOP + .004 for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
-    for (cx, cy), (sx, sy), k in (((.16, .10), (.10, .07), 9), ((.06, -.07), (.09, .035), 6), ((-.17, .10), (.10, .08), 5), ((-.15, -.09), (.08, .03), 2)):
-        done = 0
-        for _ in range(400):
-            if done == k: break
-            x, y = cx + g.normal() * sx, cy + g.normal() * sy
-            if abs(y) < .30 and free(x, y, .016): done += 1; shaving(film, m, g, (x, y), *((g.uniform(.05, .30), g.uniform(.020, .050), g.uniform(.0060, .0140)) if g.random() < .72 else (g.uniform(.03, .09), g.uniform(.008, .030), g.uniform(.018, .040))))
-    dust = ((.50, .30, .13), (.80, .60, .36)); B.crumbs(film, (.05, .03), 1500, np.array([.15, .09]), 5, dust, .00042, .0040); B.crumbs(film, (-.05, -.08), 700, np.array([.20, .06]), 6, dust, .00036, .0030)
-    film.camera([(0, (.13, -.56, TOP + .39), (.075, .03, TOP + .02))], lens=36, fstop=4.5, focus=(.0, -.01, TOP + .05), roll=-1.6)
+    film.photo(samples=130, ev=1.6, camera='compact', width=1024, contrast=.93, iso=420, sharpen=1.0)
+    film.sky('small_workshop', '8k', strength=.26, turn=-207)
+    wood = film.material('wood_planks_dirt', 1.0, '4k', bump=1.0); top = film.box((2.0, .74, .045), (.1, .06, TOP - .0225), (0, 0, 0), wood, bevel=.004); bpy.context.view_layer.update(); big = [top]
+    def put(id, x, y, turn, tilt=(0, 0)): o = film.model(id, (x, y, film.under(x, y)), turn=turn, tilt=tilt, res='4k'); bpy.context.view_layer.update(); big.extend(q for q in o.children_recursive if q.type == 'MESH')
+    put('hand_plane_no4', -.02, .03, 24); put('can_rusted', .235, .225, 200); put('small_oil_can_01', -.30, .27, 40); put('measuring_tape_01', .265, -.045, 52); tool = film.model('flathead_screwdriver', (-.20, -.115, TOP + .012), turn=80, res='4k')
+    g = np.random.default_rng(11); m = pine(film); zinc = film.paint((.62, .56, .42), .30, 1, name='zinc'); film.set_down(); small = [q for q in tool.children_recursive if q.type == 'MESH']; driver = small[0]
+    for (cx, cy), (sx, sy), k in (((.15, .10), (.09, .07), 22), ((.07, -.07), (.10, .035), 13), ((-.17, .11), (.10, .08), 8), ((-.10, -.12), (.10, .03), 4)):  # let go of above the bench, any way up
+        for _ in range(k): o = shaving(film, m, g, (cx + g.normal() * sx, cy + g.normal() * sy), *((g.uniform(.05, .30), g.uniform(.020, .050), g.uniform(.0060, .0140)) if g.random() < .6 else (g.uniform(.02, .09), g.uniform(.006, .030), g.uniform(.014, .040)))); o.modifiers.clear(); o.location.z += .02 + .022 * len(small); o.rotation_euler = g.uniform(0, 6.3, 3); small.append(o)
+    for _ in range(9): o = screw(film, zinc, (.15 + g.normal() * .035, -.11 + g.normal() * .03), 0); o.location.z += .02 + .022 * len(small); o.rotation_euler = g.uniform(0, 6.3, 3); small.append(o)
+    fallen = film.drop(small, big); wrong = {b[0] for b in film.physical(fallen, big, say=False)}
+    for o in small:
+        if o is driver: continue
+        if o not in fallen or o.name in wrong: bpy.data.objects.remove(o)
+        elif o.data.name.startswith('shaving'): t = o.modifiers.new('t', 'SOLIDIFY'); t.thickness = .00009
+    left = [o for o in film.scene.objects if o.type == 'MESH' and o is not driver and o.data.name.startswith(('shaving', 'screw'))]; film.physical([driver, *left], big)
+    dust = ((.50, .30, .13), (.80, .60, .36)); B.crumbs(film, (.05, .03), 2200, np.array([.15, .09]), 5, dust, .00036, .0040); B.crumbs(film, (-.05, -.08), 1200, np.array([.22, .07]), 6, dust, .00030, .0030)
+    film.camera([(0, (.10, -.47, TOP + .50), (.045, .045, TOP))], lens=30, fstop=14, focus=(.0, -.01, TOP + .04), roll=2.3); film.flash(2.2)

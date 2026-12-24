@@ -138,6 +138,10 @@ class Film:
 
     # -- things
 
+    def flash(self, power=6.0, up=.055, side=-.03, color=(1, .97, .92)):
+        """The little flash on a pocket camera or phone, just beside the lens: flat, hard, hot on anything shiny, and gone a couple of metres away. Call after camera(). Keep the room dim with it."""
+        d = bpy.data.lights.new('flash', 'AREA'); d.shape, d.size, d.size_y, d.energy, d.color = 'RECTANGLE', .022, .012, power, color; o = self.add(bpy.data.objects.new('flash', d)); o.parent = self.scene.camera; o.location = (side, up, .0); o.visible_camera = False; return o
+
     def add(self, o, parent=None):
         self.scene.collection.objects.link(o)
         if parent: o.parent = parent
@@ -284,6 +288,44 @@ class Film:
         if getattr(self, 'resting', None): at = self.resting.ray_cast(Vector((x, y, top)), Vector((0, 0, -1)))[0]; return at.z if at else 0.0
         hit, at, *_ = self.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((x, y, top)), Vector((0, 0, -1)))
         return at.z if hit else 0.0
+
+    def _points(self, o):
+        n = len(o.data.vertices); v = np.empty(n * 3); o.data.vertices.foreach_get('co', v); M = np.array(o.matrix_basis if not o.parent else o.matrix_world); return v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+
+    def drop(self, things, onto, seconds=3.0, bounce=.12, grip=.7, loose=()):
+        """Lets things fall, knock into each other and come to rest where physics puts them (cached). Place them above the table, apart, turned any way; `onto` is what they land on. Never set small things down by hand:
+        most would be standing on an edge or passing through a neighbour, and that is the first thing people see (user, 2026-12-24)."""
+        K = 25; key = os.path.join(CACHE, 'drop', hash_of(*[self._points(o)[::7] for o in [*things, *onto]], seconds, bounce, grip) + '.npy')  # (the solver likes things a metre wide: everything is sized up and gravity with it)
+        if not os.path.exists(key):
+            sc = self.scene; keep = sc.gravity.copy(), sc.frame_start, sc.frame_end; bpy.ops.rigidbody.world_add() if not sc.rigidbody_world else None; w = sc.rigidbody_world; w.collection = bpy.data.collections.new('falling'); w.substeps_per_frame, w.solver_iterations = 24, 60; rate = 60; end = int(seconds * rate) + 1
+            sc.gravity = (0, 0, -9.81 * K); fps = sc.render.fps; sc.render.fps = rate; sc.frame_start, sc.frame_end = 1, end; w.point_cache.frame_start, w.point_cache.frame_end = 1, end; twins = []
+            for o, moving in [(o, True) for o in things] + [(o, False) for o in onto]:
+                V = self._points(o); c = V.mean(0) if moving else np.zeros(3); m = bpy.data.meshes.new('twin'); o.data.calc_loop_triangles(); m.from_pydata(((V - c) * K).tolist(), [], [tuple(t.vertices) for t in o.data.loop_triangles]); t = bpy.data.objects.new('twin', m); t.location = c * K; sc.collection.objects.link(t); w.collection.objects.link(t); r = t.rigid_body; r.type, r.collision_shape = ('ACTIVE', 'CONVEX_HULL') if moving else ('PASSIVE', 'MESH'); r.friction, r.restitution, r.use_margin, r.collision_margin = grip, bounce, True, .0
+                if moving: r.mass, r.linear_damping, r.angular_damping = .05, .12, .35; twins.append((t, c))
+            for f in range(1, end + 1): sc.frame_set(f)
+            D = bpy.context.evaluated_depsgraph_get(); out = []
+            for t, c in twins: M = np.array(t.evaluated_get(D).matrix_world); R = M[:3, :3]; T = np.eye(4); T[:3, :3] = R; T[:3, 3] = M[:3, 3] / K - R @ c; out.append(T)
+            for t in list(w.collection.objects): bpy.data.objects.remove(t)
+            bpy.ops.rigidbody.world_remove(); sc.gravity, sc.frame_start, sc.frame_end = keep; sc.render.fps = fps; os.makedirs(os.path.dirname(key), exist_ok=True); np.save(key, np.array(out)); sc.frame_set(1)
+        for o, T in zip(things, np.load(key)): o.matrix_world = Matrix(T.tolist()) @ (o.matrix_basis if not o.parent else o.matrix_world)
+        bpy.context.view_layer.update(); return [o for o in things if self._points(o)[:, 2].min() > min(self._points(x)[:, 2].min() for x in onto) - .01]
+
+    def physical(self, things, onto=(), say=True):
+        """What a sharp eye would catch: things passing through each other, floating, or standing where they'd fall. Run it on every scene; an empty list is the pass mark."""
+        from mathutils.bvhtree import BVHTree
+        bpy.context.view_layer.update(); T = []; bad = []
+        for o in [*things, *onto]: o.data.calc_loop_triangles(); w = self._points(o); f = [tuple(t.vertices) for t in o.data.loop_triangles]; c = w.mean(0); T.append((o, w, BVHTree.FromPolygons(w.tolist(), f), BVHTree.FromPolygons((c + (w - c) * .97).tolist(), f)))
+        for i, (o, w, b, inner) in enumerate(T[:len(things)]):
+            for j, (q, v, c, _) in enumerate(T[i + 1:], i + 1):  # (touching isn't passing through: the thing is drawn in by 3% first)
+                n = len(inner.overlap(T[j][3] if j < len(things) else c))
+                if n: bad.append((o.name, 'passes through', q.name, n))
+            low = w[w[:, 2] < w[:, 2].min() + .0012]; near = [p for p in w[::max(1, len(w) // 400)] if any((lambda h: h[3] is not None and h[3] < .0012)(c.find_nearest(Vector(p))) for _, _, c, _ in T if c is not b)]
+            touch = np.array(near) if near else np.empty((0, 3)); mid = w.mean(0)
+            if not len(touch): bad.append((o.name, 'floats', '', 0)); continue
+            a = np.sort(np.arctan2(*(touch - mid)[:, :2].T)); gap = np.max(np.diff(np.r_[a, a[0] + 2 * np.pi])) if len(a) > 1 else 7
+            if gap > np.pi + .25: bad.append((o.name, 'would tip', '', round(float(np.degrees(gap)))))
+        if say: print(f'physics: {len(things)} things, {len(bad)} wrong', *bad[:12], flush=True)
+        return bad
 
     def settle(self, o, frames=45, on=(), **cloth):
         """Lets a mesh fall as cloth onto the things in `on`, then keeps it as it landed (cached: the fall takes a minute, the second time none). cloth: Blender's cloth settings, to change how it hangs."""

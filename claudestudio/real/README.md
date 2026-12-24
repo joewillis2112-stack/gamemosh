@@ -11,13 +11,20 @@ python film/render.py develop raw.exr out.jpg ev=.4 iso=800 warm=.2     the came
 ```
 (Python: `.cache/film/venv/bin/python`.) A photographic still is a film with `film.photo(samples=170, ev=, iso=, warm=, black=, colour=)`; copy `film/films/breakfast.py`. 1500x1000 takes about five minutes; a look at `--size 60 --samples 24` takes 45 s.
 
+## The user's four (round two, 2026-12-24): check these before anything else
+
+1. **"Tape measurer makes it obvious ... everything else about it looks not quite like one."** I had shown its back: no button, no steel hook. Things everybody owns are judged hardest. `python film/turn.py ID` shows a scanned thing from eight sides; pick the one a child would draw.
+2. **"1 wood curl is defying physics ... others also are merging into each other."** 19 of 22 would have fallen over. Nothing small is ever set down by hand: `film.drop(things, onto)` lets it fall, `film.physical(things, onto)` must print `0 wrong`.
+3. **"If that wasnt taken on an at least $10,000 camera with studio lighting (which that scene never would be) then the quality and lighting are obvious giveaways."** The camera and light must be the ones that would really have been there. A shed gets a pocket camera and its flash: `film.photo(camera='compact')` (or `phone`, `old`), `film.flash(2.2)`, the room dimmed to about a quarter, `lens=28..32`, `fstop=14` (a small sensor has nearly everything in focus), held by someone standing up. Keep `slr` for places where someone would bring one.
+4. **"Absolutely 0 grain to it ... every other image contains some."** It had been added at full size and lost in shrinking. Always give `width=`, the size it will be seen at. The grain measurement had called it fine because it counted the wood's texture; it now looks only at the calmest patches.
+
 ## What makes it real, most important first
 
 | What the eye believes | How it goes wrong | How to do it here |
 |---|---|---|
 | **Light from a real room.** Every reflection and shadow comes from a place with windows, mess and corners | Lamps placed by hand, a painted sky, black nothing behind | An indoor HDRI (`film.sky('kiara_interior', '8k', turn=)`) lights the scene and stands out of focus behind it. Draw what the camera will see for six `turn`s before choosing: side light and a readable background |
 | **A camera took it.** Soft lens, grain, a little glare, darks that never reach black | Razor-clean, or a film look laid over the top | `develop.py`, in a camera's own order: lens, sensor, tone. Render to EXR and leave Blender's tone curve out |
-| **Things sit on things.** Weight, contact, a dark line underneath | Sunk 20 mm into the board; hovering | `film.under(x, y)` gives the height to set a thing on. Call `film.set_down()` after the big things: scattering two thousand small ones then takes under a second instead of a minute. Test that nothing small landed on top of something it couldn't balance on |
+| **Things sit on things.** Weight, contact, a dark line underneath | Sunk 20 mm into the board; hovering | `film.under(x, y)` gives the height to set a thing on. Call `film.set_down()` after the big things: scattering two thousand small ones then takes under a second instead of a minute. Anything that could roll or tip goes through `film.drop()` |
 | **Scanned objects, in the middle of use** | One perfect object, centred | Poly Haven at 4k. Cut some off with the frame, turn each its own way |
 | **Someone was here.** Crumbs in every size (few big, very many tiny) where the eating was, a cup's ring, wipe marks in the shine, scratches | An even sprinkle; clean surfaces | `crumbs()` and `used()` in `breakfast.py`: wear goes in the shine more than in the colour |
 | **Thin things let light through.** Shavings, leaves, paper, ears glow where the light is behind them | Solid all the way: a wood shaving that looks like pasta | Mix half `Translucent` into the surface, real thickness under .1 mm, and the grain strong enough to see (`pine()` in `films/bench.py`) |
@@ -45,6 +52,6 @@ Darkest tone about 16 of 255, not 0. Half of all pictures blow nothing out to wh
 3. Next: surfaces close up (cloth, skin, wet things, glass with water), each against its own photographs. The mule's eye again, as the test.
 4. Outdoors in daylight. 5. The same quality moving: hand-held camera, motion blur, grain that changes every frame. 6. A person.
 
-**Results.** Round 1 spoiled. Round 2 (the workbench, 2026-12-24): the user picked ours, first try, reason not given yet. The lineup was partly to blame: ours was the only arranged scene with a room behind it, the other five were close shots of one thing. Next time ours must share their framing, or the odd one out is found by its style, not by its realism.
+**Results.** Round 1 spoiled. Round 2 (the workbench, 2026-12-24): the user picked ours, first try, for the four reasons above. The lineup was partly to blame: ours was the only arranged scene with a room behind it, the other five were close shots of one thing. Next time ours must share their framing, or the odd one out is found by its style, not by its realism.
 
 **Running the test:** six pictures, one ours, same size, same subject, all put through the same JPEG. Say nothing about the picture while making it, not in messages and not in the names of steps: the first test was spoiled that way. Pick snapshots for the other five, with their makers' names in the message.
