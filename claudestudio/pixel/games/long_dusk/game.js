@@ -164,14 +164,14 @@ export default async function game(P, data, rand = Math.random) {
 
   // ---- places
   async function shop(town) {
-    const dear = 1 + S.stop * .07, K = KEEPERS[S.stop] || KEEPERS[0], list = GOODS.filter(g => g[0] !== 'mules' || S.mules < 3); let line = P.wrap(K.hello, 104), spoke = P.t, sales = 0, last = 0; const speak = s => { line = P.wrap(s, 104); spoke = P.t; };
+    const dear = 1 + S.stop * .07, K = KEEPERS[S.stop] || KEEPERS[0], list = GOODS.filter(g => g[0] !== 'mules' || S.mules < 3); let line, words, spoke, sales = 0, last = 0; const speak = s => { words = s; line = P.wrap(s, 104); spoke = P.t; return P.say(s); }; speak(K.hello);
     const counter = t => { P.pic(town, 0, 0, 1.1); P.dither(0, 0, 192, 112, (x, y) => P.get(x, y) * .55 + Math.max(0, 1.1 - Math.hypot(x - 50, y - 40) / 70)); for (let i = 0; i < 9; i++) { P.rect(4 + i * 22, 16 + (i * 7) % 5, 8, 9, 0); P.rect(5 + i * 22, 14 + (i * 7) % 5, 6, 2, 1); } P.rect(0, 25, 192, 3, 0); P.rect(0, 25, 192, 1, 1);
-      const said = Math.floor((P.t - spoke) / 26); face(P, K.face, 14, 26, { s: 3, t, talk: said < line.join('').length }); P.rect(0, 94, 192, 18, 0); P.rect(0, 94, 192, 2, 2); for (let i = 0; i < 192; i += 1) if (Math.sin(i * .11) + Math.sin(i * .037) > 1.1) P.px(i, 102, 1);
+      const v = P.speech(words), all = line.join('').length, said = v ? Math.ceil(v.part * 1.08 * all) : Math.floor((P.t - spoke) / 26); face(P, K.face, 14, 26, { s: 3, t, talk: v ? v.mouth : said < all }); P.rect(0, 94, 192, 18, 0); P.rect(0, 94, 192, 2, 2); for (let i = 0; i < 192; i += 1) if (Math.sin(i * .11) + Math.sin(i * .037) > 1.1) P.px(i, 102, 1);
       const h = line.length * 13 + 9; P.panel(78, 5, 111, h, 3, 0); P.rect(84, 4 + h, 14, 2, 3); for (let i = 0; i < 8; i++) P.rect(84 - i, 5 + h + i, 12 - i - (i >> 1), 1, 3); P.lines(line, 84, 9, 13, { c: 0, max: said }); P.text(K.name, 8, 97, { font: 'head', c: 3 });
       const g = list[P.at()], ic = g && ICONS[g[0]]; if (ic) { const b = Math.round(Math.abs(Math.sin(t * 3)) * 2); for (let j = 0; j < ic.length; j++) for (let i = 0; i < ic[j].length; i++) { const c = ic[j].charCodeAt(i) - 48; if (c >= 0) P.rect(136 + i * 3, 94 - ic.length * 3 + j * 3 - b, 3, 3, c); } P.text(`${Math.floor(S[g[0]])} aboard`, 184, 97, { c: 2, align: 'right' }); } else if (g) { mule(140, 93, 0, false); P.text(`${S.mules} aboard, in a sense`, 184, 97, { c: 2, align: 'right' }); } };
     for (;;) {
       const price = g => Math.round(g[3] * dear), i = await ask(`You have ${S.coin} coins.`, [...list.map(g => ({ label: g[1] + (g[2] > 1 ? ' x' + g[2] : ''), note: price(g) + 'c', off: S.coin < price(g) || S[g[0]] >= g[4] || (g[0] === 'mules' && S.mules > 2) })), 'Done'], counter, null, null, last);
-      if (i >= list.length) { speak(K.bye); if (!P.headless) { show(counter); tell(''); await P.wait(1500); } return; } const g = list[i]; last = i; S.coin -= price(g); add(g[0], g[2]); P.sfx('coin'); speak(list.every(q => S.coin < price(q)) ? K.poor : K.sold[sales++ % K.sold.length]);
+      if (i >= list.length) { const d = speak(K.bye); if (!P.headless) { show(counter); tell(''); await P.wait(Math.max(1500, d * 1000 + 300)); } return; } const g = list[i]; last = i; S.coin -= price(g); add(g[0], g[2]); P.sfx('coin'); speak(list.every(q => S.coin < price(q)) ? K.poor : K.sold[sales++ % K.sold.length]);
     }
   }
   async function river(st) {

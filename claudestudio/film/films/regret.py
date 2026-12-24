@@ -23,7 +23,7 @@ def build(film):
         flare=[(6.2, .2), (7.8, .5), (8.45, .4), (8.62, 1.7), (8.95, 1.2), (9.4, .5), (10.2, .9), (11.2, .4)], jaw=[(8.5, 0), (8.65, 3), (8.95, 0)], swish=[(1, 0), (1.4, .8), (2.4, 0)]))
     film.camera([(0, (4.75, -5.7, 1.18), (4.15, .4, 1.22)), (6.2, (4.5, -5.0, 1.22), (3.65, .4, 1.26))], lens=36, fstop=2.8, focus=(3.8, .7, 1.4), shake=.012, cut=0)
     m.pose(8.2); head = m.G[m.B['014']]; at = Vector(head[:, :3] @ np.array([0, 1.03, 1.60]) + head[:, 3])
-    film.camera([(6.2, at + Vector((.02, -2.30, -.24)), at + Vector((.08, 0, .10))), (9.6, at + Vector((.00, -2.12, -.22)), at + Vector((.08, 0, .11)))], lens=38, fstop=2.8, focus=at + Vector((.0, -.06, .04)), shake=.008, cut=6.2)
+    film.camera([(6.2, at + Vector((.02, -2.46, -.24)), at + Vector((.08, 0, .125))), (9.6, at + Vector((.00, -2.30, -.22)), at + Vector((.08, 0, .135)))], lens=38, fstop=2.8, focus=at + Vector((.0, -.06, .04)), shake=.008, cut=6.2)
     m.pose(10.9); e = m.eye[0]; M = m.G[m.B['014']]; c = Vector(M[:, :3] @ e['c'] + M[:, 3]); out = Vector(M[:, :3] @ e['F'][:, 0]); fwd = Vector(M[:, :3] @ np.array([0, 1, 0])); d = (out + fwd * .75 + Vector((0, 0, .05))).normalized()
     film.camera([(9.6, c + d * .47, c + fwd * .012), (12.5, c + d * .42, c + fwd * .010)], lens=70, fstop=9.0, focus=c + out * .004, shake=.0016, cut=9.6)
 
@@ -33,11 +33,11 @@ def sound():
     import foley as F
     m = beast.Mule(None, path=PATH, walk=(0, STOP), fur=0, detail=0, seed=4); end = FILM['seconds']; near = lambda t: float(np.interp(t, [0, STOP], [.30, .85])); pan = lambda t: float(np.interp(t, [0, STOP], [.45, .05])); g = np.random.default_rng(2); cues = []
     for t, foot, p, what in m.steps(end):
-        if what == 'down': cues.append(dict(at=t - .012, clip='hoof', gain=near(t) * (.60 if foot[0] == 'f' else .48) * g.uniform(.8, 1.15), pan=pan(t), rate=g.uniform(.92, 1.08), far=.25 * (1 - t / STOP) if t < STOP else 0)); cues.append(dict(at=t + .02, clip='swish', gain=near(t) * .10, pan=pan(t)))
-        else: cues.append(dict(at=t, clip='swish', gain=near(t) * .22, pan=pan(t), rate=g.uniform(.9, 1.1)))
+        if what == 'down': cues.append(dict(at=t - .012, clip='hoof', gain=near(t) * (.60 if foot[0] == 'f' else .48) * g.uniform(.8, 1.15), pan=pan(t), rate=g.uniform(.92, 1.08), far=.25 * (1 - t / STOP) if t < STOP else 0)); cues.append(dict(at=t + .02, clip='swish', gain=near(t) * .08, pan=pan(t)))
+        else: cues.append(dict(at=t, clip='swish', gain=near(t) * .13, pan=pan(t), rate=g.uniform(.9, 1.1)))
     cues += [dict(at=t, clip='creak', gain=.05 * near(t), pan=pan(t)) for t in (1.3, 2.5, 3.8, 4.9)]
     tune = F.musicbox('a4 - c5 - e5 - d5 c5 b4 - g4 - - - . . a4 - c5 - f5 -', 66, .15, .042, 5.7); cues += [dict(at=0, clip=tune, gain=.15, pan=-.65, far=.35, fade=(.01, .5))]
     cues += [dict(at=2.75, clip='mule in', gain=.07, pan=.2, far=.2), dict(at=4.55, clip='puff', gain=.22, pan=.1), dict(at=6.24, clip='twig', gain=.6, pan=.55, far=.72), dict(at=6.30, clip='swish', gain=.2, pan=.6, far=.7, rate=.7),
              dict(at=6.44, clip='mule in', gain=.30, rate=1.5, take=(0, .95), fade=(.05, .1)), dict(at=6.56, clip='flap', gain=.30, pan=-.1), dict(at=6.72, clip='flap', gain=.24, pan=.12), dict(at=7.95, clip='flap', gain=.22), dict(at=8.52, clip='blow', gain=1.15, pan=.03, fade=(.03, .12)),
-             dict(at=9.75, clip='mule in', gain=.42, fade=(.1, .15)), dict(at=11.15, clip='mule out 2', gain=.40, fade=(.08, .3)), dict(at=7.3, clip=F.dark(g, 5.4), gain=.36, pan=.2, fade=(.5, .25))]
-    return dict(wind=[(0, .30), (6, .22), (12.5, .30)], fire=[(0, .30), (6.2, .42), (9.6, .34), (12.5, .30)], crickets=[(0, .30), (6.1, .30), (6.35, 0), (12.5, 0)]), cues
+             dict(at=9.75, clip='mule in', gain=.42, fade=(.1, .15)), dict(at=11.15, clip='mule out 2', gain=.40, fade=(.08, .3)), dict(at=7.3, clip=F.dark(g, 5.4), gain=.26, pan=.2, fade=(.5, .25))]
+    return dict(wind=[(0, .30), (6, .22), (12.5, .30)], fire=[(0, .20), (6.2, .42), (9.6, .34), (12.5, .30)], crickets=[(0, .30), (6.1, .30), (6.35, 0), (12.5, 0)]), cues

@@ -21,6 +21,7 @@ A tiny console for 2-bit games: four shades, real pixel typefaces, dithered pict
 - **People:** `faces.js`, `face(P, name, x, y, { mood, t, s, talk })`: a face made from a name, with moods.
 - **Colour:** `P.pal(name, ms)` fades. One palette per place does more for a game's look than any drawing.
 - **Sound:** `P.sounds.hit = [['pulse', 'e4', 0, .1, .2]]`, `P.sfx('hit')`; `P.music({ bpm, tracks: [['tri', .25, 'a2 - e2 .']] })`.
+- **Speech:** the game's `words.js` exports `SPOKEN = [[words, voice, speed, pitch], ...]`; `python pixel/speak.py NAME --check` makes the voices (about 4 KB a second in the page) and a listener writes down what it hears of each. Then `P.say(words)` speaks and the tune drops under it, and `P.speech(words)` gives the mouth's shape for `face(..., { talk })` and how much of the text to show. Keep the words on screen too: phones are often silent.
 - **Keep:** `P.save(k, v)`, `P.load(k, default)`. Save the run whenever the player could close the tab.
 - **In bots:** `P.headless` is true and nothing waits; skip mini-games with a fair random result. `P.flag('...')` reports something that doesn't fit; the bots print the list.
 

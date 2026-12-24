@@ -5,10 +5,10 @@ import path from 'node:path';
 const here = path.dirname(new URL(import.meta.url).pathname), name = process.argv[2], dir = path.join(here, 'games', name);
 const meta = JSON.parse(fs.readFileSync(path.join(dir, 'game.json'), 'utf8'));
 const read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-const data = { ...meta, fonts: read('fonts.json'), pics: read('pics.json') };
+const data = { ...meta, fonts: read('fonts.json'), pics: read('pics.json'), ...(fs.existsSync(path.join(dir, 'voices.json')) && { voices: read('voices.json') }) };
 const entry = `import { createConsole } from './pixel.js'; import game from './games/${name}/game.js';
 const data = JSON.parse(document.getElementById('data').textContent);
-const P = window.P = createConsole({ canvas: document.querySelector('canvas'), w: data.w, h: data.h, fonts: data.fonts, pics: data.pics, palettes: data.palettes });
+const P = window.P = createConsole({ canvas: document.querySelector('canvas'), w: data.w, h: data.h, fonts: data.fonts, pics: data.pics, palettes: data.palettes, voices: data.voices });
 if (location.hash.startsWith('#test=')) Object.assign(data, JSON.parse(decodeURIComponent(location.hash.slice(6)))); // (look.mjs: start partway)
 P.name = ${JSON.stringify(name)}; P.pal(Object.keys(data.palettes)[0]); if (!location.hash.includes('test')) P.run(); game(P, data);`;
 const out = await build({ stdin: { contents: entry, resolveDir: here, loader: 'js' }, bundle: true, write: false, minify: true, format: 'iife', target: 'es2021', logLevel: 'warning' });

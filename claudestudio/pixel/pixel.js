@@ -3,7 +3,7 @@
 // P.wait. See pixel/README.md. Nothing here needs a library; pixel/build.mjs makes one HTML file.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
 
-export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {}, palettes, headless = false }) {
+export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {}, palettes, voices, headless = false }) {
   const buf = new Uint8Array(w * h);
   const P = { w, h, buf, t: 0, frame: 0, draw: () => {}, headless, pointer: { x: -99, y: -99, down: false } };
   const unpacked = {};
@@ -94,12 +94,12 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
   });
 
   // ---- sound: two pulses, a triangle and noise, played from strings of notes
-  let ac = null, master = null, tune = null, muted = false;
+  let ac = null, master = null, bed = null, tune = null, muted = false;
   const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   const freq = n => { const m = /^([a-g])(#|b)?(\d)$/.exec(n); return 440 * 2 ** ((NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (m[3] - 4) * 12 - 9) / 12); };
   const waves = {}; let noiseBuf = null;
-  function voice(kind, f, at, dur, vol, slide = 0) {
-    const g = ac.createGain(); g.connect(master);
+  function voice(kind, f, at, dur, vol, slide = 0, to = master) {
+    const g = ac.createGain(); g.connect(to);
     g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + .008); g.gain.setTargetAtTime(vol * .5, at + .03, .08); g.gain.setTargetAtTime(0, at + dur * .8, .03 + dur * .06);
     let s;
     if (kind === 'noise') {
@@ -114,7 +114,7 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
     }
     s.connect(g); s.start(at); s.stop(at + dur + .4);
   }
-  P.wake = () => { if (ac || headless) return ac && ac.resume(); try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = muted ? 0 : .5; master.connect(ac.destination); } catch { ac = null; } };
+  P.wake = () => { if (ac || headless) return ac && ac.resume(); try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = muted ? 0 : .5; master.connect(ac.destination); bed = ac.createGain(); bed.connect(master); } catch { ac = null; } };
   // Effects: lists of [voice, note or Hz, start, length, volume, slide in Hz]. P.sounds adds a game's own.
   P.sounds = { ok: [['pulse', 'e5', 0, .05, .16], ['pulse', 'b5', .05, .08, .16]], move: [['pulse', 'e5', 0, .03, .07]], no: [['half', 'c3', 0, .12, .16]] };
   P.sfx = name => { const s = P.sounds[name]; if (ac && s) for (const [k, n, at, d, v, sl] of s) voice(k, typeof n === 'number' ? n : freq(n), ac.currentTime + at, d, v, sl); };
@@ -127,11 +127,21 @@ export function createConsole({ canvas, w = 192, h = 256, fonts = {}, pics = {},
       for (const [k, v, n] of tune.tracks) {
         const s = n[tune.i % n.length]; if (s === '.' || s === '-') continue;
         let len = 1; while (n[(tune.i + len) % n.length] === '-' && len < 16) len++;
-        s === 'x' ? voice('noise', 900, tune.at, .03, v) : voice(k, freq(s), tune.at, len * tune.step * .95, v);
+        s === 'x' ? voice('noise', 900, tune.at, .03, v, 0, bed) : voice(k, freq(s), tune.at, len * tune.step * .95, v, 0, bed);
       }
       tune.at += tune.step; tune.i++;
     }
   }
+  // Speech, from speak.py: P.say(words) speaks a line that has a voice, and the tune drops under it. P.speech(words): the mouth now (0 to 4) and how far through it is, or null.
+  let saying = null; const heard = new Map();
+  P.say = words => {
+    if (saying && saying.src) try { saying.src.stop(); } catch { /* it had finished */ }
+    const v = voices && voices[words]; saying = v ? { words, v, at: P.t, src: null } : null; if (bed) bed.gain.setTargetAtTime(1, ac.currentTime, .2); if (!v || !ac || muted) return v ? v.d : 0; const mine = saying;
+    const play = b => { if (saying !== mine || P.t - mine.at > 700) return; const s = mine.src = ac.createBufferSource(), g = ac.createGain(), now = ac.currentTime; s.buffer = b; g.gain.value = .75; s.connect(g); g.connect(master); s.start(); mine.at = P.t; bed.gain.setTargetAtTime(.35, now, .05); bed.gain.setTargetAtTime(1, now + v.d, .3); };
+    if (heard.has(words)) play(heard.get(words)); else ac.decodeAudioData(Uint8Array.from(atob(v.a), c => c.charCodeAt(0)).buffer, b => { const x = b.getChannelData(0), n = Math.round(b.sampleRate / 12000); for (let i = 0; i < x.length; i++) x[i] = i % n ? x[i - 1] : Math.round(Math.tanh(x[i] * 2.4) * 7) / 7; heard.set(words, b); play(b); }, () => {}); // 4 bits, 12 kHz: a voice that belongs with the chip music
+    return v.d;
+  };
+  P.speech = words => { if (!saying || saying.words !== words) return null; const k = (P.t - saying.at) / 1000 / saying.v.d; return k < 1 ? { mouth: +(saying.v.m[Math.floor(k * saying.v.m.length)] || 0), part: Math.max(0, k) } : { mouth: 0, part: 1 }; };
   P.mute = on => { muted = on; P.save('muted', on); if (master) master.gain.value = on ? 0 : .5; };
   P.isMuted = () => muted;
 

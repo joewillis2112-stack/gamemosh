@@ -226,9 +226,12 @@ class Mule:
         u = (t + s.seed * .77) / 3.9; k = math.floor(u); f = (u - k) * 3.9; at = 1.2 + 1.6 * abs(math.sin(k * 12.9)); b = lambda x: max(0, 1 - abs(x - .11) / .11) if 0 < x < .22 else 0; return max(b(f - at), b(f - at - .34) if k % 3 == 1 else 0)
 
     def _blink(s, P, k):
-        lid = .10 + .90 * min(1, k)
+        shut = .90 * min(1, k)
         for e in s.eye:
-            d = s.V - e['c']; up = d[:, 2]; r = np.linalg.norm(d * [1, .72, 1], axis=1); w = 1 - smooth(.014, .042, r); lo = e['hole'][:, 2].min() - e['c'][2]; P[:, 2] += w * lid * np.where(up > lo * .8, np.minimum(lo * 1.06 - up, 0), 0); P += (w * lid * (up > lo * .8) * .0045)[:, None] * e['F'][:, 0]
+            d = s.V - e['c']; up = d[:, 2]; r = np.linalg.norm(d * [1, .72, 1], axis=1); w = 1 - smooth(.014, .042, r); lo = e['hole'][:, 2].min() - e['c'][2]; P[:, 2] += w * .10 * np.where(up > lo * .8, np.minimum(lo * 1.06 - up, 0), 0); P += (w * .10 * (up > lo * .8) * .0045)[:, None] * e['F'][:, 0]  # at rest the lid sits a little low
+            if not shut: continue
+            q = e['hole'] - e['c']; h = q @ e['F'][:, 1]; o = np.argsort(h); h, z = h[o], q[o, 2]; low = z <= z[0] + (z[-1] - z[0]) * (h - h[0]) / (h[-1] - h[0]) + 1e-6; rim = np.interp(d @ e['F'][:, 1], h[low], z[low]) - .0008; over = np.maximum(up - rim, 0)  # closing: down to the lower lid's own edge, which rises to the corners
+            w = (1 - smooth(.0225, .048, r)) * shut; P[:, 2] -= w * over; P += (w * smooth(0, .004, over) * .0045)[:, None] * e['F'][:, 0]
 
     # ---- what colour, where: a brown mule, pale at the muzzle, round the eyes and under the belly, dark down the legs
     def _coat(s):

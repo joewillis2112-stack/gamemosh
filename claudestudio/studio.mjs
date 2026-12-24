@@ -13,12 +13,15 @@ const HELP = `node claudestudio/studio.mjs ...
   film NAME --status
   film NAME --cut [--sound "wind=.4 fire=.8 crickets=.3"] [--frames 1-120]    frames to build/film/NAME.mp4
   pixel NAME build | bots [games] | look SCRIPT.js [out.png]     2-bit games (claudestudio/pixel/README.md)
+  say "WORDS" [--voice am_michael] [--speed .92] [--out x.wav] | voices      free speech, with the time of every sound (claudestudio/voice/voice.py)
   world NAME bake [--draft] [--only set,light,...] | pack | build | check | bots [nights] | look SHOTS.mjs [out.png] [--phone]     3D games (claudestudio/world/README.md)`;
 const run = (bin, args, keep) => { const r = spawnSync(bin, args, { cwd: here, encoding: 'utf8', maxBuffer: 1e9 }); const all = (r.stdout + r.stderr).split('\n'); const out = keep ? all.filter(l => keep.test(l)) : all; if (r.status) { console.log(all.filter(l => !/^\d\d:\d\d|Fra:|CUEW/.test(l)).slice(-12).join('\n')); process.exit(1); } if (out.length) console.log(out.join('\n').trim()); };
 const needBlender = () => { if (!fs.existsSync(py)) run('bash', ['film/setup.sh'], /ready/); };
 
 if (cmd === 'setup') run('bash', ['film/setup.sh'], /ready/);
 else if (cmd === 'find') { needBlender(); run(py, ['film/find.py', name, opt('kind', 'models')]); }
+else if (cmd === 'say' && name) { needBlender(); run(py, ['voice/voice.py', 'say', name, ...rest]); }
+else if (cmd === 'voices') { needBlender(); run(py, ['voice/voice.py', 'voices']); }
 else if (cmd === 'film' && name) {
   needBlender(); const film = `film/films/${name}.py`, dir = path.join(build, 'film', name), frames = () => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^frame_\d+\.png$/.test(f)) : [];
   const pass = ['size', 'samples', 'frames'].flatMap(k => opt(k) ? ['--' + k, opt(k)] : []);

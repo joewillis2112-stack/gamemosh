@@ -13,6 +13,7 @@ One command, run from the repo root: `node claudestudio/studio.mjs` (prints its 
 | Realistic video, a still, a product or place shot | film kit | `claudestudio/film/README.md` | `claudestudio/film/films/long_dusk.py` |
 | 2-bit game, pixel art, a text or menu game | pixel console | `claudestudio/pixel/README.md` | `claudestudio/pixel/games/long_dusk/` |
 | 3D game, first person, high-end look, on a phone or PC | world kit | `claudestudio/world/README.md` | `claudestudio/world/games/long_dusk/` |
+| Someone who speaks, in any of these | voice kit: `studio.mjs say "..."`, `voices` | the top of `claudestudio/voice/voice.py` | the shopkeepers in `claudestudio/pixel/games/long_dusk/` |
 | Any screen, menu, HUD or label in the above | your own idea first, then the ink kit if it suits | `claudestudio/ui/README.md` | either game's screens |
 
 ## How good work gets made here
@@ -22,7 +23,8 @@ One command, run from the repo root: `node claudestudio/studio.mjs` (prints its 
 3. **Use scanned things for objects and your own shapes for what the scene is about.** `find` searches 500+ CC0 models, 1000 skies, 870 surfaces. Model the hero yourself from boxes, tubes and meshes, with wood or metal surfaces on it.
 4. **Light carries it.** One photographed sky, turned so the bright part is behind the subject; one warm light inside or near the subject; dim the sky until the warm light shows.
 5. **Screens are things from the world, made by someone in it.** Before any layout, answer the four questions in `ui/README.md`: whose hand, what object, what each number looks like, what it says when idle. Good fonts on web-page buttons is what the user called "lacking in personality". Don't reuse another game's answer.
-6. **Prove it before saying it's done:** look at first, middle and last frames; for a game, run the bots and screenshots on a phone size.
+6. **Anything alive has breath, feet and a voice from its first version,** tied to its movement (`film/README.md`, "Something alive"). You can't hear: measure loudness over time, take away everything under 300 Hz to hear what a phone would, and let the voice kit's listener write down speech.
+7. **Prove it before saying it's done:** look at first, middle and last frames; for a game, run the bots and screenshots on a phone size.
 
 ## Spending less
 

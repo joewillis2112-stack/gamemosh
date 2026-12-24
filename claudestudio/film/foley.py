@@ -1,6 +1,7 @@
 """Sound for a film with something alive in it: python film/foley.py film/films/x.py out.wav
 The film gives `sound(film)` -> (beds, cues). Beds are sound.py's (wind=.4 ...), each a number or keys [(second, level), ...].
 Cues: dict(at=second, clip=name, gain=, pan=-1..1, rate=pitch, far=0..1 (muffled, with air round it), take=(from, to) seconds, fade=(in, out)).
+Speech: dict(at=second, say='You came back.', voice='bm_george', speed=.9, ...); the same words give the mouth its shapes (voice/voice.py).
 Clips are free recordings (CC0, fetched once) or made here: see CLIPS and the functions below."""
 import importlib.util, math, os, subprocess, sys, urllib.request
 import numpy as np
@@ -23,9 +24,12 @@ def clip(name):
     x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(a), '-i', p, '-t', str(b - a), '-ac', '1', '-ar', str(R), '-f', 'f32le', '-'], capture_output=True).stdout, np.float32).astype(float); return x / max(1e-6, np.percentile(np.abs(x), 99.5))
 
 
+HOOF = 6.5  # how much of the hoof's edge: a phone cannot play the thud under it
+
+
 def hoof(g, hard=.4):
     """A hoof on dry ground: the weight, the edge, and the grit it turns over."""
-    n = int(.34 * R); t = np.arange(n) / R; f = g.uniform(62, 78); low = np.sin(2 * np.pi * (f * t + 26 * (1 - np.exp(-t * 34)) / 34 * 3)) * np.exp(-t * 24); edge = band(g.standard_normal(n), 260, 1500) * np.exp(-t * 75) * (.5 + hard); heel = np.roll(edge, int(.038 * R)) * .55; heel[:int(.038 * R)] = 0; grit = band(g.standard_normal(n), 1800, 7500) * (g.random(n) < .012) * 9 * np.exp(-np.maximum(t - .03, 0) * 15); return (low * .9 + (edge + heel) * 1.4 + sosfilt(butter(1, 7000, fs=R, output='sos'), grit) * .55) * .8
+    n = int(.34 * R); t = np.arange(n) / R; f = g.uniform(62, 78); low = np.sin(2 * np.pi * (f * t + 26 * (1 - np.exp(-t * 34)) / 34 * 3)) * np.exp(-t * 24); edge = band(g.standard_normal(n), 260, 1500) * np.exp(-t * 75) * (.5 + hard); heel = np.roll(edge, int(.038 * R)) * .55; heel[:int(.038 * R)] = 0; grit = band(g.standard_normal(n), 1800, 7500) * (g.random(n) < .012) * 9 * np.exp(-np.maximum(t - .03, 0) * 15); return (low * .9 + (edge + heel) * HOOF + sosfilt(butter(1, 7000, fs=R, output='sos'), grit) * .55) * .8
 
 
 def swish(g, long=.42):
@@ -36,7 +40,9 @@ def swish(g, long=.42):
 def creak(g, long=.22): n = int(long * R); t = np.arange(n) / R; f = g.uniform(210, 340); saw = ((t * f * (1 + .25 * np.sin(t * 19))) % 1 - .5); return band(saw * (g.random(n) < .5), 500, 3200) * np.sin(np.linspace(0, math.pi, n)) ** 2
 def twig(g): n = int(.12 * R); t = np.arange(n) / R; return band(g.standard_normal(n), 900, 6500) * (np.exp(-t * 160) + .5 * np.exp(-np.abs(t - .021) * 300)) * 1.5
 def flap(g): n = int(.09 * R); return band(g.standard_normal(n), 150, 1200) * np.sin(np.linspace(0, math.pi, n)) ** 3
-def dark(g, long=6.0): n = int(long * R); t = np.arange(n) / R; e = np.clip(t / (long * .55), 0, 1) ** 2; ph = 2 * np.pi * np.cumsum(np.interp(t, [0, long], [55, 41])) / R; return (np.sin(ph) + .5 * np.sin(ph * 1.497 + .4 * np.sin(t * 2.2)) + .25 * np.sin(ph * 2.01)) * e * .6
+def dark(g, long=6.0):
+    """Something low that comes up slowly. The weight is under 60 Hz; the two voices above it, not quite in tune, are what a phone can play."""
+    n = int(long * R); t = np.arange(n) / R; e = np.clip(t / (long * .55), 0, 1) ** 2; ph = 2 * np.pi * np.cumsum(np.interp(t, [0, long], [55, 41])) / R; low = np.sin(ph) + .5 * np.sin(ph * 1.497 + .4 * np.sin(t * 2.2)) + .25 * np.sin(ph * 2.01); up = 2 * np.pi * np.cumsum(np.interp(t, [0, long], [330, 311])) / R; voice = np.sin(up) + np.sin(up * 1.0061 + 1) + .5 * np.sin(up * 1.498) + .35 * np.sin(up * 2.004 + .5); return (low * .6 + voice * .30 * (1 + .3 * np.sin(t * 5.1))) * e
 
 
 def musicbox(notes, bpm, start=0.0, slow=0.0, stop=1e9):
@@ -56,13 +62,18 @@ def air(x, far, g):  # distance: the top goes first, then the ground and the hil
     y = sosfilt(butter(1, 16000 * (1 - far) ** 2 + 700, fs=R, output='sos'), x); n = int(.9 * R); ir = band(g.standard_normal(n), 200, 2600) * np.exp(-np.arange(n) / R * 7) * .02; wet = np.convolve(y, ir) if len(y) < 4 * R else np.fft.irfft(np.fft.rfft(y, len(y) + n) * np.fft.rfft(ir, len(y) + n)); out = np.zeros(len(y) + n); out[:len(y)] = y * (1 - .5 * far); out[:len(wet)] += wet[:len(out)] * far * 2; return out
 
 
+def said(c):
+    sys.path.insert(0, os.path.join(HERE, '..', 'voice')); import voice
+    v = voice.line(c['say'], c.get('voice', 'am_michael'), c.get('speed', 1.0)); x = v['wave']; n = int(len(x) * R / v['rate']); return np.interp(np.arange(n) * v['rate'] / R, np.arange(len(x)), x) / max(1e-6, np.percentile(np.abs(x), 99.5))
+
+
 def mix(seconds, beds, cues, seed=1):
     n = int(seconds * R); g = np.random.default_rng(seed); L, Rr = np.zeros(n), np.zeros(n); at = np.arange(n) / R
     for k, v in beds.items():
         lv = v if np.isscalar(v) else np.interp(at, *zip(*v)); mid = getattr(beds_, k)(n, np.random.default_rng(seed))
         for ch, sd in ((L, 1), (Rr, 2)): ch += lv * (.75 * mid + .4 * getattr(beds_, k)(n, np.random.default_rng(seed + 100 * sd)))
     for c in cues:
-        x = c['clip']; x = clip(x) if isinstance(x, str) and x in CLIPS else globals()[x](g) if isinstance(x, str) else np.asarray(x)
+        x = said(c) if 'say' in c else c['clip']; x = clip(x) if isinstance(x, str) and x in CLIPS else globals()[x](g) if isinstance(x, str) else np.asarray(x)
         if 'take' in c: x = x[int(c['take'][0] * R):int(c['take'][1] * R)]
         if c.get('rate', 1) != 1: x = np.interp(np.arange(0, len(x) - 1, c['rate']), np.arange(len(x)), x)
         a, b = c.get('fade', (.012, .06)); e = np.ones(len(x)); i, j = min(int(a * R), len(x) // 2), min(int(b * R), len(x) // 2); e[:i] = np.linspace(0, 1, i); e[len(x) - j:] = np.linspace(1, 0, j); x = air(x * e, c.get('far', 0), g) * c.get('gain', 1); i = int(c['at'] * R); p = (c.get('pan', 0) + 1) * math.pi / 4
