@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+## Claude Studio has moved (2026-12-26)
+
+It lives in its own repo now: https://github.com/joewillis2112-stack/Studio, with its tools, notes, plan and way of working. Do all studio work there. `claudestudio/` here is the archive: don't build on it, and don't copy changes back.
+
 **Before starting any task in this repo, read [RESEARCH.md](RESEARCH.md).** It's the working log, covering:
 - the working agreement with the user
 - past mistakes and how to avoid them
